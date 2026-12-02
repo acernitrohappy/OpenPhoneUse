@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">OpenPhoneUse читает экран и управляет приложениями за вас.</string>
+    <!-- Виджеты главного экрана -->
+    <string name="widget_ask_label">Строка запроса</string>
+    <string name="widget_ask_description">Напишите или скажите задачу; подсказки предложат, о чём спросить сейчас</string>
+    <string name="widget_ask_preview">Спросите что угодно</string>
+    <string name="widget_live_label">Текущая задача</string>
+    <string name="widget_live_description">Следите за задачей по шагам и останавливайте её с главного экрана</string>
+    <string name="widget_live_preview">Включаю энергосбережение · Шаг 2</string>
+    <string name="widget_brief_label">Сводка на сегодня</string>
+    <string name="widget_brief_description">ИИ-сводка на остаток дня, обновляется в фоне</string>
+    <string name="widget_brief_preview">Далее: планёрка в 15:00, затем ещё одно. Будильник 07:00.</string>
+    <string name="widget_actions_label">Быстрые действия</string>
+    <string name="widget_actions_description">Плитки для сохранённых запросов в одно касание</string>
+    <string name="widget_actions_preview">Без звука на 1 час · Маршрут домой</string>
+    <string name="widget_routines_label">Рутины</string>
+    <string name="widget_routines_description">Ваши рутины, их следующий запуск и кнопка запуска</string>
+    <string name="widget_routines_preview">Утренняя сводка · Сегодня 07:00</string>
+    <string name="widget_memory_label">Запомни это</string>
+    <string name="widget_memory_description">Быстро запишите, что OpenPhoneUse должен запомнить</string>
+    <string name="widget_memory_preview">Запомни это</string>
+    <string name="widget_actions_preview_1">Тихо 1 ч</string>
+    <string name="widget_actions_preview_2">Домой</string>
+    <string name="widget_actions_preview_3">Уведомления</string>
+    <string name="widget_actions_preview_4">Завтра</string>
+    <string name="widget_actions_preview_5">Будильник 7:00</string>
+    <string name="widget_actions_preview_6">Энергосбережение</string>
+    <string name="widget_live_preview_title">Экономия батареи</string>
+    <string name="widget_live_preview_stop">Стоп</string>
+    <string name="widget_brief_preview_date">Вт, 11 нояб. · 5 мин назад</string>
+    <string name="widget_brief_preview_source">Составлено ИИ по данным телефона</string>
+    <string name="widget_brief_preview_more">Ещё</string>
+    <string name="widget_routines_preview_count">Включено: 2</string>
+    <string name="widget_routines_preview_1_title">Утренняя сводка</string>
+    <string name="widget_routines_preview_1_when">Сегодня 07:00 · Каждый день 07:00</string>
+    <string name="widget_routines_preview_2_title">Перед сном</string>
+    <string name="widget_routines_preview_2_when">Сегодня 23:00 · Каждый день 23:00</string>
+    <string name="widget_memory_preview_title">Память</string>
+    <string name="widget_memory_preview_1">День рождения мамы: 12 марта</string>
+    <string name="widget_memory_preview_2">Офис: Тверская</string>
+    <string name="widget_memory_preview_count">Сохранено: 24</string>
+</resources>
