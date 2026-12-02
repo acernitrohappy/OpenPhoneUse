@@ -26,9 +26,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.ReadAloud
 import com.phoneuse.app.voiceLanguageNow
+import com.phoneuse.i18n.Lang
 import com.phoneuse.i18n.tr
 import com.phoneuse.voice.VoiceEngine
+import com.phoneuse.voice.VoiceEngines
 import com.phoneuse.voice.VoiceError
 import com.phoneuse.voice.VoicePhase
 import com.phoneuse.voice.VoiceRecognizer
@@ -41,6 +44,18 @@ import java.util.Locale
 
 /** How long an inline voice error stays before the input comes back. */
 private const val ERROR_SHOW_MS = 2_600L
+
+/** [VoiceError.NEEDS_MODEL] says where to download a model: long enough to be read (or heard from TalkBack). */
+private const val NEEDS_MODEL_SHOW_MS = 8_000L
+
+/**
+ * Whether the mic opens Android's speech dialog, which records in Google's app: only when this device has no
+ * in-app recognizer, and never while Settings "Only local voice" is on (GOLOS K13).
+ */
+internal fun opensSystemDialog(engine: VoiceEngine, onlyLocal: Boolean): Boolean = engine == VoiceEngine.Dialog && !onlyLocal
+
+/** How long [error] stays on screen. */
+internal fun errorShowMs(error: VoiceError): Long = if (error == VoiceError.NEEDS_MODEL) NEEDS_MODEL_SHOW_MS else ERROR_SHOW_MS
 
 /**
  * One in-app voice input: the mic button calls [toggle], the listening UI draws [state] and offers [done] and
@@ -89,7 +104,8 @@ class VoiceInput internal constructor(
 /**
  * Speech input that runs inside the app (no Google dialog): asks for the microphone when needed, ticks on
  * start and stop, clears error messages after a moment, and falls back to the system speech dialog only on a
- * device without any usable recognizer. [onText] gets the recognised text. [onPartial] receives live
+ * device without any usable recognizer and never while Settings "Only local voice" is on: without a voice model the
+ * mic then says [VoiceError.NEEDS_MODEL] (on screen, and aloud when a local voice can say it). [onText] gets the recognised text. [onPartial] receives live
  * revisions. [onInterrupted] receives the last words when the recognizer fails or its host goes away.
  * [onEnd] reports cancellation, a dismissed dialog, or the end of an error message.
  */
@@ -150,7 +166,7 @@ fun rememberVoiceInput(
             pending[0] = null
             // A permission dialog or language read can outlive its input or its dock session.
             if (!latestCanStart()) return@launch
-            if (recognizer.engine == VoiceEngine.Dialog) {
+            if (opensSystemDialog(recognizer.engine, VoiceEngines.of(context).onlyLocal)) {
                 try {
                     latestExternalUi(true)
                     dialog.launch(dialogIntent(language))
@@ -172,8 +188,11 @@ fun rememberVoiceInput(
     }
     val begin = {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        // The system dialog records in its own app; only the in-app recognizer needs our microphone permission.
-        if (granted || recognizer.engine == VoiceEngine.Dialog) {
+        if (recognizer.needsModel) {
+            // "Only local voice" without any model: say so before asking for a microphone nothing would use.
+            recognizer.fail(VoiceError.NEEDS_MODEL)
+        } else if (granted || opensSystemDialog(recognizer.engine, VoiceEngines.of(context).onlyLocal)) {
+            // The system dialog records in its own app; only the in-app recognizer needs our microphone permission.
             listen()
         } else {
             latestExternalUi(true)
@@ -196,7 +215,9 @@ fun rememberVoiceInput(
     val error = state.value.error
     LaunchedEffect(error) {
         if (error != null) {
-            delay(ERROR_SHOW_MS)
+            // Only a local voice can say it: ReadAloud does not start the system one while "Only local voice" is on.
+            if (error == VoiceError.NEEDS_MODEL) ReadAloud.speak(context, error.message, Lang.tag)
+            delay(errorShowMs(error))
             recognizer.clearError()
             latestEnd()
         }

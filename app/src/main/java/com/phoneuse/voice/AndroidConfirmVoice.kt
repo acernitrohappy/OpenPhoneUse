@@ -20,7 +20,8 @@ import java.util.Locale
  * [ConfirmVoice] on the phone: speech through [ReadAloud] and listening through [VoiceRecognizer], each the
  * on-phone sherpa-onnx engine when its model is installed ([VoiceEngines]), else the system one. Speaks and
  * listens in the language chosen in the app (Settings "App language") when there is one, else in the system
- * language, when it is one of [SpeechLang] and the engine has it, else in English.
+ * language, when it is one of [SpeechLang] and the engine has it, else in English. While Settings "Only local voice"
+ * is on only the local engines count: without them [language] is null and the card waits for a tap (GOLOS K13).
  */
 class AndroidConfirmVoice(
     context: Context,
@@ -32,11 +33,11 @@ class AndroidConfirmVoice(
     override suspend fun language(): SpeechLang? {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
         val engines = VoiceEngines.of(context)
-        val system = VoiceRecognizer.detectEngine(context) != VoiceEngine.Dialog
+        val system by lazy { VoiceRecognizer.detectEngine(context) != VoiceEngine.Dialog }
         return withContext(Dispatchers.Main) {
             confirmLanguage(
                 wanted = SpeechLang.of(device()),
-                canHear = { system || engines.canListenLocally(it.tag(device())) },
+                canHear = { canHear(engines, it.tag(device())) { system } },
                 canSpeak = { ReadAloud.canSpeak(context, it.locale(device())) },
             )
         }
@@ -56,8 +57,12 @@ class AndroidConfirmVoice(
             onAudioActivity = {},
         )
         val failed = launch {
-            recognizer.state.first { it.phase == VoicePhase.ERROR }
-            heard.complete(null)
+            val error = recognizer.state.first { it.phase == VoicePhase.ERROR }.error
+            try {
+                heard.complete(heardAfter(error))
+            } catch (e: VoiceUnavailableException) {
+                heard.completeExceptionally(e)
+            }
         }
         try {
             recognizer.start(lang.tag(device()))
@@ -75,6 +80,23 @@ class AndroidConfirmVoice(
     companion object {
         /** The recognizer ends on silence itself; this only guards against one that never answers. */
         const val LISTEN_MS = 15_000L
+
+        /**
+         * Whether [languageTag] can be heard: a local model for it, or the system recognizer ([systemRecognizer])
+         * unless Settings "Only local voice" is on; then the system one is not even looked for.
+         */
+        fun canHear(engines: VoiceEngines, languageTag: String, systemRecognizer: () -> Boolean): Boolean =
+            engines.canListenLocally(languageTag) || (!engines.onlyLocal && systemRecognizer())
+
+        /**
+         * What a listen that ended in [error] heard: nothing (null, which the confirmation counts as not understood),
+         * except when nothing may listen at all ([VoiceError.NEEDS_MODEL]): then [VoiceUnavailableException], so the
+         * spoken path gives up and the card decides; a missing model never counts as "no".
+         */
+        fun heardAfter(error: VoiceError?): String? {
+            if (error == VoiceError.NEEDS_MODEL) throw VoiceUnavailableException(error)
+            return null
+        }
 
         /**
          * The language to confirm in: [wanted] when it can be heard and spoken, else English when it can, else null
@@ -111,3 +133,6 @@ class AndroidConfirmVoice(
             }
     }
 }
+
+/** Listening cannot be used at all ([error]); [VoiceConfirmGate] then leaves the decision to the card. */
+class VoiceUnavailableException(val error: VoiceError) : Exception("voice input unavailable: $error")

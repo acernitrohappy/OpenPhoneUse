@@ -18,16 +18,32 @@ import com.k2fsa.sherpa.onnx.OnlineStream
  * [SpeechToText] on the phone: the microphone is read into memory and fed to a sherpa-onnx streaming model
  * ([SttModel]); nothing leaves the phone and no audio is written anywhere. The model speaks one language, so
  * [VoiceEngines] gives this engine only that language. It ends by itself after a pause (the model's endpoint
- * rules). When the model does not load, [onBroken] is told and this and later sessions use [fallback].
- * Called on the main thread; the microphone and the model run on a worker thread, events come back on main.
+ * rules). When the model does not load, [onBroken] is told and this and later sessions use [fallback]; without one
+ * (Settings "Only local voice", GOLOS K13) the session ends with [VoiceError.NEEDS_MODEL] and nothing else listens.
+ * Called on the main thread; the microphone and the model run on a worker thread, events come back on main
+ * ([onMain]). [load] and [onMain] are replaced in JVM tests.
  */
-class SherpaSpeechToText(
-    private val context: Context,
+class SherpaSpeechToText internal constructor(
+    private val micAllowed: () -> Boolean,
     private val model: SttModel,
-    private val fallback: () -> SpeechToText,
+    private val fallback: (() -> SpeechToText)?,
     private val onBroken: (LocalVoiceModel) -> Unit,
+    private val load: (SttModel) -> OnlineRecognizer,
+    private val onMain: (() -> Unit) -> Unit,
 ) : SpeechToText {
-    private val main = Handler(Looper.getMainLooper())
+    constructor(
+        context: Context,
+        model: SttModel,
+        fallback: (() -> SpeechToText)?,
+        onBroken: (LocalVoiceModel) -> Unit,
+    ) : this(
+        micAllowed = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+        model = model,
+        fallback = fallback,
+        onBroken = onBroken,
+        load = SherpaModels::recognizer,
+        onMain = onMainThread(),
+    )
 
     /** Bumped by every start, cancel and release, so a worker from an older session stops and stays quiet. */
     @Volatile
@@ -43,8 +59,8 @@ class SherpaSpeechToText(
     override fun start(languageTag: String, listener: SpeechToText.Listener): Boolean {
         delegate?.let { return it.start(languageTag, listener) }
         val id = ++session
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            main.post { if (id == session) listener.onError(VoiceError.PERMISSION) }
+        if (!micAllowed()) {
+            onMain { if (id == session) listener.onError(VoiceError.PERMISSION) }
             return true
         }
         Thread({ listen(id, languageTag, listener) }, "sherpa-stt").apply { isDaemon = true }.start()
@@ -68,15 +84,15 @@ class SherpaSpeechToText(
     }
 
     private fun post(id: Int, block: () -> Unit) {
-        main.post { if (id == session) block() }
+        onMain { if (id == session) block() }
     }
 
     private fun listen(id: Int, languageTag: String, listener: SpeechToText.Listener) {
         val recognizer = try {
-            SherpaModels.recognizer(model)
+            load(model)
         } catch (t: Throwable) {
-            Log.w(TAG, "local speech model did not load; using the system recognizer", t)
-            main.post { useFallback(id, languageTag, listener) }
+            warn("local speech model did not load", t)
+            onMain { useFallback(id, languageTag, listener) }
             return
         }
         val record = openMicrophone() ?: run {
@@ -106,7 +122,7 @@ class SherpaSpeechToText(
             val text = recognizer.getResult(stream).text.trim()
             post(id) { listener.onResults(listOfNotNull(text.takeIf { it.isNotEmpty() })) }
         } catch (t: Throwable) {
-            Log.w(TAG, "local speech recognition failed", t)
+            warn("local speech recognition failed", t)
             post(id) { listener.onError(VoiceError.UNAVAILABLE) }
         } finally {
             runCatching { record.release() }
@@ -166,7 +182,7 @@ class SherpaSpeechToText(
                 maxOf(min, SherpaAudio.CHUNK * 2 * 4),
             )
         } catch (e: RuntimeException) {
-            Log.w(TAG, "microphone could not be opened", e)
+            warn("microphone could not be opened", e)
             return null
         }
         if (record.state == AudioRecord.STATE_INITIALIZED) return record
@@ -176,12 +192,26 @@ class SherpaSpeechToText(
 
     private fun useFallback(id: Int, languageTag: String, listener: SpeechToText.Listener) {
         onBroken(model)
-        val other = delegate ?: fallback().also { delegate = it }
+        val other = delegate ?: fallback?.invoke()?.also { delegate = it }
         if (id != session) return
-        if (!other.start(languageTag, listener)) listener.onError(VoiceError.UNAVAILABLE)
+        when {
+            // "Only local voice": no system recognizer, the user is told to (re)install a model.
+            other == null -> listener.onError(VoiceError.NEEDS_MODEL)
+            !other.start(languageTag, listener) -> listener.onError(VoiceError.UNAVAILABLE)
+        }
+    }
+
+    /** android.util.Log is a stub that throws in JVM tests; a log line must never end a session. */
+    private fun warn(message: String, t: Throwable) {
+        runCatching { Log.w(TAG, message, t) }
     }
 
     private companion object {
         const val TAG = "SherpaSpeechToText"
+
+        fun onMainThread(): (() -> Unit) -> Unit {
+            val main = Handler(Looper.getMainLooper())
+            return { block -> main.post { block() } }
+        }
     }
 }

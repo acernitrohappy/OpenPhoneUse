@@ -59,23 +59,29 @@ class VoiceEngines(private val root: File, private val localOnly: () -> Boolean 
 
     /**
      * Makes the engine for [choice]: [local] for a local model, [system] otherwise. A local factory that throws
-     * (the model does not load) marks the model broken and gives the system engine.
+     * (the model does not load) marks the model broken and gives the system engine. While "Only local voice" is on
+     * [system] is never called: then the answer is null (GOLOS K13).
      */
-    fun <T> create(choice: Choice, local: (LocalVoiceModel) -> T, system: () -> T): T = when (choice) {
-        Choice.System -> system()
+    fun <T : Any> create(choice: Choice, local: (LocalVoiceModel) -> T, system: () -> T): T? = when (choice) {
+        Choice.System -> systemUnlessLocalOnly(system)
         is Choice.Local -> try {
             local(choice.model)
         } catch (e: Exception) {
             markBroken(choice.model)
-            system()
+            systemUnlessLocalOnly(system)
         } catch (e: LinkageError) {
             // No native library for this phone's ABI (UnsatisfiedLinkError).
             markBroken(choice.model)
-            system()
+            systemUnlessLocalOnly(system)
         }
     }
 
-    /** A model that failed to load later (on an engine's own thread): the system engine is used from now on. */
+    private fun <T : Any> systemUnlessLocalOnly(system: () -> T): T? = if (localOnly()) null else system()
+
+    /**
+     * A model that failed to load later (on an engine's own thread): the system engine is used from now on, or none
+     * while "Only local voice" is on.
+     */
     fun markBroken(model: LocalVoiceModel) {
         synchronized(broken) { broken += key(model) }
     }
