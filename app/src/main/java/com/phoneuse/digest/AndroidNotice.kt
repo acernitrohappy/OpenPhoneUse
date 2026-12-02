@@ -43,7 +43,7 @@ object AndroidNotice {
                 person.key?.let { it == owner.key } == true || person.name?.toString()?.let { it == owner.name?.toString() } == true
             )
             IncomingNotice.Message(
-                from = if (mine) null else person?.name?.toString()?.trim().orEmpty(),
+                from = if (mine) null else person.name?.toString()?.trim().orEmpty(),
                 // A picture or a voice note comes without text.
                 text = m.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: "[attachment]",
                 at = m.timestamp.takeIf { it > 0 } ?: sbn.postTime,
