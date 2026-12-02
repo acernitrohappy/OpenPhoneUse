@@ -20,6 +20,8 @@ glance = "1.2.0"
 work = "2.12.0"
 anthropic = "3.8.0"
 aboutlibraries = "15.3.0"
+# On-device LLM engine (Google AI Edge, Apache 2.0), from Google Maven. Pinned: no latest.release.
+litertlm = "0.20.0"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -49,6 +51,7 @@ glance-material3 = { module = "androidx.glance:glance-material3", version.ref = 
 anthropic-java = { module = "com.anthropic:anthropic-java", version.ref = "anthropic" }
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
 work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertlm" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
