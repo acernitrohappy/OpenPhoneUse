@@ -210,6 +210,8 @@ dependencies {
     implementation(libs.litertlm.android)
     // Local speech recognition and text-to-speech (voice/Sherpa*); models are downloaded at run time, not bundled.
     implementation(files(sherpaOnnxAar.flatMap { it.output }))
+    // Unpacks the downloaded .tar.bz2 voice models (model/manager/ModelUnpacker); nothing is fetched by it.
+    implementation(libs.commons.compress)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)

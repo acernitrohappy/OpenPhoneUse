@@ -4,10 +4,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import com.phoneuse.voice.LocalVoiceModels
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import java.io.File
 
 /** The catalog's entries are complete where they are downloadable, and nothing without a hash can be (K11-3). */
 class ModelCatalogTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private val pinned = Regex("""^https://huggingface\.co/litert-community/[A-Za-z0-9._-]+/resolve/[0-9a-f]{40}/[A-Za-z0-9._-]+$""")
 
     @Test fun gemma4E2bAndE4bAreDownloadableFromPinnedRevisions() {
@@ -25,10 +33,78 @@ class ModelCatalogTest {
         assertEquals(12, ModelCatalog.GEMMA4_E4B.minRamGb)
     }
 
-    @Test fun theSpeechPlaceholdersAreListedButNotDownloadable() {
-        for (m in listOf(ModelCatalog.SPEECH_TO_TEXT_RU, ModelCatalog.TEXT_TO_SPEECH_RU)) {
+    private val sherpaRelease =
+        Regex("""^https://github\.com/k2-fsa/sherpa-onnx/releases/download/(asr|tts)-models/[A-Za-z0-9._-]+\.tar\.bz2$""")
+
+    /** K12-2: the three voice models are complete: address, size, SHA-256, license, and what to unpack where. */
+    @Test fun theVoiceModelsHaveEveryDetail() {
+        assertEquals(
+            listOf(ModelCatalog.STT_VOSK_RU, ModelCatalog.STT_TONE_RU, ModelCatalog.TTS_SUPERTONIC),
+            ModelCatalog.voice,
+        )
+        for (m in ModelCatalog.voice) {
             assertTrue(m in ModelCatalog.all)
-            assertNull(m.sha256)
+            assertTrue(m.id, m.downloadable)
+            assertTrue(m.url!!, sherpaRelease.matches(m.url))
+            assertTrue("${m.id}: the file name is the URL's last part", m.url.endsWith("/" + m.fileName))
+            assertTrue(m.sizeBytes!! > 10_000_000L)
+            assertTrue(m.sha256!!.matches(Regex("[0-9a-f]{64}")))
+            assertTrue(m.id, !m.license.isNullOrBlank())
+            assertTrue(m.id, ModelDownloader.isModelSource(m.url.toHttpUrl()))
+            val a = m.archive!!
+            assertTrue(a.files.isNotEmpty())
+            assertTrue(a.unpackedBytes > m.sizeBytes)
+            assertTrue(a.installDir.startsWith(LocalVoiceModels.ROOT_DIR + "/"))
+            assertEquals(ModelStatus.NotDownloaded(), ModelStatuses.of(m, ready = false, partBytes = 0, work = null))
+        }
+        // The hashes the K10 report took from GitHub's asset digests, checked against the downloaded archives.
+        assertEquals("6ba68a01ff3c5445aaf2d61e9b97b026f1149dcc9049d11af3f44f55176341d8", ModelCatalog.STT_VOSK_RU.sha256)
+        assertEquals("b9c907450e99a6e5049e279bf18368a17db0bdc5e63b7fa978943138debbe3ae", ModelCatalog.STT_TONE_RU.sha256)
+        assertEquals("82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427", ModelCatalog.TTS_SUPERTONIC.sha256)
+        assertEquals(ModelPurpose.SPEECH_TO_TEXT, ModelCatalog.STT_VOSK_RU.purpose)
+        assertEquals(ModelPurpose.SPEECH_TO_TEXT, ModelCatalog.STT_TONE_RU.purpose)
+        assertEquals(ModelPurpose.TEXT_TO_SPEECH, ModelCatalog.TTS_SUPERTONIC.purpose)
+    }
+
+    /** K12-2: Supertonic's weights are under OpenRAIL-M: marked as a license with limits, with a link to its text. */
+    @Test fun onlySupertonicHasALicenseWithRestrictions() {
+        val voice = ModelCatalog.TTS_SUPERTONIC
+        assertEquals("OpenRAIL-M", voice.license)
+        assertTrue(voice.licenseRestricted)
+        assertEquals("https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE", voice.licenseUrl)
+        for (m in ModelCatalog.all - voice) {
+            assertFalse(m.id, m.licenseRestricted)
+            assertEquals(m.id, "Apache-2.0", m.license)
+        }
+    }
+
+    /** The unpacked folders are the ones voice/LocalVoiceModels reads, with the files it needs. */
+    @Test fun theVoiceModelsUnpackWhereTheVoiceEnginesLook() {
+        val stt = "${LocalVoiceModels.ROOT_DIR}/${LocalVoiceModels.STT_DIR}/ru"
+        assertEquals(stt, ModelCatalog.STT_VOSK_RU.archive!!.installDir)
+        assertEquals(stt, ModelCatalog.STT_TONE_RU.archive!!.installDir)
+        assertEquals("${LocalVoiceModels.ROOT_DIR}/${LocalVoiceModels.TTS_DIR}", ModelCatalog.TTS_SUPERTONIC.archive!!.installDir)
+        assertEquals(LocalVoiceModels.SUPERTONIC_FILES.sorted(), ModelCatalog.TTS_SUPERTONIC.archive!!.files.sorted())
+
+        val root = tmp.root
+        for (m in ModelCatalog.voice) {
+            val a = m.archive!!
+            val dir = File(root, a.installDir)
+            dir.deleteRecursively()
+            dir.mkdirs()
+            a.files.forEach { File(dir, it).writeBytes(byteArrayOf(1)) }
+            when (m.purpose) {
+                ModelPurpose.SPEECH_TO_TEXT -> assertTrue(m.id, LocalVoiceModels.stt(File(root, LocalVoiceModels.ROOT_DIR), "ru") != null)
+                ModelPurpose.TEXT_TO_SPEECH -> assertTrue(m.id, LocalVoiceModels.tts(File(root, LocalVoiceModels.ROOT_DIR)) != null)
+                ModelPurpose.LLM -> fail()
+            }
+        }
+        val last = LocalVoiceModels.stt(File(root, LocalVoiceModels.ROOT_DIR), "ru")
+        assertTrue("the last one unpacked (T-one) is the one there", last!!.kind is com.phoneuse.voice.SttModel.Kind.ToneCtc)
+    }
+
+    @Test fun aSpeechModelWithoutAHashIsListedButNotDownloadable() {
+        for (m in ModelCatalog.voice.map { it.copy(sha256 = null) }) {
             assertFalse(m.downloadable)
             assertEquals(ModelStatus.Unavailable, ModelStatuses.of(m, ready = false, partBytes = 0, work = null))
         }

@@ -13,13 +13,18 @@ import com.phoneuse.agent.AnswerLength
 import com.phoneuse.agent.Personalization
 import com.phoneuse.security.KeystoreSecretBox
 import com.phoneuse.security.SecretBox
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
@@ -69,7 +74,13 @@ class SettingsStore internal constructor(
     private val store: DataStore<Preferences>,
     private val secrets: SecretBox,
 ) {
-    constructor(context: Context, secrets: SecretBox = KeystoreSecretBox()) : this(context.applicationContext.dataStore, secrets)
+    constructor(context: Context, secrets: SecretBox = KeystoreSecretBox()) : this(context.applicationContext.dataStore, secrets) {
+        // The local provider's model name follows the model the model manager connected (E2B or E4B).
+        val app = context.applicationContext
+        ModelProviders.connectedLocalModel = {
+            com.phoneuse.model.manager.ModelManager.installedLlm(app)?.fileName?.removeSuffix(".litertlm")
+        }
+    }
 
     val authMode: Flow<AuthMode> = store.data.map { prefs ->
         prefs[AUTH_MODE]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } ?: AuthMode.CHATGPT
@@ -197,6 +208,13 @@ class SettingsStore internal constructor(
      * "stop"). On by default, whatever [readAloud] says: the user may not see the screen.
      */
     val voiceConfirm: Flow<Boolean> = store.data.map { it[VOICE_CONFIRM] ?: true }
+
+    /**
+     * Settings "Only local voice": speech is recognised and read only by the downloaded on-phone models
+     * (voice/VoiceEngines), never by the system's recognizer or voice, which on many phones send audio to a server.
+     * Without a local model there is then no voice input, and the app says to download one. Off by default.
+     */
+    val localVoiceOnly: Flow<Boolean> = store.data.map { it[LOCAL_VOICE_ONLY] ?: false }
 
     /**
      * Settings "App language": the language chosen in the app, or null to follow the device. Android 13+ keeps the
@@ -426,6 +444,10 @@ class SettingsStore internal constructor(
         store.edit { it[VOICE_CONFIRM] = v }
     }
 
+    suspend fun setLocalVoiceOnly(on: Boolean) {
+        store.edit { it[LOCAL_VOICE_ONLY] = on }
+    }
+
     /** null = follow the device. */
     suspend fun setAppLanguage(v: com.phoneuse.i18n.AppLanguage?) {
         store.edit { if (v == null) it.remove(APP_LANGUAGE) else it[APP_LANGUAGE] = v.name }
@@ -516,6 +538,7 @@ class SettingsStore internal constructor(
         private val VOICE_LANG = stringPreferencesKey("voice_language")
         private val READ_ALOUD = booleanPreferencesKey("read_aloud")
         private val VOICE_CONFIRM = booleanPreferencesKey("voice_confirm")
+        private val LOCAL_VOICE_ONLY = booleanPreferencesKey("local_voice_only")
         private val APP_LANGUAGE = stringPreferencesKey("app_language")
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
         private val CLOUD_ALLOWED = booleanPreferencesKey("cloud_allowed")
@@ -524,5 +547,37 @@ class SettingsStore internal constructor(
             name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
 
         private fun secretKey(name: String) = stringPreferencesKey("secret_$name")
+    }
+}
+
+/**
+ * [SettingsStore.localVoiceOnly] for code that decides on the spot without suspending (voice/VoiceEngines, on the
+ * main thread). From the first [current] call on it follows the setting; that first call reads the stored value
+ * once. When the setting cannot be read at all it answers true: no system voice is the safe side.
+ */
+object LocalVoiceOnly {
+    @Volatile private var value: Boolean? = null
+    @Volatile private var watching = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private const val FIRST_READ_MS = 1_000L
+
+    fun current(): Boolean {
+        value?.let { return it }
+        val settings = try {
+            AppGraph.settings
+        } catch (e: UninitializedPropertyAccessException) {
+            return true
+        }
+        watch(settings)
+        return value ?: runCatching {
+            runBlocking(Dispatchers.IO) { withTimeoutOrNull(FIRST_READ_MS) { settings.localVoiceOnly.first() } }
+        }.getOrNull() ?: true
+    }
+
+    @Synchronized
+    private fun watch(settings: SettingsStore) {
+        if (watching) return
+        watching = true
+        scope.launch { runCatching { settings.localVoiceOnly.collect { value = it } } }
     }
 }

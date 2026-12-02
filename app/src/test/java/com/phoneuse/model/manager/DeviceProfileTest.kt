@@ -78,7 +78,7 @@ class DeviceProfileTest {
     @Test fun onlyDownloadableModelsAreRecommended() {
         val noHash = e4b.copy(sha256 = null)
         assertEquals(e2b, phone(11.2).recommend(listOf(e2b, noHash)).model)
-        assertNull(phone(11.2).recommend(listOf(noHash, ModelCatalog.SPEECH_TO_TEXT_RU)).model)
+        assertNull(phone(11.2).recommend(listOf(noHash, ModelCatalog.STT_VOSK_RU, ModelCatalog.TTS_SUPERTONIC)).model)
         assertTrue(phone(11.2).recommend(emptyList()).warnings.isEmpty())
     }
 }

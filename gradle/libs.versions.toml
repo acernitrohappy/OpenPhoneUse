@@ -27,6 +27,9 @@ litertlm = "0.20.0"
 # (the digest GitHub shows for that release asset). Change both together.
 sherpaOnnx = "2.0.3"
 sherpaOnnxAarSha256 = "4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50"
+# Unpacking the .tar.bz2 voice models (model/manager/ModelUnpacker, GOLOS K12): Apache Commons Compress, Apache-2.0,
+# from Maven Central. Pinned. It brings commons-io, commons-lang3 and commons-codec (all Apache-2.0).
+commonsCompress = "1.28.0"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -57,6 +60,7 @@ anthropic-java = { module = "com.anthropic:anthropic-java", version.ref = "anthr
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
 work-runtime = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertlm" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commonsCompress" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

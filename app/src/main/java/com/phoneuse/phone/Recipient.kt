@@ -47,9 +47,11 @@ class RecipientResolver(private val contacts: ContactsSource?) {
                 else "연락처 '$asked'에 전화번호가 없어요. 사용자에게 전화번호를 물어보세요.",
             )
         }
-        // "민수" also finds "김민수" and "박민수"; a contact called exactly "민수" wins over them.
+        // "민수" also finds "김민수" and "박민수"; a contact called exactly "민수" wins over them. But not over contacts
+        // whose name starts with the same word ("Мама" and "Мама Оля"): the user may mean either, so ask.
         val exact = reachable.filter { key(it.name) == key(asked) }
-        val pool = exact.ifEmpty { reachable }
+        val sameStart = reachable.filter { it !in exact && startsWithWord(it.name, asked) }
+        val pool = if (exact.isEmpty()) reachable else exact + sameStart
         val one = pool.singleOrNull()
         if (one != null && one.phones.size == 1) {
             return Recipient.Found(one.phones[0], one.name, asked.takeIf { key(it) in key(one.name) })
@@ -61,6 +63,13 @@ class RecipientResolver(private val contacts: ContactsSource?) {
     }
 
     private fun key(name: String) = name.filterNot(Char::isWhitespace).lowercase()
+
+    /** [name] begins with all of [asked] as whole words: "Мама Оля" with "Мама", not "Мамаев" or "김민수" with "민". */
+    private fun startsWithWord(name: String, asked: String): Boolean {
+        val n = name.replace(Regex("\\s+"), " ").trim().lowercase()
+        val a = asked.lowercase()
+        return n.length > a.length && n.startsWith(a) && !n[a.length].isLetterOrDigit()
+    }
 
     /** [numbers] without the ones that are a line already there written another way (010… and +82 10…). */
     private fun lines(numbers: List<String>): List<String> =

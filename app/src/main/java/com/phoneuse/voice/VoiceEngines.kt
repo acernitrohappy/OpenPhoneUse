@@ -1,6 +1,8 @@
 package com.phoneuse.voice
 
 import android.content.Context
+import com.phoneuse.app.LocalVoiceOnly
+import com.phoneuse.i18n.tr
 import java.io.File
 
 /**
@@ -9,8 +11,11 @@ import java.io.File
  * TextToSpeech, which on many phones send audio to Google's servers). A model that failed to load is skipped
  * until it is reinstalled (another fingerprint). Pure apart from [of]; the engines themselves are made by the
  * caller's factories, so this is tested on the JVM with fakes.
+ *
+ * [localOnly] is Settings "Only local voice" (GOLOS K12): while it is on, [listening] and [speaking] never give the
+ * system engine; without a usable local model they give null, and the caller says [needsModelMessage] instead.
  */
-class VoiceEngines(private val root: File) {
+class VoiceEngines(private val root: File, private val localOnly: () -> Boolean = { false }) {
     sealed interface Choice {
         data object System : Choice
         data class Local(val model: LocalVoiceModel) : Choice
@@ -29,6 +34,20 @@ class VoiceEngines(private val root: File) {
         val model = LocalVoiceModels.tts(root)?.takeIf { code in it.languages } ?: return Choice.System
         return localUnlessBroken(model) ?: Choice.System
     }
+
+    /**
+     * The recognizer allowed for [languageTag]: the local model when usable, else the system one, except while "Only
+     * local voice" is on: then null (nothing may listen until a voice model is downloaded, see [needsModelMessage]).
+     */
+    fun listening(languageTag: String): Choice? = forListening(languageTag).allowed()
+
+    /** The voice allowed for [languageTag], as [listening]: null while "Only local voice" is on and none is local. */
+    fun speaking(languageTag: String): Choice? = forSpeaking(languageTag).allowed()
+
+    /** Settings "Only local voice" is on: the system recognizer and voice must not be used. */
+    val onlyLocal: Boolean get() = localOnly()
+
+    private fun Choice.allowed(): Choice? = if (this == Choice.System && localOnly()) null else this
 
     /** True when some language (or [languageTag]'s, when given) has a usable local recognizer. */
     fun canListenLocally(languageTag: String? = null): Boolean =
@@ -70,10 +89,19 @@ class VoiceEngines(private val root: File) {
         @Volatile
         private var instance: VoiceEngines? = null
 
-        /** The app's engines, with models under filesDir/[LocalVoiceModels.ROOT_DIR]. */
+        /** The app's engines, with models under filesDir/[LocalVoiceModels.ROOT_DIR], following "Only local voice". */
         fun of(context: Context): VoiceEngines =
             instance ?: synchronized(this) {
-                instance ?: VoiceEngines(File(context.applicationContext.filesDir, LocalVoiceModels.ROOT_DIR)).also { instance = it }
+                instance ?: VoiceEngines(
+                    File(context.applicationContext.filesDir, LocalVoiceModels.ROOT_DIR),
+                    localOnly = LocalVoiceOnly::current,
+                ).also { instance = it }
             }
+
+        /** What the assistant says when "Only local voice" is on and there is no voice model to use. */
+        fun needsModelMessage(): String = tr(
+            "Only local voice is on, and there is no voice model on this phone for this. Download one in Settings → Local model (on this phone) → Download a model.",
+            "휴대폰 음성만 사용이 켜져 있는데 이 휴대폰에 쓸 음성 모델이 없어요. 설정 → 로컬 모델 (휴대폰에서) → 모델 다운로드에서 내려받아 주세요.",
+        )
     }
 }

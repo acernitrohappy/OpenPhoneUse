@@ -40,7 +40,13 @@ class NetworkAuditTest {
         "www.google.com" to "Google Maps links handed to the maps app or browser (directions); never fetched by the app",
         // Model manager (K11), only after the user agrees in the download dialog; redirects only to Hugging Face's
         // file CDN (under hf.co), checked by ModelDownloader.isModelSource.
-        "huggingface.co" to "download of model files with the user's consent (Gemma 4 .litertlm, pinned revision)",
+        "huggingface.co" to "download of model files with the user's consent (Gemma 4 .litertlm, pinned revision); " +
+            "the Supertonic voice's license text, a link opened in the browser, never fetched by the app",
+        // Voice models (K12), only after the user agrees in the download dialog: sherpa-onnx release assets
+        // (k2-fsa/sherpa-onnx/releases/download/ only); redirects only to GitHub's release-file host
+        // (release-assets.githubusercontent.com, formerly objects.githubusercontent.com), checked by
+        // ModelDownloader.isModelSource.
+        "github.com" to "download of voice model archives (.tar.bz2) with the user's consent, SHA-256 checked",
     )
 
     /** Every source file that makes or opens network connections, and what for. */
@@ -56,7 +62,7 @@ class NetworkAuditTest {
         "model/ChatCompletionsClient.kt" to "Grok, Gemini and OpenAI-compatible model calls",
         "model/ClaudeClient.kt" to "Anthropic SDK client (api.anthropic.com)",
         "model/OpenAiResponsesClient.kt" to "OpenAI model calls",
-        "model/manager/ModelDownloader.kt" to "download of model files with the user's consent (Hugging Face), no personal data",
+        "model/manager/ModelDownloader.kt" to "download of model files with the user's consent (Hugging Face, sherpa-onnx GitHub releases), no personal data",
         "phone/Geocoder.kt" to "Nominatim place search",
         "ui/cards/PlacesCardView.kt" to "osmdroid map: downloads OpenStreetMap tiles",
         "ui/routines/RoutineParts.kt" to "osmdroid map in the routine editor: downloads OpenStreetMap tiles",
