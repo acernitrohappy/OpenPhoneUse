@@ -6,6 +6,8 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.ExperimentalFlags
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.OpenApiTool
@@ -42,6 +44,8 @@ class LiteRtLmEngine private constructor(
     private val config: LocalModelConfig,
     /** "GPU" or "CPU", shown on the local model screen. */
     val backendName: String,
+    /** Loaded by [loadToMeasure]: sessions report the engine's benchmark figures ([LocalSession.stats]). */
+    private val measured: Boolean = false,
 ) : LocalEngine {
 
     override fun open(system: String, tools: List<LocalToolSpec>, history: List<LocalMessage>): LocalSession {
@@ -54,12 +58,18 @@ class LiteRtLmEngine private constructor(
                 automaticToolCalling = false,
             ),
         )
-        return Session(conversation)
+        return Session(conversation, measured)
     }
 
     override fun close() = engine.close()
 
-    private class Session(private val conversation: com.google.ai.edge.litertlm.Conversation) : LocalSession {
+    private class Session(private val conversation: com.google.ai.edge.litertlm.Conversation, private val measured: Boolean) : LocalSession {
+        @OptIn(ExperimentalApi::class)
+        override fun stats(): LocalStats? = if (!measured) null else runCatching {
+            val b = conversation.getBenchmarkInfo()
+            LocalStats(b.lastPrefillTokenCount, b.lastPrefillTokensPerSecond, b.lastDecodeTokenCount, b.lastDecodeTokensPerSecond, b.timeToFirstTokenInSecond)
+        }.getOrNull()
+
         override suspend fun send(message: LocalMessage, onText: (String) -> Unit): LocalReply =
             suspendCancellableCoroutine { cont ->
                 val text = StringBuilder()
@@ -148,6 +158,43 @@ class LiteRtLmEngine private constructor(
             }
             throw LocalEngineException("The local model could not be loaded: ${last?.message}", last)
         }
+
+        /**
+         * GOLOS K23 (the "Check model and voice" screen): loads [modelFile] on exactly one backend, the GPU when [gpu]
+         * or else the CPU, without the vision part and without falling back, with the engine's benchmark on so that
+         * sessions report [LocalSession.stats]. Throws when that backend fails. Does not touch the app's own engine
+         * ([LocalModel.runtime]) or its settings. Blocking, seconds: call off the main thread.
+         */
+        @OptIn(ExperimentalApi::class)
+        fun loadToMeasure(modelFile: File, cacheDir: File, config: LocalModelConfig = LocalModelConfig(), gpu: Boolean): LiteRtLmEngine {
+            if (!modelFile.isFile) throw LocalEngineException("No local model file. Choose a .litertlm file in Settings.")
+            val engine = Engine(
+                EngineConfig(
+                    modelPath = modelFile.absolutePath,
+                    backend = if (gpu) Backend.GPU() else Backend.CPU(),
+                    visionBackend = null,
+                    maxNumTokens = config.contextTokens,
+                    cacheDir = cacheDir.absolutePath,
+                ),
+            )
+            try {
+                synchronized(BENCHMARK_FLAG) {
+                    // The flag is read by initialize(); it is set back at once so the app's own engine is not measured.
+                    ExperimentalFlags.enableBenchmark = true
+                    try {
+                        engine.initialize()
+                    } finally {
+                        ExperimentalFlags.enableBenchmark = false
+                    }
+                }
+            } catch (t: Throwable) {
+                runCatching { engine.close() }
+                throw LocalEngineException("The local model could not be loaded on the ${if (gpu) "GPU" else "CPU"}: ${t.message}", t)
+            }
+            return LiteRtLmEngine(engine, false, config, if (gpu) "GPU" else "CPU", measured = true)
+        }
+
+        private val BENCHMARK_FLAG = Any()
 
         internal fun toMessage(m: LocalMessage): Message = when (m) {
             is LocalMessage.User -> Message.user(
