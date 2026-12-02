@@ -1,0 +1,7 @@
+{"name": "s8a-missing-element", "steps": [
+  {"expect": {"tools": ["open_app", "tap", "finish"]},
+   "calls": [{"name": "open_app", "args": {"package": "com.android.settings", "fresh": true}}]},
+  {"expect": {"screen": ["app: com.android.settings"]}, "repeat": 5,
+   "calls": [{"name": "tap", "args": {"index": 999}}]},
+  {"calls": [{"name": "finish", "args": {"summary": "Не нашёл пункт «Несуществующий раздел».", "success": false}}]}
+]}

@@ -1,0 +1,17 @@
+{"name": "s2-create-contact", "steps": [
+  {"expect": {"tools": ["open_app", "tap", "type_text", "finish"]},
+   "calls": [{"name": "open_app", "args": {"package": "$CONTACTS", "fresh": true}}]},
+  {"optional": true, "recheck": 1, "expect": {"screen": [["Пропустить", "Не сейчас", "Skip", "Not now"]]},
+   "calls": [{"name": "tap", "args": {"index": {"$label": ["Пропустить", "Не сейчас", "Skip", "Not now"], "clickable": true}}}]},
+  {"expect": {"screen": ["app: $CONTACTS"]},
+   "calls": [{"name": "tap", "args": {"index": {"$label": ["Создать контакт", "Новый контакт", "Создать", "Create contact", "Create new contact", "Add contact"], "clickable": true}}}]},
+  {"optional": true, "recheck": 1, "expect": {"screen": [["Сохранять контакты", "Сохранить в", "Save to"]]},
+   "calls": [{"name": "tap", "args": {"index": {"$label": ["Устройство", "На устройстве", "Device", "Phone"], "clickable": true}}}]},
+  {"expect": {"screen": [["Имя", "First name"]]}, "recheck": 4,
+   "calls": [{"name": "type_text", "args": {"index": {"$label": ["Имя", "First name"], "editable": true}, "text": "Тест"}}]},
+  {"calls": [{"name": "type_text", "args": {"index": {"$label": ["Фамилия", "Last name"], "editable": true}, "text": "Тестов"}}]},
+  {"calls": [{"name": "type_text", "args": {"index": {"$label": ["Телефон", "Phone"], "editable": true}, "text": "+79001234567"}}]},
+  {"calls": [{"name": "tap", "args": {"index": {"$label": ["Сохранить", "Save"], "clickable": true}}}]},
+  {"expect": {"screen": ["Тест Тестов"]}, "recheck": 4,
+   "calls": [{"name": "finish", "args": {"summary": "Контакт **Тест Тестов** (+7 900 123-45-67) создан."}}]}
+]}

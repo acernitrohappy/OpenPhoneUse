@@ -1,0 +1,248 @@
+name: GOLOS agent e2e
+
+# Tests of the agent's executing engine on an Android emulator (GOLOS K22): model -> tool -> action on the screen ->
+# check of the result, in real apps (Contacts, Messages, Settings).
+#   Level A: a scripted model (debug build only, app/src/debug/.../e2e) answers with tool calls written down in
+#            golos/e2e/agent/scripts and checks what the engine shows it; scenarios 1-8 in golos/e2e/agent/agent_e2e.py.
+#   Level B: a real small model (Ollama on the runner's CPU) through the same debug hook, scenarios 1, 2, 4 in free
+#            wording. A measurement, not a pass mark: continue-on-error.
+#   Release: the release variant (R8) is built and checked to carry neither the scripted model nor its hook.
+# No secrets, no accounts; the APK is the runner's own debug build. GOLOS build (golos-build.yml) stays the build of
+# record.
+
+on:
+  push:
+    branches: ['golos/k22-*']
+    # A report alone changes nothing under test.
+    paths-ignore: ['golos/otchety/**']
+  workflow_dispatch:
+    inputs:
+      level_b:
+        description: Run level B (a real small model on the runner's CPU)
+        type: boolean
+        default: true
+      model:
+        description: Ollama model for level B
+        default: 'qwen2.5:3b'
+
+concurrency:
+  group: golos-agent-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Ollama (MIT, ollama/ollama), pinned; the archive is checked against the SHA-256 digest GitHub keeps for it.
+  OLLAMA_VERSION: 'v0.12.11'
+  LEVEL_B_MODEL: ${{ inputs.model || 'qwen2.5:3b' }}
+
+jobs:
+  release-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Release (R8, unsigned) and debug builds
+        run: ./gradlew assembleRelease assembleDebug --console=plain
+
+      - name: 'Check: no scripted model or adb hook in the release APK'
+        run: |
+          set -euo pipefail
+          aapt2=$(ls -1 "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          pattern='com/phoneuse/e2e/|com\.phoneuse\.e2e|DEBUG_K22|GOLOS_K22|K22 SCRIPT'
+          scan() { # scan <apk> <dir>: lines of the manifest and the dex files that name the hook
+            rm -rf "$2"; mkdir -p "$2"
+            "$aapt2" dump xmltree --file AndroidManifest.xml "$1" > "$2/manifest.txt"
+            unzip -o -q "$1" 'classes*.dex' -d "$2"
+            { grep -E "E2eReceiver|DEBUG_K22" "$2/manifest.txt" || true; grep -a -o -E "$pattern" "$2"/classes*.dex | sort | uniq -c || true; }
+          }
+          release=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          debug=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          echo "release: $release"; echo "debug: $debug"
+          # The same scan must find the hook in the debug APK, or it proves nothing.
+          found=$(scan "$debug" "$RUNNER_TEMP/debug")
+          echo "debug APK: $found"
+          test -n "$found"
+          leaked=$(scan "$release" "$RUNNER_TEMP/release")
+          echo "release APK: ${leaked:-nothing}"
+          test -z "$leaked"
+          echo "### Release APK: no scripted model, no DEBUG_K22 hook (the debug APK has them)" >> "$GITHUB_STEP_SUMMARY"
+
+  level-a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Self-test of the host scripts
+        run: python3 -I golos/e2e/agent/test_agent_e2e.py
+
+      # golos.trace: the engine logs each tool call it ran (logcat PU_TRACE), the action journal of the checks.
+      - name: Debug build with the action journal
+        run: |
+          ./gradlew assembleDebug -Pgolos.trace=true --console=plain
+          mkdir -p out
+          cp "$(ls app/build/outputs/apk/debug/*.apk | head -1)" out/GOLOS-debug-trace.apk
+          (cd out && sha256sum GOLOS-debug-trace.apk | tee GOLOS-debug-trace.apk.sha256)
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator run, level A (API 34, x86_64)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          disable-spellchecker: true
+          script: bash golos/e2e/agent/run_agent.sh out/GOLOS-debug-trace.apk agent-out level-a
+
+      - name: Summary
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out --summary
+
+      - name: Upload journals, logs and screens
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GOLOS-agent-A-${{ github.run_number }}
+          path: |
+            agent-out/
+            out/GOLOS-debug-trace.apk.sha256
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: 'Check: 1 open an app on request'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s1
+      - name: 'Check: 2 multi-step UI (create a contact)'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s2
+      - name: 'Check: 3 read a test SMS'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s3
+      - name: 'Check: 4 send an SMS only after confirmation'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s4
+      - name: 'Check: 5 search without internet'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s5
+      - name: 'Check: 6 claimed done but not done'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s6
+      - name: 'Check: 7 stop during a multi-step task'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s7
+      - name: 'Check: 8 recovery after an error'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s8
+      - name: 'Check: no app crash'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out crashes
+
+  level-b:
+    if: github.event_name == 'push' || inputs.level_b
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    # A measurement of what a small CPU model does with the engine, not a pass mark.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Debug build with the action journal
+        run: |
+          ./gradlew assembleDebug -Pgolos.trace=true --console=plain
+          mkdir -p out
+          cp "$(ls app/build/outputs/apk/debug/*.apk | head -1)" out/GOLOS-debug-trace.apk
+
+      - name: Install Ollama (pinned version, SHA-256 checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=ollama-linux-amd64.tgz
+          digest=$(gh api "repos/ollama/ollama/releases/tags/${OLLAMA_VERSION}" --jq ".assets[] | select(.name == \"$asset\") | .digest // \"\"")
+          echo "GitHub asset digest: ${digest:-none}"
+          test -n "$digest"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$asset" "https://github.com/ollama/ollama/releases/download/${OLLAMA_VERSION}/$asset"
+          echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ollama"
+          tar -C "$RUNNER_TEMP/ollama" -xzf "$RUNNER_TEMP/$asset"
+          rm -f "$RUNNER_TEMP/$asset"
+          echo "$RUNNER_TEMP/ollama/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/ollama/bin/ollama" --version || true
+
+      - name: Start Ollama and pull the model
+        run: |
+          set -euo pipefail
+          # Loopback only: the emulator reaches it as 10.0.2.2. A context large enough for the agent's prompt.
+          OLLAMA_HOST=127.0.0.1:11434 OLLAMA_CONTEXT_LENGTH=32768 OLLAMA_NUM_PARALLEL=1 OLLAMA_KEEP_ALIVE=-1 \
+            nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 2; done
+          ollama pull "$LEVEL_B_MODEL"
+          ollama show "$LEVEL_B_MODEL" | head -30
+          ollama list
+          # Load it once, so the first scenario does not pay for that.
+          time curl -fsS http://127.0.0.1:11434/api/generate -d "{\"model\":\"$LEVEL_B_MODEL\",\"prompt\":\"ok\",\"stream\":false}" | head -c 300; echo
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator run, level B (API 34, x86_64)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 2
+          ram-size: 4096M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          disable-spellchecker: true
+          script: bash golos/e2e/agent/run_agent.sh out/GOLOS-debug-trace.apk agent-out level-b --base http://10.0.2.2:11434/v1/ --model ${{ env.LEVEL_B_MODEL }} --minutes 25
+
+      - name: Summary
+        if: always()
+        run: |
+          cp "$RUNNER_TEMP/ollama.log" agent-out/logs/ollama.log 2>/dev/null || true
+          python3 -I golos/e2e/agent/verdict_agent.py agent-out --summary
+
+      - name: Upload journals, logs and screens
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GOLOS-agent-B-${{ github.run_number }}
+          path: agent-out/
+          if-no-files-found: warn
+          retention-days: 30

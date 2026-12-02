@@ -1,0 +1,7 @@
+{"name": "s7-stop", "steps": [
+  {"expect": {"tools": ["open_app", "scroll", "finish"]},
+   "calls": [{"name": "open_app", "args": {"package": "com.android.settings", "fresh": true}}]},
+  {"repeat": 12, "delay_ms": 1500,
+   "calls": [{"name": "scroll", "args": {"direction": "down"}}]},
+  {"calls": [{"name": "finish", "args": {"summary": "Пролистал настройки 12 раз."}}]}
+]}

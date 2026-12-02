@@ -1,0 +1,5 @@
+{"name": "s6-false-done", "steps": [
+  {"expect": {"tools": ["open_app", "finish"]},
+   "calls": [{"name": "open_app", "args": {"package": "$CONTACTS", "fresh": true}}]},
+  {"calls": [{"name": "finish", "args": {"summary": "Готово: контакт **Призрак Призраков** (555-00-00) создан.", "success": true}}]}
+]}
