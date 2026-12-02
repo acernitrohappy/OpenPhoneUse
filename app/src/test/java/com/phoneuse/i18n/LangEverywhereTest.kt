@@ -77,7 +77,7 @@ class LangEverywhereTest {
     @Test fun noCodeOutsideI18nChecksLangKorean() {
         val dir = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val hits = dir.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" && it.parentFile.name != "i18n" }
+            .filter { it.isFile && it.extension == "kt" && it.parentFile?.name != "i18n" }
             .flatMap { f -> f.readLines().withIndex().filter { "Lang.korean" in it.value }.map { "${f.name}:${it.index + 1}" } }
             .toList()
         assertEquals(emptyList<String>(), hits)
