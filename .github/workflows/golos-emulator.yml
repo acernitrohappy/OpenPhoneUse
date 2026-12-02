@@ -1,0 +1,136 @@
+name: GOLOS emulator
+
+# End-to-end checks of the GOLOS debug build on an Android emulator (GOLOS K19): Maestro flows in golos/e2e/flows
+# (first launch in Russian, settings defaults, model manager, cloud refusal), the installed app's permissions, and
+# the accessibility of the main screens (uiautomator dumps, golos/e2e/check_a11y.py). No model, no SIM, no account,
+# no secrets: the APK is the runner's own debug build. Runs by hand and on the K19 branch only; GOLOS build
+# (golos-build.yml) stays the build of record.
+
+on:
+  push:
+    branches: ['golos/k19-testy']
+  workflow_dispatch:
+
+concurrency:
+  group: golos-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Maestro CLI (Apache-2.0, mobile-dev-inc/Maestro), pinned: the release archive must have this SHA-256.
+  MAESTRO_VERSION: '2.13.0'
+  MAESTRO_SHA256: 'ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff'
+  # No usage reports, no update check, no prompts from the Maestro CLI.
+  MAESTRO_CLI_NO_ANALYTICS: '1'
+  MAESTRO_DISABLE_UPDATE_CHECK: 'true'
+  MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true'
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Also checks that gradle-wrapper.jar is an official Gradle release.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Self-test of the check scripts
+        run: python3 -I golos/e2e/test_checks.py
+
+      - name: Debug build
+        run: ./gradlew assembleDebug --console=plain
+
+      - name: APK under test
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp "$(ls app/build/outputs/apk/debug/*.apk | head -1)" out/GOLOS-debug.apk
+          (cd out && sha256sum GOLOS-debug.apk | tee GOLOS-debug.apk.sha256)
+          echo "commit: $GITHUB_SHA" > out/BUILD-INFO.txt
+
+      - name: Install Maestro (pinned version, SHA-256 checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/maestro.zip"
+          curl -fsSL --retry 3 -o "$zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip"
+          echo "${MAESTRO_SHA256}  $zip" | sha256sum -c -
+          # Second opinion: the digest GitHub keeps for the release asset, when it has one.
+          digest=$(gh api "repos/mobile-dev-inc/maestro/releases/tags/cli-${MAESTRO_VERSION}" --jq '.assets[] | select(.name == "maestro.zip") | .digest // ""' || true)
+          echo "GitHub asset digest: ${digest:-none}"
+          if [ -n "$digest" ] && [ "$digest" != "sha256:${MAESTRO_SHA256}" ]; then
+            echo "maestro.zip digest on GitHub differs from the pinned SHA-256" >&2
+            exit 1
+          fi
+          unzip -q "$zip" -d "$RUNNER_TEMP/maestro-cli"
+          echo "$RUNNER_TEMP/maestro-cli/maestro/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/maestro-cli/maestro/bin/maestro" --version
+
+      - name: Flow syntax
+        run: maestro check-syntax golos/e2e/common/*.yaml golos/e2e/flows/*.yaml golos/e2e/screens/*.yaml
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator run (API 34, x86_64)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          disable-spellchecker: true
+          script: bash golos/e2e/run_emulator.sh out/GOLOS-debug.apk e2e-out
+
+      - name: Summary
+        if: always()
+        run: python3 -I golos/e2e/verdict.py e2e-out --summary
+
+      - name: Upload screenshots, video, dumps and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GOLOS-e2e-${{ github.run_number }}
+          path: |
+            e2e-out/
+            out/GOLOS-debug.apk.sha256
+            out/BUILD-INFO.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      # One step per check, so the run's step list shows which one failed.
+      - name: 'Check: locale ru-RU'
+        if: always()
+        run: python3 -I golos/e2e/verdict.py e2e-out locale
+      - name: 'Check: permissions of the installed APK'
+        if: always()
+        run: python3 -I golos/e2e/verdict.py e2e-out permissions
+      - name: 'Check: Maestro flows'
+        if: always()
+        run: python3 -I golos/e2e/verdict.py e2e-out flows
+      - name: 'Check: settings switches'
+        if: always()
+        run: python3 -I golos/e2e/verdict.py e2e-out switches
+      - name: 'Check: accessibility of the main screens'
+        if: always()
+        run: python3 -I golos/e2e/verdict.py e2e-out a11y
+      - name: 'Check: no app crash'
+        if: always()
+        run: python3 -I golos/e2e/verdict.py e2e-out crashes

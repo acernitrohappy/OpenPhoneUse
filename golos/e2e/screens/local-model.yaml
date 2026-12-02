@@ -1,0 +1,13 @@
+# GOLOS e2e (K19): navigation only. run_emulator.sh takes a uiautomator dump of the screen this flow ends on
+# and checks it with check_a11y.py (and check_switches.py).
+appId: com.phoneuse
+name: "Экран: локальная модель"
+---
+- runFlow: ../common/start.yaml
+- runFlow: ../common/open-settings.yaml
+- tapOn:
+    text: "Локальная модель \\(на телефоне\\)"
+    below: "Модель по умолчанию"
+- extendedWaitUntil:
+    visible: "Модели пока нет"
+    timeout: 10000

@@ -1,0 +1,74 @@
+# GOLOS e2e (K19) 03: the model manager lists Gemma 4 E2B / E4B, Vosk, T-one and Supertonic with their sizes;
+# Supertonic's "Скачать" shows its OpenRAIL-M license first. The download is cancelled: nothing is downloaded.
+# Sizes come from model/manager/ModelCatalog.kt through ModelManagerScreen.gb(): "2,59 GB" in Russian (a decimal
+# comma, the default locale), "24 MB" under a gigabyte. The patterns take a comma or a point.
+appId: com.phoneuse
+name: "03 Менеджер моделей: модели и размеры, лицензия Supertonic, отмена загрузки"
+---
+- runFlow: ../common/start.yaml
+- runFlow: ../common/open-settings.yaml
+- tapOn: "Gemma 4 под этот телефон, с Hugging Face"
+- extendedWaitUntil:
+    visible: "Языковая модель"
+    timeout: 10000
+- takeScreenshot: 03-manager-top
+
+# Language models.
+- scrollUntilVisible:
+    element: "Gemma 4 E2B"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: ".*2[,.]59 GB.*"
+- scrollUntilVisible:
+    element: "Gemma 4 E4B"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- assertVisible: ".*3[,.]66 GB.*"
+
+# Speech recognition.
+- scrollUntilVisible:
+    element: "Vosk small-ru"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- assertVisible: ".*24 MB.*"
+- scrollUntilVisible:
+    element: "T-one"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- assertVisible: ".*128 MB.*"
+
+# Voice: Supertonic 3, OpenRAIL-M.
+- scrollUntilVisible:
+    element: "Supertonic 3"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- assertVisible: ".*129 MB.*OpenRAIL-M.*"
+- takeScreenshot: 03-manager-voice
+# The button's content description: "Скачать Supertonic 3, 129 MB" (label, title, size).
+- scrollUntilVisible:
+    element: "Скачать Supertonic 3.*"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- tapOn: "Скачать Supertonic 3.*"
+
+# The consent dialog names size, source and license, and says the license restricts use.
+- extendedWaitUntil:
+    visible: "Лицензия: OpenRAIL-M"
+    timeout: 10000
+- assertVisible: "Скачать Supertonic 3\\?"
+- assertVisible: "Размер: 129 MB"
+- assertVisible: "Открытая лицензия с ограничениями на способ использования модели."
+- assertVisible: "Прочитать лицензию"
+- takeScreenshot: 03-supertonic-license
+- tapOn: "Отмена"
+
+# Cancelled: the dialog is gone and no download runs (the card would show "Отменить загрузку").
+- assertNotVisible: "Лицензия: OpenRAIL-M"
+- assertNotVisible: "Отменить загрузку.*"
+- assertVisible: "Скачать Supertonic 3.*"
+- takeScreenshot: 03-after-cancel
