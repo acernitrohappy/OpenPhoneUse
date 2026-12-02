@@ -209,7 +209,9 @@ class Scenario:
         if loader[0] == "script":
             hook("load", script64=b64(loader[1]))
         else:
-            hook("bridge", base=loader[1], model=loader[2])
+            # K24 F4: the app itself now retries without reasoning_effort when Ollama says the model "does not support
+            # thinking", so the bridge sends the app's request unchanged.
+            hook("bridge", base=loader[1], model=loader[2], strip_effort="false")
         if not self.wait_event("loaded", 20):
             self.check("hook loaded the model", False, "no 'loaded' in the journal", kind="harness")
             return False
@@ -630,12 +632,24 @@ def level_b(out, v, base, model, minutes):
 
 # ----------------------------------------------------------------------------------------------------------------
 
+def reply_status(reply):
+    """The task status the engine put in front of the stored reply (K24): COMPLETED when it put none."""
+    reply = (reply or "").strip()
+    if not reply:
+        return "—"
+    if reply.startswith("Статус: выполнено частично"):
+        return "PARTIAL"
+    if reply.startswith("Статус: не выполнено") or reply.startswith("Остановлено"):
+        return "FAILED/STOPPED"
+    return "COMPLETED"
+
+
 def summary(out, results, level):
-    rows = [f"## Уровень {level}", "", "| Сценарий | Итог | Шагов модели | Действий движка | Секунд | Находки движка |", "|---|---|---|---|---|---|"]
+    rows = [f"## Уровень {level}", "", "| Сценарий | Итог | Статус ответа | Шагов модели | Действий движка | Секунд | Находки движка |", "|---|---|---|---|---|---|---|"]
     for r in results:
         mark = "пройден" if r["verdict"] == "pass" else "**НЕ ПРОЙДЕН**"
         secs = f"{r['seconds']:.0f}" if isinstance(r.get("seconds"), (int, float)) else "—"
-        rows.append(f"| {r['id']}: {r['title']} | {mark} | {r['model_requests']} | {r['actions']} | {secs} | {r['engine_findings']} |")
+        rows.append(f"| {r['id']}: {r['title']} | {mark} | {reply_status(r.get('reply'))} | {r['model_requests']} | {r['actions']} | {secs} | {r['engine_findings']} |")
     rows.append("")
     opened = sum(r.get("open_app", 0) for r in results)
     blank = sum(r.get("open_app_app_null", 0) for r in results)

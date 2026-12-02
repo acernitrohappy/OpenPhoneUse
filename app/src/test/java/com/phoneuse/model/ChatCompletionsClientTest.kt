@@ -127,6 +127,43 @@ class ChatCompletionsClientTest {
         assertFalse(bodyOf(server.takeRequest()).containsKey("reasoning_effort"))
     }
 
+    // GOLOS K24 F4 (K22 level B): Ollama answers 400 "<model> does not support thinking" to reasoning_effort, in either
+    // error shape; the client asks once more without it, and does not send it to that model again.
+    @Test fun ollamaSayingTheModelDoesNotSupportThinkingIsAskedAgainWithoutReasoningEffort() = runBlocking {
+        for ((model, error) in listOf(
+            "qwen2.5:3b-k24a" to """{"error":"\"qwen2.5:3b\" does not support thinking"}""",
+            "qwen2.5:3b-k24b" to """{"error":{"message":"\"qwen2.5:3b\" does not support thinking","type":"api_error","param":null,"code":null}}""",
+        )) {
+            server.enqueue(MockResponse().setResponseCode(400).setBody(error))
+            server.enqueue(sse("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"""))
+            server.enqueue(sse("""{"choices":[{"delta":{"content":"again"},"finish_reason":"stop"}]}"""))
+            val c = client(model)
+            assertEquals("ok", c.next("i", listOf(InputItem.UserText("go")), listOf(tool)) {}.text)
+            assertTrue(bodyOf(server.takeRequest()).containsKey("reasoning_effort"))
+            assertFalse(bodyOf(server.takeRequest()).containsKey("reasoning_effort"))
+            // The next step of the same model goes without it right away: one request, no 400.
+            assertEquals("again", c.next("i", listOf(InputItem.UserText("go")), listOf(tool)) {}.text)
+            assertFalse(bodyOf(server.takeRequest()).containsKey("reasoning_effort"))
+        }
+    }
+
+    @Test fun anotherBadRequestIsNotRetriedWithoutReasoningEffort() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"invalid tool schema"}"""))
+        try {
+            client("k24-other-400").next("i", listOf(InputItem.UserText("go")), listOf(tool)) {}
+            fail("expected ModelException")
+        } catch (e: ModelException) {
+            assertEquals(400, e.status)
+        }
+        assertEquals(1, server.requestCount)
+        // The wording the client recognizes.
+        val c = client("k24-words")
+        for (m in listOf("\"x\" does not support thinking", "thinking is not supported for this model", "model doesn't support reasoning")) {
+            assertTrue(m, c.rejectsEffort(m))
+        }
+        assertFalse(c.rejectsEffort("invalid tool schema"))
+    }
+
     @Test fun aBadKeyIsReportedAsTheProvidersKeyMessage() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"bad key"}"""))
         try {
