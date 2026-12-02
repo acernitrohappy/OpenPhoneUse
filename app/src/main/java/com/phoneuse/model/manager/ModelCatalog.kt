@@ -4,9 +4,25 @@ package com.phoneuse.model.manager
 enum class ModelPurpose { LLM, SPEECH_TO_TEXT, TEXT_TO_SPEECH }
 
 /**
- * One model file the app can offer to download. [url] points at a fixed revision (a commit), so the file behind it
- * cannot change under [sha256]. A model is downloadable only when [url], [sizeBytes] and a well-formed [sha256] are
- * all known: values are never guessed, and a missing one keeps the model listed but not downloadable.
+ * A model that comes as a `.tar.bz2` archive (sherpa-onnx voice models): which files to take out of the archive's
+ * top folder and where they go. Only these names are written, nothing else of the archive.
+ */
+data class ArchiveContents(
+    /** The folder under the app's filesDir the files go to; it is replaced as a whole (see LocalVoiceModels). */
+    val installDir: String,
+    /** The files the model needs; each must be in the archive and not empty. */
+    val files: List<String>,
+    /** Kept too when the archive has them (the model's own license). */
+    val optional: List<String> = listOf("LICENSE"),
+    /** What [files] and [optional] take on the disk together: no more is ever written (a damaged archive). */
+    val unpackedBytes: Long,
+)
+
+/**
+ * One model file the app can offer to download. [url] points at a fixed revision (a commit or a release asset),
+ * so the file behind it cannot change under [sha256]. A model is downloadable only when [url], [sizeBytes] and a
+ * well-formed [sha256] are all known: values are never guessed, and a missing one keeps the model listed but not
+ * downloadable. For an [archive], [sizeBytes] and [sha256] are those of the archive file.
  */
 data class CatalogModel(
     val id: String,
@@ -29,6 +45,15 @@ data class CatalogModel(
     val minSdk: Int = 0,
     /** Where [url], [sizeBytes] and [sha256] were taken from (shown in the GOLOS report). */
     val source: String,
+    /** Set for a model that comes as an archive to unpack; null for a single file (the LLMs). */
+    val archive: ArchiveContents? = null,
+    /**
+     * The license is open but limits how the model may be used (OpenRAIL-M and the like, unlike Apache-2.0 or MIT):
+     * the download dialog says so and links [licenseUrl].
+     */
+    val licenseRestricted: Boolean = false,
+    /** Where the license text can be read (opened in the browser, never fetched by the app). */
+    val licenseUrl: String? = null,
 ) {
     val downloadable: Boolean
         get() = url != null && sizeBytes != null && sizeBytes > 0 && sha256 != null && SHA256.matches(sha256)
@@ -44,8 +69,10 @@ data class CatalogModel(
  * API tree of the pinned revision, read 2026-12-02). The minimum memory is the one Google's AI Edge Gallery
  * allowlist gives (`minDeviceMemoryInGb`: 8 for E2B, 12 for E4B).
  *
- * The speech models (sherpa-onnx, recognition and voice) are placeholders until the K10 report names the files:
- * no URL, size or hash, so they cannot be downloaded.
+ * The voice models (sherpa-onnx, GOLOS K10/K12) are `.tar.bz2` assets of the k2-fsa/sherpa-onnx GitHub releases
+ * `asr-models` and `tts-models`: size and SHA-256 of each archive are the ones the K10 report gives (GitHub's
+ * digest of the asset), checked again on 2026-12-02 against the downloaded files. The archive is checked, unpacked
+ * into the folder voice/LocalVoiceModels reads, and deleted (ModelUnpacker).
  */
 object ModelCatalog {
     const val ANY_LANGUAGE = "*"
@@ -84,37 +111,91 @@ object ModelCatalog {
         source = "Hugging Face API tree of litert-community/gemma-4-E4B-it-litert-lm at f254b5ba (lfs.oid, lfs.size)",
     )
 
-    // TODO(K10): fill in from the K10 report (file, revision-pinned URL, size, SHA-256, license).
-    val SPEECH_TO_TEXT_RU = CatalogModel(
-        id = "sherpa-stt-ru",
+    private const val SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+
+    /**
+     * Russian speech recognition, the main one: Vosk small-ru streaming zipformer (int8), by alphacep, Apache-2.0.
+     * About 29 MB on the phone; lowercase text without punctuation.
+     */
+    val STT_VOSK_RU = CatalogModel(
+        id = "sherpa-stt-ru-vosk",
         purpose = ModelPurpose.SPEECH_TO_TEXT,
-        title = "Speech recognition (sherpa-onnx)",
+        title = "Vosk small-ru",
         languages = listOf("ru"),
-        fileName = "sherpa-stt-ru",
-        sizeBytes = null,
-        url = null,
-        sha256 = null,
-        license = null,
+        fileName = "sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16.tar.bz2",
+        sizeBytes = 24_110_855L,
+        url = SHERPA + "asr-models/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16.tar.bz2",
+        sha256 = "6ba68a01ff3c5445aaf2d61e9b97b026f1149dcc9049d11af3f44f55176341d8",
+        license = "Apache-2.0",
         minRamGb = 0,
-        source = "to be filled in from the K10 report",
+        abis = ARM64,
+        source = "GOLOS K10 report (GitHub release asset digest), checked against the downloaded archive 2026-12-02",
+        archive = ArchiveContents(
+            installDir = "voice_models/stt/ru",
+            files = listOf("tokens.txt", "encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx"),
+            unpackedBytes = 28_572_945L,
+        ),
     )
 
-    // TODO(K10): fill in from the K10 report (file, revision-pinned URL, size, SHA-256, license).
-    val TEXT_TO_SPEECH_RU = CatalogModel(
-        id = "sherpa-tts-ru",
+    /** Russian speech recognition, more accurate but larger: T-one streaming CTC, by T-Software, Apache-2.0. */
+    val STT_TONE_RU = CatalogModel(
+        id = "sherpa-stt-ru-tone",
+        purpose = ModelPurpose.SPEECH_TO_TEXT,
+        title = "T-one",
+        languages = listOf("ru"),
+        fileName = "sherpa-onnx-streaming-t-one-russian-2025-09-08.tar.bz2",
+        sizeBytes = 128_468_156L,
+        url = SHERPA + "asr-models/sherpa-onnx-streaming-t-one-russian-2025-09-08.tar.bz2",
+        sha256 = "b9c907450e99a6e5049e279bf18368a17db0bdc5e63b7fa978943138debbe3ae",
+        license = "Apache-2.0",
+        minRamGb = 0,
+        abis = ARM64,
+        source = "GOLOS K10 report (GitHub release asset digest), checked against the downloaded archive 2026-12-02",
+        archive = ArchiveContents(
+            installDir = "voice_models/stt/ru",
+            files = listOf("tokens.txt", "model.onnx"),
+            unpackedBytes = 144_194_457L,
+        ),
+    )
+
+    /**
+     * The voice: Supertonic 3 (int8), by Supertone, 31 languages including ru, uk, bg, es and en. The weights are
+     * under OpenRAIL-M (open, with limits on use), the sample code under MIT.
+     */
+    val TTS_SUPERTONIC = CatalogModel(
+        id = "sherpa-tts-supertonic-3",
         purpose = ModelPurpose.TEXT_TO_SPEECH,
-        title = "Voice (sherpa-onnx)",
-        languages = listOf("ru"),
-        fileName = "sherpa-tts-ru",
-        sizeBytes = null,
-        url = null,
-        sha256 = null,
-        license = null,
+        title = "Supertonic 3",
+        languages = listOf(ANY_LANGUAGE),
+        fileName = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+        sizeBytes = 128_774_318L,
+        url = SHERPA + "tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+        sha256 = "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+        license = "OpenRAIL-M",
         minRamGb = 0,
-        source = "to be filled in from the K10 report",
+        abis = ARM64,
+        source = "GOLOS K10 report (GitHub release asset digest), checked against the downloaded archive 2026-12-02",
+        archive = ArchiveContents(
+            installDir = "voice_models/tts",
+            files = listOf(
+                "duration_predictor.int8.onnx",
+                "text_encoder.int8.onnx",
+                "vector_estimator.int8.onnx",
+                "vocoder.int8.onnx",
+                "tts.json",
+                "unicode_indexer.bin",
+                "voice.bin",
+            ),
+            unpackedBytes = 145_296_838L,
+        ),
+        licenseRestricted = true,
+        licenseUrl = HF + "Supertone/supertonic-3/blob/main/LICENSE",
     )
 
-    val all: List<CatalogModel> = listOf(GEMMA4_E2B, GEMMA4_E4B, SPEECH_TO_TEXT_RU, TEXT_TO_SPEECH_RU)
+    /** The voice models; their files are laid out as voice/LocalVoiceModels reads them. */
+    val voice: List<CatalogModel> = listOf(STT_VOSK_RU, STT_TONE_RU, TTS_SUPERTONIC)
+
+    val all: List<CatalogModel> = listOf(GEMMA4_E2B, GEMMA4_E4B) + voice
 
     fun byId(id: String?): CatalogModel? = all.firstOrNull { it.id == id }
 }

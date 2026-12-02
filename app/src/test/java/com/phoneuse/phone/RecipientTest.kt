@@ -18,6 +18,11 @@ class RecipientTest {
         Contact("한서연", listOf("010-3333-4444", "+82 10-3333-4444"), emptyList()),
         Contact("정하늘", listOf("010-5555-6666"), emptyList()),
         Contact("메일만", emptyList(), listOf("a@b.c")),
+        // K12-4: an exact name and another that starts with the same word.
+        Contact("Мама", listOf("+359 888 123 456"), emptyList()),
+        Contact("Мама Оля", listOf("+359 888 654 321"), emptyList()),
+        Contact("Папа", listOf("+359 888 111 222"), emptyList()),
+        Contact("Папаша Иван", listOf("+359 888 333 444"), emptyList()),
     )
     // The phone's search also matches nicknames and the like, which are not in the name.
     private val nicknames = mapOf("자기" to "정하늘")
@@ -82,6 +87,17 @@ class RecipientTest {
     @Test
     fun anExactNameWinsOverPartialMatches() {
         assertEquals(Recipient.Found("01077770000", "민", "민"), resolver.resolve("민"))
+    }
+
+    /** K12-4: "Мама" is exact, but "Мама Оля" starts with the same word: the user may mean either, so ask. */
+    @Test
+    fun anExactNameWithAnotherOfTheSameFirstWordIsAsked() {
+        val reason = unclear("Мама")
+        assertTrue(reason, "Мама: +359888123456" in reason && "Мама Оля: +359888654321" in reason && "ask_user" in reason)
+        // The longer name itself is one contact.
+        assertEquals(Recipient.Found("+359888654321", "Мама Оля", "Мама Оля"), resolver.resolve("Мама Оля"))
+        // A name that only begins with the same letters is another word: the exact one is called.
+        assertEquals(Recipient.Found("+359888111222", "Папа", "Папа"), resolver.resolve("Папа"))
     }
 
     @Test

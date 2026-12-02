@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -26,7 +27,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The app side of the model manager: one WorkManager job per model download (unique by model), the files in
- * filesDir/model_downloads, and connecting a verified LLM as the app's local model.
+ * filesDir/model_downloads, connecting a verified LLM as the app's local model, and unpacking a verified voice model
+ * archive into the folder the voice engines read ([ModelUnpacker], filesDir/[ArchiveContents.installDir]).
  *
  * Why WorkManager and not a foreground service: it needs no new permission (a dataSync foreground service would
  * need FOREGROUND_SERVICE and FOREGROUND_SERVICE_DATA_SYNC in the manifest), it waits for Wi-Fi by itself, keeps
@@ -85,13 +87,15 @@ object ModelManager {
         downloader(context).discard(model)
     }
 
-    /** Removes [model] from the phone: the connected LLM, a verified file, a kept part; forgets a failed try. */
+    /** Removes [model] from the phone: the connected LLM or unpacked voice model, a verified file, a kept part; forgets a failed try. */
     suspend fun delete(context: Context, model: CatalogModel, work: WorkSnapshot?): Unit = withContext(Dispatchers.IO) {
         if (model.purpose == ModelPurpose.LLM && isReady(context, model)) {
             LocalModel.unload()
             LocalModel.files(context).remove()
             saveRecord(context) { remove(LLM_KEY) }
         }
+        // Two recognizers of one language share a folder: only the one whose files are there removes it.
+        model.archive?.let { a -> if (isReady(context, model)) installDir(context, a).deleteRecursively() }
         val d = downloader(context)
         d.discard(model)
         d.doneFile(model).delete()
@@ -99,12 +103,21 @@ object ModelManager {
         if (id != null) saveRecord(context) { setProperty("dismissed.${model.id}", id) }
     }
 
-    /** Whether [model]'s verified file is in place (for an LLM: connected as the local model). */
-    fun isReady(context: Context, model: CatalogModel): Boolean = when (model.purpose) {
-        ModelPurpose.LLM -> record(context).getProperty(LLM_KEY) == model.id &&
-            LocalModel.files(context).installed()?.bytes == model.sizeBytes
-        else -> downloader(context).doneFile(model).let { it.isFile && it.length() == model.sizeBytes }
+    /**
+     * Whether [model] is in place: an LLM connected as the local model; a voice model unpacked, every file it needs
+     * there and not empty (as voice/LocalVoiceModels checks).
+     */
+    fun isReady(context: Context, model: CatalogModel): Boolean {
+        model.archive?.let { a -> return ModelUnpacker.unpacked(installDir(context, a), a) }
+        return when (model.purpose) {
+            ModelPurpose.LLM -> record(context).getProperty(LLM_KEY) == model.id &&
+                LocalModel.files(context).installed()?.bytes == model.sizeBytes
+            else -> downloader(context).doneFile(model).let { it.isFile && it.length() == model.sizeBytes }
+        }
     }
+
+    /** Where an archive model's files go: filesDir/[ArchiveContents.installDir]. */
+    fun installDir(context: Context, archive: ArchiveContents): File = File(context.applicationContext.filesDir, archive.installDir)
 
     /** The catalog LLM connected as the local model, or null (none, or a file the user brought). */
     fun installedLlm(context: Context): CatalogModel? =
@@ -131,12 +144,24 @@ object ModelManager {
     suspend fun connect(context: Context, model: CatalogModel, file: File) {
         if (model.purpose != ModelPurpose.LLM) return
         LocalModel.unload()
-        val files = LocalModel.files(context)
-        files.remove()
-        val target = files.modelFile
-        target.parentFile?.mkdirs()
-        if (!file.renameTo(target)) throw IOException("The model could not be connected")
+        // Settings then shows the model's own file name, not "model.litertlm".
+        LocalModel.files(context).adopt(file, model.fileName)
         saveRecord(context) { setProperty(LLM_KEY, model.id) }
+    }
+
+    /**
+     * Puts the verified download of [model] to use: an LLM is connected ([connect]); a voice model archive is checked
+     * again, unpacked into its folder and deleted ([ModelUnpacker]). The voice engines pick it up at their next use.
+     */
+    suspend fun install(context: Context, model: CatalogModel, file: File) {
+        val archive = model.archive
+        if (archive == null) {
+            connect(context, model, file)
+            return
+        }
+        val sha = model.sha256 ?: throw ModelDownloader.Failure.NotDownloadable(model.id)
+        val target = installDir(context, archive)
+        runInterruptible(Dispatchers.IO) { ModelUnpacker.unpack(file, sha, archive, target) }
     }
 
     internal fun cancelRequested(context: Context, model: CatalogModel): Boolean = cancelMark(context, model).isFile
@@ -197,7 +222,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
             }
             val size = model.sizeBytes ?: 0L
             setProgress(progress(WorkSnapshot.PHASE_CONNECT, size, size))
-            ModelManager.connect(app, model, file)
+            ModelManager.install(app, model, file)
             Result.success()
         } catch (e: CancellationException) {
             // Cancelled by the user: drop the part. Stopped by the system (time limit, Wi-Fi lost): keep it to resume.

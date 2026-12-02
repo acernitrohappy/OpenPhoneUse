@@ -179,7 +179,7 @@ class ModelDownloaderTest {
 
     @Test fun aModelWithoutSha256CannotBeDownloaded() = runBlocking {
         val data = bytes(10_000)
-        for (m in listOf(model(data, sha256 = null), model(data, sha256 = "not-a-hash"), ModelCatalog.SPEECH_TO_TEXT_RU, ModelCatalog.TEXT_TO_SPEECH_RU)) {
+        for (m in listOf(model(data, sha256 = null), model(data, sha256 = "not-a-hash"), ModelCatalog.STT_VOSK_RU.copy(sha256 = null), ModelCatalog.TTS_SUPERTONIC.copy(sha256 = null))) {
             assertFalse(m.id, m.downloadable)
             try {
                 downloader().download(m)
@@ -245,6 +245,20 @@ class ModelDownloaderTest {
         assertFalse(ModelDownloader.isModelSource("http://huggingface.co/f".toHttpUrl()))
         assertFalse(ModelDownloader.isModelSource("https://huggingface.co.example.com/f".toHttpUrl()))
         assertFalse(ModelDownloader.isModelSource("https://example.com/huggingface.co".toHttpUrl()))
+    }
+
+    /** K12: the sherpa-onnx release downloads and the hosts GitHub sends them to; nothing else on GitHub. */
+    @Test fun onlyTheSherpaOnnxReleasesOnGitHubAreAModelSource() {
+        val asset = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/m.tar.bz2"
+        assertTrue(ModelDownloader.isModelSource(asset.toHttpUrl()))
+        // The redirect GitHub answers with today (checked 2026-12-02), and the host it used before.
+        assertTrue(ModelDownloader.isModelSource("https://release-assets.githubusercontent.com/github-production-release-asset/531380835/x?sig=1".toHttpUrl()))
+        assertTrue(ModelDownloader.isModelSource("https://objects.githubusercontent.com/github-production-release-asset-2e65be/x?sig=1".toHttpUrl()))
+        assertFalse(ModelDownloader.isModelSource(asset.replace("https://", "http://").toHttpUrl()))
+        assertFalse(ModelDownloader.isModelSource("https://github.com/someone/else/releases/download/v1/m.tar.bz2".toHttpUrl()))
+        assertFalse(ModelDownloader.isModelSource("https://github.com/k2-fsa/sherpa-onnx/archive/refs/heads/master.zip".toHttpUrl()))
+        assertFalse(ModelDownloader.isModelSource("https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/master/x".toHttpUrl()))
+        assertFalse(ModelDownloader.isModelSource("https://github.com.example.com/k2-fsa/sherpa-onnx/releases/download/x".toHttpUrl()))
     }
 
     @Test fun catalogModelsPassTheSourceCheck() {

@@ -206,6 +206,7 @@ fun SettingsScreen(
     val voice by settings.voiceLanguage.collectAsState(SettingsStore.DEFAULT_VOICE_LANGUAGE)
     val readAloud by settings.readAloud.collectAsState(false)
     val voiceConfirm by settings.voiceConfirm.collectAsState(true)
+    val localVoiceOnly by settings.localVoiceOnly.collectAsState(false)
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
     var cloudDialog by remember { mutableStateOf(false) }
@@ -358,6 +359,15 @@ fun SettingsScreen(
                     tr("Reads out what needs your OK and listens for yes, no or stop. The buttons still work. Routines speak only while the screen is on or headphones are connected", "확인이 필요한 일을 소리 내어 읽고 네, 아니요, 멈춰를 들어요. 버튼도 그대로 쓸 수 있어요. 루틴은 화면이 켜져 있거나 이어폰이 연결됐을 때만 말해요"),
                     voiceConfirm,
                 ) { v -> scope.launch { settings.setVoiceConfirm(v) } }
+                // GOLOS K12: off by default. On: the system recognizer and voice are never used, only downloaded models.
+                SwitchRow(
+                    tr("Only local voice", "휴대폰 음성만 사용"),
+                    tr(
+                        "Speech is recognised and read only by the voice models downloaded to this phone, never by the system's voice services. Without a voice model, voice input is off until you download one",
+                        "이 휴대폰에 내려받은 음성 모델로만 말을 알아듣고 읽어요. 시스템 음성 서비스는 쓰지 않아요. 음성 모델이 없으면 내려받을 때까지 음성 입력을 쓸 수 없어요",
+                    ),
+                    localVoiceOnly,
+                ) { v -> scope.launch { settings.setLocalVoiceOnly(v) } }
             }
 
             Section(tr("Privacy", "개인정보"))

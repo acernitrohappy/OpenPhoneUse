@@ -6,9 +6,9 @@ import java.io.InputStream
 import java.util.Properties
 
 /**
- * The local model file in app-private storage ([dir], e.g. filesDir/local_model). The model is never bundled or
- * fetched: the user picks a `.litertlm` file (system file picker or a path) and it is copied here, so it stays
- * readable after the picker's permission ends. A small properties file keeps the original name and the GPU choice.
+ * The local model file in app-private storage ([dir], e.g. filesDir/local_model). The model is never bundled:
+ * the user picks a `.litertlm` file (system file picker or a path) and it is copied here, so it stays readable
+ * after the picker's permission ends, or the model manager's verified download is moved here ([adopt]). A small properties file keeps the original name and the GPU choice.
  */
 class LocalModelFiles(private val dir: File) {
     data class Info(val name: String, val bytes: Long)
@@ -72,6 +72,33 @@ class LocalModelFiles(private val dir: File) {
         } finally {
             tmp.delete()
         }
+    }
+
+    /**
+     * Makes [file] the model by moving it in (no second copy on the disk), replacing the one there. For a file the
+     * app has already verified on the same disk (the model manager's download, checked by SHA-256); [name] is the
+     * name Settings shows, e.g. "gemma-4-E2B-it.litertlm". A file that does not start like a LiteRT-LM file is
+     * refused and left where it is.
+     */
+    fun adopt(file: File, name: String): Info {
+        val head = ByteArray(MAGIC.size)
+        val read = file.inputStream().use { input ->
+            var n = 0
+            while (n < head.size) {
+                val r = input.read(head, n, head.size - n)
+                if (r < 0) break
+                n += r
+            }
+            n
+        }
+        if (read < MAGIC.size || !head.contentEquals(MAGIC)) throw IOException("This is not a LiteRT-LM model file (.litertlm)")
+        dir.mkdirs()
+        val target = modelFile
+        File(dir, "$MODEL_NAME.part").delete()
+        if (target.exists() && !target.delete()) throw IOException("The old model file could not be replaced")
+        if (!file.renameTo(target)) throw IOException("The model could not be connected")
+        saveMeta { setProperty("name", name) }
+        return Info(name, target.length())
     }
 
     /** Why [name] / [size] cannot be installed, or null when it can. */

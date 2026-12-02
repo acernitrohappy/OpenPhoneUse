@@ -54,8 +54,8 @@ internal object PhoneToolSpecs {
         ),
         ToolSpec(
             "call",
-            "Place a phone call. The user confirms on a card first unless their own message asked to call this person or " +
-                "number. The call screen then takes over: finish with stay_in_app=true.",
+            "Place a phone call. The user always confirms on a card that names the contact and the number. " +
+                "The call screen then takes over: finish with stay_in_app=true.",
             schema(required = listOf("to"), props = mapOf("to" to prop("string", "Phone number, or the contact's name as the user said it (e.g. \"엄마\")."))),
         ),
         ToolSpec(

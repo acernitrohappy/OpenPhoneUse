@@ -59,7 +59,7 @@ object ModelProviders {
         AuthMode.GEMINI -> GEMINI_DEFAULT
         // No id fits every server: the one model a server lists, or the one the user picks (see [upgrades]).
         AuthMode.COMPATIBLE -> ""
-        AuthMode.LOCAL -> LOCAL_MODEL
+        AuthMode.LOCAL -> localModel()
     }
 
     /** [defaultModel], or the newer one of its family the provider's own list showed last (see [ModelUpgrade]). */
@@ -88,7 +88,7 @@ object ModelProviders {
         AuthMode.CHATGPT, AuthMode.API_KEY -> MODEL_PRESETS
         AuthMode.CLAUDE -> ClaudeClient.MODELS
         AuthMode.GROK, AuthMode.GEMINI, AuthMode.COMPATIBLE -> emptyList()
-        AuthMode.LOCAL -> listOf(LOCAL_MODEL)
+        AuthMode.LOCAL -> listOf(localModel())
     }
 
     /** Fast mode is OpenAI's priority tier: the ChatGPT plan and an API key can ask for it, other providers have none. */
@@ -98,7 +98,9 @@ object ModelProviders {
     fun supportsWebSearch(mode: AuthMode): Boolean = mode == AuthMode.CHATGPT || mode == AuthMode.API_KEY || mode == AuthMode.CLAUDE
 
     fun chosenModel(prefs: Preferences, mode: AuthMode): String =
-        prefs[modelPref(mode)]?.takeIf { it.isNotBlank() } ?: defaultModel(prefs, mode)
+        // The local model is whatever file is on the phone; a name picked before another model was connected is stale.
+        if (mode == AuthMode.LOCAL) localModel()
+        else prefs[modelPref(mode)]?.takeIf { it.isNotBlank() } ?: defaultModel(prefs, mode)
 
     fun routineModel(prefs: Preferences, mode: AuthMode, light: Boolean): String =
         if (light) lightModel(prefs, mode) ?: chosenModel(prefs, mode) else chosenModel(prefs, mode)
@@ -127,6 +129,18 @@ object ModelProviders {
     /** The model the local provider is built and tested for; any .litertlm file the user picks is what runs. */
     const val LOCAL_MODEL = "gemma-4-E2B-it"
 
+    /**
+     * The catalog model the model manager connected (model/manager), named by its file without ".litertlm", e.g.
+     * "gemma-4-E4B-it"; null when none is (no model, or a file the user picked). The app sets it where it has a
+     * context ([SettingsStore]); the default knows none.
+     */
+    @Volatile
+    var connectedLocalModel: () -> String? = { null }
+
+    /** The local provider's model: the connected catalog model (Gemma 4 E2B or E4B), else [LOCAL_MODEL]. */
+    fun localModel(): String =
+        runCatching { connectedLocalModel() }.getOrNull()?.takeIf { it.isNotBlank() } ?: LOCAL_MODEL
+
     fun localLabel(): String = tr("Local model (on this phone)", "로컬 모델 (휴대폰에서)")
 
     /** A provider as Settings lists it; [online] is false only for the local model ([AuthMode.LOCAL]). */
@@ -151,7 +165,7 @@ object ModelProviders {
                 AuthMode.CHATGPT -> com.phoneuse.auth.PlanModels.list(http, apiKey)
                 AuthMode.API_KEY -> com.phoneuse.auth.PlanModels.list(http, apiKey).filter(::openAiChatModel).sorted()
                 // The model file on the phone is the only one; nothing to ask a server for.
-                AuthMode.LOCAL -> listOf(LOCAL_MODEL)
+                AuthMode.LOCAL -> listOf(localModel())
             }
         }
 

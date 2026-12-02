@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -104,8 +105,8 @@ fun ModelManagerScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         ) {
             Text(
                 tr(
-                    "The app downloads the model from Hugging Face, checks the file and connects it. Only the file's address is sent: nothing about you or this phone. Wi-Fi only unless you allow mobile data.",
-                    "앱이 Hugging Face에서 모델을 내려받아 파일을 확인하고 연결해요. 파일 주소만 보내고 나나 휴대폰에 대한 정보는 보내지 않아요. 모바일 데이터를 허용하지 않으면 Wi-Fi에서만 받아요.",
+                    "The app downloads the model from Hugging Face or GitHub, checks the file and connects it. Only the file's address is sent: nothing about you or this phone. Wi-Fi only unless you allow mobile data.",
+                    "앱이 Hugging Face나 GitHub에서 모델을 내려받아 파일을 확인하고 연결해요. 파일 주소만 보내고 나나 휴대폰에 대한 정보는 보내지 않아요. 모바일 데이터를 허용하지 않으면 Wi-Fi에서만 받아요.",
                 ),
                 fontSize = 13.sp, lineHeight = 19.5.sp, color = c.textSub,
             )
@@ -149,6 +150,11 @@ fun ModelManagerScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 tr(
                     "The local model stops working until you download or choose one again.",
                     "모델을 다시 내려받거나 고를 때까지 로컬 모델을 쓸 수 없어요.",
+                )
+            } else if (model.archive != null && ModelManager.isReady(context, model)) {
+                tr(
+                    "Voice then goes back to the system's voice services, or stays off while Only local voice is on.",
+                    "그러면 음성은 시스템 음성 서비스로 돌아가요. 휴대폰 음성만 사용이 켜져 있으면 꺼진 채로 있어요.",
                 )
             } else {
                 tr("What was downloaded so far is removed.", "지금까지 내려받은 내용을 지워요.")
@@ -300,8 +306,9 @@ private fun DownloadDialog(model: CatalogModel, profile: DeviceProfile, onDownlo
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr("Size: ${gb(model.sizeBytes ?: 0)}", "크기: ${gb(model.sizeBytes ?: 0)}"), fontSize = 14.5.sp, color = c.text2)
-                Text(tr("Source: Hugging Face, ${repoOf(model)}", "출처: Hugging Face, ${repoOf(model)}"), fontSize = 14.5.sp, color = c.text2)
+                Text(tr("Source: ${sourceOf(model)}", "출처: ${sourceOf(model)}"), fontSize = 14.5.sp, color = c.text2)
                 model.license?.let { Text(tr("License: $it", "라이선스: $it"), fontSize = 14.5.sp, color = c.text2) }
+                if (model.licenseRestricted) LicenseNote(model)
                 Text(
                     tr(
                         "Only the file's address is sent: nothing about you or this phone. After downloading, the file is checked (SHA-256); a damaged file is deleted.",
@@ -312,6 +319,24 @@ private fun DownloadDialog(model: CatalogModel, profile: DeviceProfile, onDownlo
                 if (model.purpose == ModelPurpose.LLM) {
                     Text(
                         tr("When ready it becomes the local model, replacing the current one.", "준비되면 지금 모델 대신 로컬 모델로 연결돼요."),
+                        fontSize = 14.sp, lineHeight = 20.sp, color = c.text2,
+                    )
+                }
+                if (model.archive != null) {
+                    Text(
+                        tr(
+                            "The archive is checked, unpacked on the phone (${gb(model.archive.unpackedBytes)}) and then deleted.",
+                            "압축 파일을 확인하고 휴대폰에 풀어서(${gb(model.archive.unpackedBytes)}) 지워요.",
+                        ),
+                        fontSize = 14.sp, lineHeight = 20.sp, color = c.text2,
+                    )
+                }
+                if (model.purpose == ModelPurpose.SPEECH_TO_TEXT) {
+                    Text(
+                        tr(
+                            "It replaces the other speech recognition model of this language, if one is installed.",
+                            "같은 언어의 다른 음성 인식 모델이 있으면 그 모델을 대신해요.",
+                        ),
                         fontSize = 14.sp, lineHeight = 20.sp, color = c.text2,
                     )
                 }
@@ -334,6 +359,24 @@ private fun DownloadDialog(model: CatalogModel, profile: DeviceProfile, onDownlo
     )
 }
 
+/** For a license with limits on use (OpenRAIL-M): what that means in one line, and a link to its text. */
+@Composable
+private fun LicenseNote(model: CatalogModel) {
+    val c = pu
+    val uri = LocalUriHandler.current
+    Text(
+        tr("An open license with restrictions on how the model may be used.", "모델을 쓰는 방식에 제한이 있는 공개 라이선스예요."),
+        fontSize = 14.sp, lineHeight = 20.sp, color = c.text2,
+    )
+    model.licenseUrl?.let { url ->
+        val label = tr("Read the license", "라이선스 읽기")
+        TextButton(
+            onClick = { runCatching { uri.openUri(url) } },
+            modifier = Modifier.semantics { contentDescription = "$label: ${model.license.orEmpty()}" },
+        ) { Text(label, color = c.primary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium) }
+    }
+}
+
 /** The status line; [step] is the 10 % step to say while running (null: the current value). */
 private fun statusText(model: CatalogModel, status: ModelStatus, step: Int?): String = when (status) {
     ModelStatus.Unavailable -> tr("Not available yet: the file details are not filled in", "아직 받을 수 없어요: 파일 정보가 없어요")
@@ -345,8 +388,11 @@ private fun statusText(model: CatalogModel, status: ModelStatus, step: Int?): St
     }
     is ModelStatus.Downloading -> tr("Downloading ${model.title}: ${step ?: status.percent}%", "${model.title} 내려받는 중: ${step ?: status.percent}%")
     is ModelStatus.Verifying -> tr("Checking the file: ${step ?: status.percent}%", "파일 확인 중: ${step ?: status.percent}%")
-    ModelStatus.Ready ->
-        if (model.purpose == ModelPurpose.LLM) tr("Ready: connected as the local model", "준비됨: 로컬 모델로 연결됨") else tr("Ready", "준비됨")
+    ModelStatus.Ready -> when (model.purpose) {
+        ModelPurpose.LLM -> tr("Ready: connected as the local model", "준비됨: 로컬 모델로 연결됨")
+        ModelPurpose.SPEECH_TO_TEXT -> tr("Ready: used for voice input", "준비됨: 음성 입력에 써요")
+        ModelPurpose.TEXT_TO_SPEECH -> tr("Ready: used for reading aloud", "준비됨: 소리 내어 읽기에 써요")
+    }
     is ModelStatus.Failed -> failureText(status.code)
 }
 
@@ -358,6 +404,7 @@ private fun failureText(code: String): String = when (code) {
     ModelDownloader.HTTP -> tr("The server refused the download. Try again later.", "서버가 다운로드를 거부했어요. 나중에 다시 시도해 주세요.")
     ModelDownloader.NETWORK -> tr("No connection. Try again later.", "연결이 없어요. 나중에 다시 시도해 주세요.")
     ModelDownloader.NOT_DOWNLOADABLE -> tr("This model cannot be downloaded yet.", "이 모델은 아직 내려받을 수 없어요.")
+    ModelDownloader.BAD_ARCHIVE -> tr("The archive was damaged or unsafe and has been deleted; nothing was installed.", "압축 파일이 손상됐거나 안전하지 않아서 지웠어요. 설치하지 않았어요.")
     else -> tr("The download failed.", "다운로드에 실패했어요.")
 }
 
@@ -388,6 +435,9 @@ private fun details(model: CatalogModel): String {
 private fun note(model: CatalogModel): String? = when (model.id) {
     ModelCatalog.GEMMA4_E2B.id -> tr("Faster. For phones with 8 GB of memory or more.", "더 빨라요. 메모리 8GB 이상인 휴대폰용이에요.")
     ModelCatalog.GEMMA4_E4B.id -> tr("Smarter but slower. For phones with 12 GB of memory or more.", "더 똑똑하지만 느려요. 메모리 12GB 이상인 휴대폰용이에요.")
+    ModelCatalog.STT_VOSK_RU.id -> tr("The main choice: small and fast. Writes lowercase text without punctuation.", "기본 선택: 작고 빨라요. 구두점 없이 소문자로 적어요.")
+    ModelCatalog.STT_TONE_RU.id -> tr("More accurate, but larger and slower than Vosk.", "Vosk보다 정확하지만 더 크고 느려요.")
+    ModelCatalog.TTS_SUPERTONIC.id -> tr("Speaks 31 languages, including Russian, Ukrainian, Bulgarian, Spanish and English.", "러시아어, 우크라이나어, 불가리아어, 스페인어, 영어 등 31개 언어로 말해요.")
     else -> if (!model.downloadable) tr("Will be added in a later version.", "다음 버전에서 추가돼요.") else null
 }
 
@@ -399,8 +449,16 @@ private fun languageName(code: String): String = when (code) {
     else -> code
 }
 
-/** "litert-community/gemma-4-E2B-it-litert-lm" from the model's address. */
-private fun repoOf(model: CatalogModel): String =
-    model.url.orEmpty().substringAfter(".co/", "").substringBefore("/resolve/").ifEmpty { model.url.orEmpty() }
+/** "Hugging Face, litert-community/gemma-4-E2B-it-litert-lm" or "GitHub, k2-fsa/sherpa-onnx" from the model's address. */
+private fun sourceOf(model: CatalogModel): String {
+    val url = model.url.orEmpty()
+    return if ("://github.com/" in url) {
+        "GitHub, " + url.substringAfter("://github.com/").substringBefore("/releases/")
+    } else {
+        "Hugging Face, " + url.substringAfter(".co/", "").substringBefore("/resolve/").ifEmpty { url }
+    }
+}
 
-private fun gb(bytes: Long): String = "%.2f GB".format(bytes / 1_000_000_000.0)
+/** "2.59 GB"; under a gigabyte in MB ("24 MB"), so a voice model does not read "0.02 GB". */
+private fun gb(bytes: Long): String =
+    if (bytes >= 1_000_000_000L) "%.2f GB".format(bytes / 1_000_000_000.0) else "%.0f MB".format(bytes / 1_000_000.0)

@@ -22,7 +22,8 @@ import java.util.concurrent.TimeUnit
  * - The model must be [CatalogModel.downloadable] (a known SHA-256), else nothing is requested.
  * - Free space is checked first ([freeSpace]); the file grows in `<id>.part` and a broken download resumes from
  *   where it stopped (HTTP Range), so only the rest is fetched again.
- * - Redirects are followed by hand, and only to [allowed] addresses (Hugging Face and its file CDN by default).
+ * - Redirects are followed by hand, and only to [allowed] addresses (by default Hugging Face and its file CDN, and
+ *   the sherpa-onnx release downloads on GitHub and GitHub's release-file host, see [isModelSource]).
  * - After the last byte the whole file is hashed; a different SHA-256 deletes it ([Failure.ChecksumMismatch]).
  *   Only a matching file is renamed to its final name.
  * - Cancelling the calling coroutine stops at once and keeps the part for a later resume; [discard] removes it.
@@ -48,6 +49,8 @@ class ModelDownloader(
         class BadSource(val host: String) : Failure(BAD_SOURCE, false, "not a model source: $host")
         class Http(val status: Int) : Failure(HTTP, status >= 500 || status == 408 || status == 429, "HTTP $status")
         class Interrupted(got: Long, expected: Long) : Failure(NETWORK, true, "stopped at $got of $expected bytes")
+        /** An archive that is damaged, lacks a file, or has a path leaving its folder ([ModelUnpacker]). */
+        class BadArchive(val reason: String) : Failure(BAD_ARCHIVE, false, "archive refused: $reason")
     }
 
     fun partFile(model: CatalogModel) = File(dir, "${model.id}.part")
@@ -205,18 +208,30 @@ class ModelDownloader(
         const val BAD_SOURCE = "bad_source"
         const val HTTP = "http"
         const val NETWORK = "network"
+        const val BAD_ARCHIVE = "bad_archive"
 
         private const val BUFFER = 256 * 1024
         private const val REPORT_EVERY = 4L shl 20
         private const val MAX_REDIRECTS = 5
         private val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
 
-        /** Hugging Face and its file CDN (resolve links redirect to a signed address under hf.co), HTTPS only. */
+        /** The only GitHub releases models come from (sherpa-onnx voice models, GOLOS K12). */
+        const val GITHUB_RELEASES = "/k2-fsa/sherpa-onnx/releases/download/"
+
+        /**
+         * HTTPS only, and only: Hugging Face and its file CDN (resolve links redirect to a signed address under
+         * hf.co); the sherpa-onnx release downloads on github.com and the hosts GitHub sends them to
+         * (release-assets.githubusercontent.com, formerly objects.githubusercontent.com, both signed addresses).
+         */
         fun isModelSource(url: HttpUrl): Boolean {
             if (!url.isHttps) return false
             val host = url.host.lowercase()
-            return host == "huggingface.co" || host.endsWith(".huggingface.co") || host == "hf.co" || host.endsWith(".hf.co")
+            return host == "huggingface.co" || host.endsWith(".huggingface.co") || host == "hf.co" || host.endsWith(".hf.co") ||
+                (host == "github.com" && url.encodedPath.startsWith(GITHUB_RELEASES)) ||
+                host in GITHUB_FILE_HOSTS
         }
+
+        private val GITHUB_FILE_HOSTS = setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com")
 
         /**
          * The app's client for model files: same pool as [base], but no redirects of its own (they are checked
