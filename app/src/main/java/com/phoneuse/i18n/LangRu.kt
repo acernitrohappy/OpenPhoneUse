@@ -976,6 +976,7 @@ internal object LangRuData {
         m["This deletes something. Continue?"] = "Это что-то удалит. Продолжить?"
         m["This evening"] = "Сегодня вечером"
         m["This file is empty"] = "Этот файл пуст"
+        m["This is a banking app. GOLOS does not operate it — the user takes it from here."] = "Это банковское приложение. ГОЛОС не управляет им — дальше сам пользователь."
         m["This language isn't available for voice input"] = "Этот язык недоступен для голосового ввода"
         m["This leads to a payment. Continue?"] = "Это приведёт к оплате. Продолжить?"
         m["This model cannot be downloaded yet."] = "Эту модель пока нельзя скачать."
@@ -1009,10 +1010,10 @@ internal object LangRuData {
         m["Tomorrow evening"] = "Завтра вечером"
         m["Tomorrow morning"] = "Завтра утром"
         m["Tomorrow night"] = "Завтра ночью"
-        m["Tomorrow, early morning"] = "Завтра рано утром"
     }
 
     private fun exact8(m: HashMap<String, String>) {
+        m["Tomorrow, early morning"] = "Завтра рано утром"
         m["Tone"] = "Тон"
         m["Tone and name"] = "Тон и обращение"
         m["Tonight"] = "Сегодня ночью"
@@ -1132,10 +1133,10 @@ internal object LangRuData {
         m["Working in another chat"] = "Работаю в другом чате"
         m["Wrapping up"] = "Завершаю"
         m["Write reply"] = "Написать ответ"
-        m["Write the brief."] = "Напиши сводку."
     }
 
     private fun exact9(m: HashMap<String, String>) {
+        m["Write the brief."] = "Напиши сводку."
         m["Writing the answer…"] = "Пишу ответ…"
         m["Writing today's brief…"] = "Готовлю сводку на сегодня…"
         m["Written by AI from your phone"] = "Составлено ИИ по данным телефона"

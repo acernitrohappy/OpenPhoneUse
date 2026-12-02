@@ -9,6 +9,7 @@ import com.phoneuse.model.InputItem
 import com.phoneuse.model.ToolSpec
 import com.phoneuse.phone.ContactAdder
 import com.phoneuse.phone.SmsTool
+import com.phoneuse.risk.BankAppPolicy
 import com.phoneuse.risk.RiskCategory
 import com.phoneuse.risk.RiskGuard
 import com.phoneuse.risk.RiskMatch
@@ -279,6 +280,8 @@ class ToolExecutor(
                 return screenResult("STOPPED: $UNSEEN Nothing was done.", refresh())
             }
             val screen = current ?: if (call.name in SCREEN_TOOLS) refresh() else null
+            // K26: a banking or payment app is never operated; each step checks the live screen again (liveScreen).
+            if (screen != null && call.name in SCREEN_TOOLS) refuseBank(call.name, null, screen)
             // An app that hides its screen from capture is never operated (see PROTECTED); leaving it is still allowed.
             if (screen != null && call.name in SCREEN_TOOLS &&
                 (screen.captureBlocked || protectedApps[screen.packageName] == true)
@@ -351,8 +354,37 @@ class ToolExecutor(
     private var actedOn: CompressedScreen? = null
 
     /** The live screen: [live] when the caller just read it (batch steps after the first), else read now. */
-    private suspend fun liveScreen(live: CompressedScreen?): CompressedScreen =
-        (live ?: requireVisible(readNow())).also { actedOn = it }
+    private suspend fun liveScreen(live: CompressedScreen?, tool: String): CompressedScreen {
+        // K26: judged before the capture check, so a banking app that also blocks capture gets the banking notice.
+        val screen = live ?: readNow().also { refuseBank(tool, null, it) }.let { requireVisible(it) }
+        refuseBank(tool, null, screen)
+        actedOn = screen
+        return screen
+    }
+
+    /**
+     * GOLOS K26: throws [WithheldScreen] (nothing done, the screen withheld with [bankNotice]) when [tool] may not run
+     * on [screen] because a banking or payment app is in front ([BankAppPolicy.allows]). The one check every screen
+     * step passes before it acts: the executor's entry, [liveScreen], the two-finger step and press_key.
+     */
+    private suspend fun refuseBank(tool: String, key: String?, screen: CompressedScreen) {
+        val pkg = screen.packageName ?: return
+        if (BankAppPolicy.allows(tool, key, pkg, launcherLabel(pkg))) return
+        privateNotices[pkg] = bankNotice()
+        throw WithheldScreen(screen)
+    }
+
+    /** Packages already judged a banking or payment app this run (true) or not (false); see [isBankScreen]. */
+    private val bankApps = HashMap<String, Boolean>()
+
+    /** Whether [screen] is of an app [BankAppPolicy] blocks: by its package, else by its launcher label. */
+    private suspend fun isBankScreen(screen: CompressedScreen): Boolean {
+        val pkg = screen.packageName ?: return false
+        bankApps[pkg]?.let { return it }
+        val blocked = BankAppPolicy.isBlocked(pkg, launcherLabel(pkg))
+        bankApps[pkg] = blocked
+        return blocked
+    }
 
     /**
      * Runs one screen-changing tool. Returns its result line, or null when the user declined. [live] is a screen read
@@ -369,7 +401,7 @@ class ToolExecutor(
         when (tool) {
             "tap", "long_press" -> {
                 val seen = need(screenOrNull)
-                val now = liveScreen(live)
+                val now = liveScreen(live, tool)
                 val t = liveTarget(args, seen, now)
                 // A point, or an element with no label, is also judged by what is around it.
                 val judgeAround = args.int("index") == null || t.index?.let { now.fullLabels[it] }.isNullOrBlank()
@@ -384,7 +416,7 @@ class ToolExecutor(
             "type_text" -> {
                 val seen = need(screenOrNull)
                 val asked = args.requireInt("index")
-                val now = liveScreen(live)
+                val now = liveScreen(live, tool)
                 val index = liveIndex(asked, seen, now)
                 val node = element(index, now)
                 if (node.password || isPasswordField(node)) throw StepFail("password field — use hand_to_user")
@@ -413,7 +445,7 @@ class ToolExecutor(
             "scroll" -> {
                 val direction = args.requireStr("direction")
                 if (direction !in DIRECTIONS) throw ArgException("direction must be one of $DIRECTIONS")
-                val now = liveScreen(live)
+                val now = liveScreen(live, tool)
                 val node = args.int("index")?.let { asked ->
                     val seen = need(screenOrNull)
                     element(liveIndex(asked, seen, now), now)
@@ -429,7 +461,7 @@ class ToolExecutor(
                 val y2 = args.requireInt("y2")
                 // A swipe that barely moves lands as a tap and is judged like one; a real swipe may be a slider
                 // ("밀어서 결제"), so its start element and container are judged, never the text around it.
-                val now = liveScreen(live)
+                val now = liveScreen(live, tool)
                 val asTap = hypot((x2 - x1).toDouble(), (y2 - y1).toDouble()) < TAP_SLOP_PX
                 if (allowed(tool, pointTarget(x1, y1, now).index, now, args, x1 to y1, swipe = !asTap) == Gate.DENIED) return null
                 if (!device.swipe(x1, y1, x2, y2, duration)) throw StepFail("$tool failed")
@@ -441,12 +473,16 @@ class ToolExecutor(
                     "out" -> false
                     else -> throw ArgException("zoom must be in or out")
                 }
-                liveScreen(live)
+                liveScreen(live, tool)
                 if (!device.pinch(args.requireInt("x"), args.requireInt("y"), zoomIn)) throw StepFail("$tool failed")
             }
             in TWO_FINGER_TOOLS -> return twoFingerStep(tool, args, need(screenOrNull), live, seenInterruptions ?: device.interruptions())
             "press_key" -> {
-                val action = KEYS[args.requireStr("key")] ?: throw ArgException("unknown key")
+                val key = args.requireStr("key")
+                val action = KEYS[key] ?: throw ArgException("unknown key")
+                // K26: in a banking app only the keys that leave it (home, recents, the system panels) are pressed.
+                // Judged on the screen the model last saw; read now only when there is none and the key is back.
+                (live ?: screenOrNull ?: if (BankAppPolicy.keyLeavesApp(key)) null else readNow())?.let { refuseBank(tool, key, it) }
                 if (!device.globalAction(action)) throw StepFail("$tool failed")
             }
             "open_app" -> {
@@ -539,6 +575,7 @@ class ToolExecutor(
 
         // checkScreen makes the one fresh capture check; probing here too would only add a rate-limited capture.
         val now = (live ?: readNow()).also { actedOn = it }
+        refuseBank(tool, null, now)
         checkScreen(seen, now)
         val checks = confirmations(now)
         if (checks.isNotEmpty()) {
@@ -868,7 +905,7 @@ class ToolExecutor(
                     // The first step looks on the live screen too: the model's screen may be seconds old, and the
                     // risk gate and the touch must see what is there now.
                     val start = if (n >= 2) refresh(afterTool = acted, baseline = working) else readNow()
-                    val (seen, found) = awaitTarget(target, start)
+                    val (seen, found) = awaitTarget(target, start, tool)
                     working = seen
                     if (found == null) {
                         val result = screenResult("", seen)
@@ -880,6 +917,7 @@ class ToolExecutor(
                     stepArgs = JsonObject(stepArgs + ("index" to JsonPrimitive(found)))
                 } else if (n >= 2) {
                     val next = refresh(afterTool = acted, baseline = working)
+                    refuseBank(tool, stepArgs.str("key"), next)
                     // A two-finger gesture can change what the app allows to be captured without changing the tree.
                     val fresh = if (tool in SCREEN_TOOLS) requireVisible(next, freshCapture = acted in TWO_FINGER_TOOLS) else next
                     val index = stepArgs.int("index")
@@ -933,12 +971,13 @@ class ToolExecutor(
      * every [TARGET_POLL_MS] until [TARGET_WAIT_MS] has passed (a new screen still loading). When it never shows,
      * the last screen read and null.
      */
-    private suspend fun awaitTarget(label: String, first: CompressedScreen): Pair<CompressedScreen, Int?> {
+    private suspend fun awaitTarget(label: String, first: CompressedScreen, tool: String): Pair<CompressedScreen, Int?> {
         var screen = first
         var waited = 0L
         val session = seenInterruptions ?: device.interruptions()
         while (true) {
             if (device.interruptions() != session) throw ScreenInterruptedException()
+            refuseBank(tool, null, screen)
             val index = findLabel(label, screen)
             if (index != null) {
                 // Poll the tree locally. Check capture on the match, then use the index from that same tree.
@@ -988,6 +1027,8 @@ class ToolExecutor(
 
     /** Why [screen] may not go to the model ([screenPrivacy]), or null. */
     private suspend fun privateScreen(screen: CompressedScreen): String? {
+        // K26: a banking or payment app's screen goes to no model, local or cloud, whatever the settings.
+        if (isBankScreen(screen)) return bankNotice()
         val guard = screenPrivacy ?: return null
         val pkg = screen.packageName
         return guard.refusal(pkg) { appLabel(pkg) }
@@ -1001,6 +1042,22 @@ class ToolExecutor(
     }
 
     private var appLabels: Map<String, String>? = null
+
+    /** The launcher label of [pkg], or null when it has none or the apps could not be listed (not cached then). */
+    private suspend fun launcherLabel(pkg: String): String? {
+        appLabels?.let { return it[pkg] }
+        val labels = try {
+            device.installedApps().associate { it.packageName to it.label }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ServiceUnavailableException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        appLabels = labels
+        return labels[pkg]
+    }
 
     /** Notices for apps whose screens this run keeps from the model (see [privateResult]), by package. */
     private val privateNotices = HashMap<String?, String>()
@@ -1196,6 +1253,16 @@ class ToolExecutor(
 
         private const val PROTECTED_RETRY_MS = 400L
         private const val CAPTURE_FAILED = "Screen capture failed. Call get_screen to check again before acting."
+
+        /**
+         * In place of the screen of a banking or payment app (GOLOS K26, see [BankAppPolicy]): the line the user is
+         * told (localized), and how the model goes on.
+         */
+        fun bankNotice(): String =
+            "BANK APP: " + BankAppPolicy.userMessage() + "\nThis is a banking or payment app, so GOLOS does not " +
+                "operate it: its screen is not read and taps, typing, swipes and scrolling in it are refused. Opening " +
+                "apps and links still works. Do not try other ways in. Finish now: tell the user the line above, and " +
+                "give them whatever else they asked for that you could do."
 
         /** In place of the screen of an app that blocks screen capture. */
         const val PROTECTED =
