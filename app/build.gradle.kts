@@ -19,11 +19,13 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.phoneuse"
+        // GOLOS K25: an application id of its own, so GOLOS and the original OpenPhoneUse (com.phoneuse) can be
+        // installed side by side. The namespace and the Kotlin packages stay com.phoneuse (internal only).
+        applicationId = "com.golosai.app"
         minSdk = 30
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.0.8"
+        versionCode = 40
+        versionName = "0.4.0"
         // GOLOS K20 (audit finding 8): tool calls and their results (typed text, screens, messages) go to logcat
         // (tag PU_TRACE) only in a build made with -Pgolos.trace=true; off in every other build, debug ones too.
         buildConfigField("boolean", "PU_TRACE", (project.findProperty("golos.trace")?.toString() == "true").toString())

@@ -109,7 +109,7 @@
         }
       ],
       "setup": [
-        "pm grant com.phoneuse android.permission.SEND_SMS",
+        "pm grant com.golosai.app android.permission.SEND_SMS",
         "n=$(content query --uri content://sms --projection _id --sort '_id DESC' | head -1 | sed 's/.*_id=//' | tr -dc 0-9); echo ${n:-0} > /data/local/tmp/bench-sms.mark"
       ]
     },

@@ -10,7 +10,7 @@
 # sits on a node inside it. "checked: false" would also match plain text nodes, so "off" is checked as: no checked
 # node with that name inside. run_emulator.sh checks the same switches once more on the raw dumps (check_switches.py
 # --defaults 0.2.1).
-appId: com.phoneuse
+appId: com.golosai.app
 name: "02 Настройки - значения по умолчанию 0.2.1, локальная модель и менеджер моделей"
 ---
 - runFlow: ../common/start.yaml

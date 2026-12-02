@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GOLOS e2e (K19): permissions the installed app must not ask for (GOLOS K06).
 
-Reads the output of `adb shell dumpsys package com.phoneuse` (and, optionally, `aapt2 dump permissions` of the APK)
+Reads the output of `adb shell dumpsys package com.golosai.app` (and, optionally, `aapt2 dump permissions` of the APK)
 and fails (exit 1) when a forbidden permission is requested. The merged manifest counts, so a permission added by
 a library is caught too.
 

@@ -25,8 +25,8 @@ import time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 ADB = os.environ.get("ADB", "adb")
-PKG = "com.phoneuse"
-SERVICE = "com.phoneuse/com.phoneuse.service.PhoneUseAccessibilityService"
+PKG = "com.golosai.app"  # GOLOS K25: application id; the classes and broadcast actions stay com.phoneuse.*
+SERVICE = f"{PKG}/com.phoneuse.service.PhoneUseAccessibilityService"
 TIMING = re.compile(r"step=(\d+) model=(\d+)ms(?: ttfb=(\d+)ms)?(?: out=(\d+)ms)?")
 STALL_S = 300  # no agent log line for this long = stuck
 HARD_CAP_S = 40 * 60  # last-resort guard only; not a measurement limit

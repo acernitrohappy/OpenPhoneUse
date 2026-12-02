@@ -194,7 +194,7 @@ def test_device(adb, args, report):
         if answer.strip().lower() not in ("да", "yes", "y", "д"):
             raise Stop("остановлено: телефон не подтверждён.")
     if "package:" not in adb.shell(f"pm path {PKG}"):
-        raise Stop("ГОЛОС (com.phoneuse) на телефоне не установлен.")
+        raise Stop(f"ГОЛОС ({PKG}) на телефоне не установлен.")
     dumpsys = adb.shell(f"dumpsys package {PKG}")
     version = re.search(r"versionName=(\S+)", dumpsys)
     info["версия ГОЛОС"] = version.group(1) if version else "?"

@@ -1,5 +1,5 @@
 # GOLOS e2e (K19): from Settings to the model manager (its row "Скачать модель" in the AI section, K11).
-appId: com.phoneuse
+appId: com.golosai.app
 ---
 # The row is below the first screenful on a phone-sized screen.
 - scrollUntilVisible:

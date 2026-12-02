@@ -227,7 +227,8 @@ class AccessibilityTreeReader(private val service: PhoneUseAccessibilityService)
     }
 
     companion object {
-        const val OWN_PACKAGE = "com.phoneuse"
+        // Our application id (GOLOS K25: com.golosai.app), not the Kotlin namespace.
+        const val OWN_PACKAGE = com.phoneuse.BuildConfig.APPLICATION_ID
 
         /** A read stops after this many nodes (the model is shown at most a few hundred elements). */
         const val MAX_NODES = 3000

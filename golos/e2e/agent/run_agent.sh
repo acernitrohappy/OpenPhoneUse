@@ -14,7 +14,7 @@ set -uo pipefail
 APK=${1:?usage: run_agent.sh <debug.apk> <output dir> level-a|level-b ...}
 OUT=${2:?usage}
 LEVEL=${3:?usage}
-PKG=com.phoneuse
+PKG=com.golosai.app  # GOLOS K25: application id; classes and broadcast actions stay com.phoneuse.*
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT/logs" "$OUT/apps" "$OUT/results"
 

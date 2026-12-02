@@ -1,6 +1,6 @@
 # GOLOS e2e (K19, K21): start the app from a clean state (start-clean.yaml, EMULATOR ONLY) and answer the one-time
 # voice models offer with "Позже" (no download), so the home screen is free.
-appId: com.phoneuse
+appId: com.golosai.app
 ---
 - runFlow: start-clean.yaml
 - tapOn: "Позже"

@@ -4,7 +4,7 @@
 # comma, the default locale), "24 MB" under a gigabyte. The patterns take a comma or a point, and the unit in Latin
 # or in Russian letters: K21 added model/manager/ModelSizes ("2,59 ГБ", "24 МБ"); the screen shows it once its gb()
 # calls ModelSizes.format (ui/settings is not a K21 file, see OTCHET-K21).
-appId: com.phoneuse
+appId: com.golosai.app
 name: "03 Менеджер моделей - модели и размеры, лицензия Supertonic, отмена загрузки"
 ---
 - runFlow: ../common/start.yaml

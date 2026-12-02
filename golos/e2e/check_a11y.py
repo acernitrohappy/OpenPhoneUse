@@ -14,7 +14,7 @@ outside the dump. Such a node without a name is listed as "clipped" (look at it 
 as a failure.
 
 Usage:
-  check_a11y.py [--package com.phoneuse] [--report out.md] [--json out.json] DUMP.xml [DUMP.xml ...]
+  check_a11y.py [--package com.golosai.app] [--report out.md] [--json out.json] DUMP.xml [DUMP.xml ...]
   check_a11y.py --texts DUMP.xml      print every named node (for reading a failed flow's last screen in the log)
 
 The screen name in the report is the dump's file name without .xml. Only the standard library is used.
@@ -124,7 +124,7 @@ def check_dump(path, package):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("dumps", nargs="+", help="uiautomator dump XML files")
-    ap.add_argument("--package", default="com.phoneuse", help="only nodes of this package ('' for all)")
+    ap.add_argument("--package", default="com.golosai.app", help="only nodes of this package ('' for all)")
     ap.add_argument("--report", help="write a Markdown report here")
     ap.add_argument("--json", help="write all results as JSON here")
     ap.add_argument("--texts", action="store_true", help="only print the named nodes of the dumps")

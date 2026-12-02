@@ -60,7 +60,7 @@ class CloudScreenGuardTest {
         assertEquals(CloudScreenGuard.REFUSED, guard.refusal("com.example.shop") { "Shop" })
         assertEquals(2, gate.confirms.size)
         // The assistant's own chat goes without a card; with the cloud switched off nothing goes.
-        assertNull(guard.refusal("com.phoneuse") { "OpenPhoneUse" })
+        assertNull(guard.refusal("com.golosai.app") { "ГОЛОС" })
         assertEquals(CloudScreenGuard.CLOUD_OFF, CloudScreenGuard(CloudModel("x") { false }, gate).refusal("com.android.chrome") { "Chrome" })
         assertEquals(2, gate.confirms.size)
     }

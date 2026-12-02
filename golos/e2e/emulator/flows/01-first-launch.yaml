@@ -1,7 +1,7 @@
 # GOLOS e2e (K19, K21) 01: first launch - the app opens in Russian (device locale ru-RU) and, as 0.2.1 does on a
 # clean install ("Только локальный голос" on, no voice model), offers the voice models once; "Позже" downloads
 # nothing and the offer does not come back. The conversation list is titled "ГОЛОС".
-appId: com.phoneuse
+appId: com.golosai.app
 name: "01 Первый запуск - русский интерфейс, предложение голосовых моделей один раз, заголовок ГОЛОС"
 ---
 - runFlow: ../common/start-clean.yaml
@@ -39,7 +39,7 @@ name: "01 Первый запуск - русский интерфейс, пре�
 - takeScreenshot: 01-drawer
 # Started again without clearing: the offer was answered and is not shown a second time.
 - launchApp:
-    appId: com.phoneuse
+    appId: com.golosai.app
     stopApp: true
 - extendedWaitUntil:
     visible: "Спросите что угодно"

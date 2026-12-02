@@ -35,7 +35,7 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
 
     companion object {
         private const val UNKNOWN = "?"
-        private const val OWN_PACKAGE = "com.phoneuse"
+        private const val OWN_PACKAGE = com.phoneuse.BuildConfig.APPLICATION_ID
 
         const val CLOSED =
             "PRIVATE APP: the screens of messengers, text messages, the phone, contacts, the gallery, mail, banking apps " +

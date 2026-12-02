@@ -3,7 +3,7 @@
 # The provider is "Другое" (OpenAI-compatible) with the Ollama preset at http://localhost:11434/v1/ and a made-up
 # model id: no account, no key, nothing listens there, and the app counts such a server as cloud
 # (PrivacyPolicy.isLocal). The model list request to localhost simply fails; no outside address is involved.
-appId: com.phoneuse
+appId: com.golosai.app
 name: "04 Облако выключено - задача на облачном поставщике получает отказ про приватность"
 ---
 - runFlow: ../common/start.yaml

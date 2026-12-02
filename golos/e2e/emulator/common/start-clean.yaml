@@ -3,10 +3,10 @@
 # Maestro grants the app's runtime permissions by default, so no system permission dialog covers the screen.
 # Since 0.2.1 (K20) "Только локальный голос" is on from the start and a clean install has no voice model, so the
 # app offers the voice models once: this flow ends with that dialog open (01 checks it; start.yaml answers it).
-appId: com.phoneuse
+appId: com.golosai.app
 ---
 - launchApp:
-    appId: com.phoneuse
+    appId: com.golosai.app
     clearState: true
     stopApp: true
 - extendedWaitUntil:

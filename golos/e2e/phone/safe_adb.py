@@ -17,16 +17,17 @@ import re
 import subprocess
 import xml.etree.ElementTree as ET
 
-PKG = "com.phoneuse"
+PKG = "com.golosai.app"  # GOLOS K25: the application id (Kotlin classes stay com.phoneuse.*)
+_P = re.escape(PKG)
 DUMP = "/data/local/tmp/golos-phone-dump.xml"  # the shell user's own folder: apps cannot read it; overwritten each time
 
 # Shell commands the phone tests may run (each must match one of these whole).
 ALLOWED = [
     r"getprop [a-z0-9._]+",
-    r"pm path com\.phoneuse",
-    r"dumpsys package com\.phoneuse",
-    r"cmd package resolve-activity --brief -c android\.intent\.category\.LAUNCHER com\.phoneuse",
-    r"am start -W -a android\.intent\.action\.MAIN -c android\.intent\.category\.LAUNCHER -n com\.phoneuse/[A-Za-z0-9_.$]+",
+    r"pm path " + _P,
+    r"dumpsys package " + _P,
+    r"cmd package resolve-activity --brief -c android\.intent\.category\.LAUNCHER " + _P,
+    r"am start -W -a android\.intent\.action\.MAIN -c android\.intent\.category\.LAUNCHER -n " + _P + r"/[A-Za-z0-9_.$]+",
     r"uiautomator dump " + re.escape(DUMP),
     r"cat " + re.escape(DUMP),
     r"screencap -p",

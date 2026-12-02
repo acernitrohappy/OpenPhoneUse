@@ -20,7 +20,7 @@ set -uo pipefail
 
 APK=${1:?usage: run_emulator.sh <debug.apk> <output dir>}
 OUT=${2:?usage: run_emulator.sh <debug.apk> <output dir>}
-PKG=com.phoneuse
+PKG=com.golosai.app  # GOLOS K25: application id
 E2E=$(cd "$(dirname "$0")" && pwd)
 CHECKS=$(cd "$E2E/.." && pwd)
 RES="$OUT/results"

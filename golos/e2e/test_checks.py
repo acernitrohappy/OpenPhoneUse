@@ -24,28 +24,28 @@ import safe_adb  # noqa: E402
 
 DUMP = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <hierarchy rotation="0">
- <node index="0" text="" class="android.widget.FrameLayout" package="com.phoneuse" content-desc="" clickable="false" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,0][1080,2400]">
-  <node index="0" text="" class="android.view.View" package="com.phoneuse" content-desc="Назад" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,0][100,100]" />
-  <node index="1" text="" class="android.view.View" package="com.phoneuse" content-desc="" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,100][1080,250]">
-   <node index="0" text="Скачать модель" class="android.widget.TextView" package="com.phoneuse" content-desc="" clickable="false" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[10,110][500,150]" />
+ <node index="0" text="" class="android.widget.FrameLayout" package="com.golosai.app" content-desc="" clickable="false" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,0][1080,2400]">
+  <node index="0" text="" class="android.view.View" package="com.golosai.app" content-desc="Назад" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,0][100,100]" />
+  <node index="1" text="" class="android.view.View" package="com.golosai.app" content-desc="" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,100][1080,250]">
+   <node index="0" text="Скачать модель" class="android.widget.TextView" package="com.golosai.app" content-desc="" clickable="false" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[10,110][500,150]" />
   </node>
-  <node index="2" text="" class="android.view.View" package="com.phoneuse" content-desc="" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,250][1080,400]">
-   <node index="0" text="" class="android.view.View" package="com.phoneuse" content-desc="Внутренняя кнопка" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[10,260][100,300]" />
+  <node index="2" text="" class="android.view.View" package="com.golosai.app" content-desc="" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,250][1080,400]">
+   <node index="0" text="" class="android.view.View" package="com.golosai.app" content-desc="Внутренняя кнопка" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[10,260][100,300]" />
   </node>
-  <node index="3" text="" class="android.view.View" package="com.phoneuse" content-desc="Голосовое подтверждение" clickable="true" long-clickable="false" checkable="true" checked="true" enabled="true" bounds="[900,400][1000,450]" />
-  <node index="4" text="" class="android.view.View" package="com.phoneuse" content-desc="Разрешить облачную модель" clickable="true" long-clickable="false" checkable="true" checked="false" enabled="true" bounds="[900,500][1000,550]" />
-  <node index="5" text="Разрешить облачную модель" class="android.widget.TextView" package="com.phoneuse" content-desc="" clickable="false" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[10,500][800,550]" />
-  <node index="7" text="" class="android.view.View" package="com.phoneuse" content-desc="" clickable="true" long-clickable="false" checkable="true" checked="false" enabled="true" bounds="[900,600][1000,650]">
-   <node index="0" text="" class="android.view.View" package="com.phoneuse" content-desc="Только локальный голос" clickable="false" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[910,610][990,640]" />
+  <node index="3" text="" class="android.view.View" package="com.golosai.app" content-desc="Голосовое подтверждение" clickable="true" long-clickable="false" checkable="true" checked="true" enabled="true" bounds="[900,400][1000,450]" />
+  <node index="4" text="" class="android.view.View" package="com.golosai.app" content-desc="Разрешить облачную модель" clickable="true" long-clickable="false" checkable="true" checked="false" enabled="true" bounds="[900,500][1000,550]" />
+  <node index="5" text="Разрешить облачную модель" class="android.widget.TextView" package="com.golosai.app" content-desc="" clickable="false" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[10,500][800,550]" />
+  <node index="7" text="" class="android.view.View" package="com.golosai.app" content-desc="" clickable="true" long-clickable="false" checkable="true" checked="false" enabled="true" bounds="[900,600][1000,650]">
+   <node index="0" text="" class="android.view.View" package="com.golosai.app" content-desc="Только локальный голос" clickable="false" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[910,610][990,640]" />
   </node>
-  <node index="8" text="" class="android.view.View" package="com.phoneuse" content-desc="" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[42,2331][1038,2400]" />
+  <node index="8" text="" class="android.view.View" package="com.golosai.app" content-desc="" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[42,2331][1038,2400]" />
   <node index="6" text="" class="android.widget.ImageView" package="com.android.systemui" content-desc="" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,0][10,10]" />
  </node>
 </hierarchy>
 """
 
 DUMPSYS = """Packages:
-  Package [com.phoneuse] (abc):
+  Package [com.golosai.app] (abc):
     userId=10190
     requested permissions:
       android.permission.INTERNET
@@ -67,7 +67,7 @@ def write(text, suffix):
 class A11yTest(unittest.TestCase):
     def test_statuses(self):
         path = write(DUMP, ".xml")
-        _, results = check_a11y.check_dump(path, "com.phoneuse")
+        _, results = check_a11y.check_dump(path, "com.golosai.app")
         statuses = [r["status"] for r in results]
         # Назад: own; row: from its text; outer row with only a nested button: missing; the nested button and the
         # two switches: own; a switch named by the node inside it; a row cut by the screen's bottom edge.
@@ -109,11 +109,11 @@ class PermissionsTest(unittest.TestCase):
     def test_forbidden_fails(self):
         bad = DUMPSYS.replace("      android.permission.INTERNET\n", "      android.permission.INTERNET\n      android.permission.SET_WALLPAPER\n", 1)
         self.assertEqual(check_permissions.main(["--dumpsys", write(bad, ".txt")]), 1)
-        aapt = "package: com.phoneuse\nuses-permission: name='android.permission.READ_MEDIA_IMAGES'\n"
+        aapt = "package: com.golosai.app\nuses-permission: name='android.permission.READ_MEDIA_IMAGES'\n"
         self.assertEqual(check_permissions.main(["--dumpsys", write(DUMPSYS, ".txt"), "--aapt", write(aapt, ".txt")]), 1)
 
     def test_not_installed_fails(self):
-        self.assertEqual(check_permissions.main(["--dumpsys", write("Unable to find package: com.phoneuse\n", ".txt")]), 1)
+        self.assertEqual(check_permissions.main(["--dumpsys", write("Unable to find package: com.golosai.app\n", ".txt")]), 1)
 
 
 class SwitchDefaultsTest(unittest.TestCase):
@@ -220,19 +220,19 @@ class PhoneSuiteFuseTest(unittest.TestCase):
 
     def test_runtime_refusals(self):
         refused = [
-            ["shell", "pm", "clear", "com.phoneuse"],
+            ["shell", "pm", "clear", "com.golosai.app"],
             ["shell", "rm", "-rf", "/sdcard/x"],
-            ["uninstall", "com.phoneuse"],
+            ["uninstall", "com.golosai.app"],
             ["install", "-r", "x.apk"],
             ["shell", "input", "text", "hello"],
             ["shell", "input", "tap", "500", "1200"],  # not through tap_label
             ["shell", "settings", "put", "secure", "x", "1"],
-            ["shell", "am", "force-stop", "com.phoneuse"],
+            ["shell", "am", "force-stop", "com.golosai.app"],
             ["shell", "getprop", "ro.kernel.qemu;", "rm", "x"],
             ["shell", "uiautomator", "dump", "/sdcard/x.xml"],
             ["push", "a", "/sdcard/a"],
-            ["shell", "cmd", "package", "uninstall", "com.phoneuse"],
-            ["-s", "R58M", "shell", "pm", "clear", "com.phoneuse"],
+            ["shell", "cmd", "package", "uninstall", "com.golosai.app"],
+            ["-s", "R58M", "shell", "pm", "clear", "com.golosai.app"],
         ]
         for args in refused:
             with self.assertRaises(safe_adb.Refused, msg=" ".join(args)):
@@ -240,7 +240,7 @@ class PhoneSuiteFuseTest(unittest.TestCase):
         allowed = [
             ["devices", "-l"],
             ["-s", "R58M", "shell", "getprop", "ro.product.model"],
-            ["shell", "dumpsys", "package", "com.phoneuse"],
+            ["shell", "dumpsys", "package", "com.golosai.app"],
             ["shell", "uiautomator", "dump", safe_adb.DUMP],
             ["exec-out", "cat", safe_adb.DUMP],
             ["exec-out", "screencap", "-p"],
@@ -254,17 +254,17 @@ class PhoneSuiteFuseTest(unittest.TestCase):
     def test_tap_label_refuses_confirmations_switches_and_unknown_names(self):
         import xml.etree.ElementTree as ET
         screen = ET.fromstring("""<hierarchy>
- <node package="com.phoneuse" clickable="false" checkable="false" bounds="[0,0][1080,2400]">
-  <node package="com.phoneuse" clickable="true" checkable="false" content-desc="Разговоры" bounds="[0,0][100,100]" />
-  <node package="com.phoneuse" clickable="true" checkable="false" content-desc="" bounds="[0,100][1080,250]">
-   <node package="com.phoneuse" clickable="false" text="Скачать модель" bounds="[10,110][500,150]" />
-   <node package="com.phoneuse" clickable="false" text="Gemma 4 под этот телефон, с Hugging Face" bounds="[10,160][500,200]" />
+ <node package="com.golosai.app" clickable="false" checkable="false" bounds="[0,0][1080,2400]">
+  <node package="com.golosai.app" clickable="true" checkable="false" content-desc="Разговоры" bounds="[0,0][100,100]" />
+  <node package="com.golosai.app" clickable="true" checkable="false" content-desc="" bounds="[0,100][1080,250]">
+   <node package="com.golosai.app" clickable="false" text="Скачать модель" bounds="[10,110][500,150]" />
+   <node package="com.golosai.app" clickable="false" text="Gemma 4 под этот телефон, с Hugging Face" bounds="[10,160][500,200]" />
   </node>
-  <node package="com.phoneuse" clickable="true" checkable="true" content-desc="" bounds="[900,400][1000,450]">
-   <node package="com.phoneuse" clickable="false" content-desc="Рутины" bounds="[910,410][990,440]" />
+  <node package="com.golosai.app" clickable="true" checkable="true" content-desc="" bounds="[900,400][1000,450]">
+   <node package="com.golosai.app" clickable="false" content-desc="Рутины" bounds="[910,410][990,440]" />
   </node>
-  <node package="com.phoneuse" clickable="true" checkable="false" content-desc="Да" bounds="[0,500][100,600]" />
-  <node package="com.phoneuse" clickable="true" checkable="false" content-desc="Модель: gpt-5. Изменить" bounds="[0,700][300,760]" />
+  <node package="com.golosai.app" clickable="true" checkable="false" content-desc="Да" bounds="[0,500][100,600]" />
+  <node package="com.golosai.app" clickable="true" checkable="false" content-desc="Модель: gpt-5. Изменить" bounds="[0,700][300,760]" />
  </node>
 </hierarchy>""")
         self.assertEqual(safe_adb.find_safe_target(screen, "Разговоры").get("bounds"), "[0,0][100,100]")

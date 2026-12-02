@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class OpenUriPolicyTest {
-    private val own = "com.phoneuse"
+    private val own = "com.golosai.app"
 
     @Test fun ordinaryLinksAndIntentsPass() {
         assertNull(OpenUriPolicy.refusal("https://map.naver.com/p/search/카페", own))
@@ -17,16 +17,16 @@ class OpenUriPolicyTest {
 
     @Test fun ourOwnFilesAndComponentsAreRefused() {
         // Our attachment provider: never handed to another app.
-        assertNotNull(OpenUriPolicy.refusal("content://com.phoneuse.attachments/camera/a.jpg", own))
-        assertNotNull(OpenUriPolicy.refusal("CONTENT://COM.PHONEUSE.ATTACHMENTS/x", own))
+        assertNotNull(OpenUriPolicy.refusal("content://com.golosai.app.attachments/camera/a.jpg", own))
+        assertNotNull(OpenUriPolicy.refusal("CONTENT://COM.GOLOSAI.APP.ATTACHMENTS/x", own))
         assertNotNull(
-            OpenUriPolicy.refusal("intent:content://com.phoneuse.attachments/a.jpg#Intent;launchFlags=0x1;component=com.evil/.Grab;end", own),
+            OpenUriPolicy.refusal("intent:content://com.golosai.app.attachments/a.jpg#Intent;launchFlags=0x1;component=com.evil/.Grab;end", own),
         )
         // Our non-exported activities (the a11y service runs as our uid).
-        assertNotNull(OpenUriPolicy.refusal("intent:#Intent;component=com.phoneuse/.routine.RoutineRunActivity;end", own))
-        assertNotNull(OpenUriPolicy.refusal("intent:#Intent;component=com.phoneuse/com.phoneuse.ui.MainActivity;end", own))
-        assertNotNull(OpenUriPolicy.refusal("intent:#Intent;action=x;package=com.phoneuse;end", own))
-        assertNotNull(OpenUriPolicy.refusal("intent:#Intent;SEL;component=com.phoneuse/.X;end", own))
+        assertNotNull(OpenUriPolicy.refusal("intent:#Intent;component=com.golosai.app/.routine.RoutineRunActivity;end", own))
+        assertNotNull(OpenUriPolicy.refusal("intent:#Intent;component=com.golosai.app/com.phoneuse.ui.MainActivity;end", own))
+        assertNotNull(OpenUriPolicy.refusal("intent:#Intent;action=x;package=com.golosai.app;end", own))
+        assertNotNull(OpenUriPolicy.refusal("intent:#Intent;SEL;component=com.golosai.app/.X;end", own))
     }
 
     @Test fun settingsPagesClearTheSettingsTaskOtherLinksDoNot() {
