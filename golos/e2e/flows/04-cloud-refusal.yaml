@@ -31,7 +31,15 @@ name: "04 Облако выключено - задача на облачном �
     visible: "Ввести вручную"
     timeout: 10000
 - tapOn: "Ввести вручную"
-- tapOn: "ID модели.*"
+- extendedWaitUntil:
+    visible: "Сохранить"
+    timeout: 10000
+# The model id field has no name and its hint is not in the accessibility tree (a K19 finding, see OTCHET-K19), so it
+# is found by position: under the sheet's title "Модель", left of "Сохранить", above "Глубина рассуждений".
+- tapOn:
+    below: "Модель"
+    leftOf: "Сохранить"
+    above: "Глубина рассуждений"
 - inputText: "golos-e2e-model"
 - tapOn: "Сохранить"
 - runFlow:
