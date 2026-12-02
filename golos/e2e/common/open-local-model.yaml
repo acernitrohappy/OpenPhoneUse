@@ -1,6 +1,7 @@
 # GOLOS e2e (K19): from Settings to "Локальная модель (на телефоне)" (K07).
-# The row sits under "Модель по умолчанию"; the account card above has a choice with the same words, which would
-# switch the provider, so the row is picked by its position.
+# The row sits under "Глубина рассуждений"; the account card at the top has a choice with the same words, which would
+# switch the provider, so the row is picked by its position. (Maestro's "below" needs the other element on screen:
+# after the scroll "Модель по умолчанию" may be above the screen's edge, "Глубина рассуждений" is not.)
 appId: com.phoneuse
 ---
 - scrollUntilVisible:
@@ -10,7 +11,7 @@ appId: com.phoneuse
     centerElement: true
 - tapOn:
     text: "Локальная модель \\(на телефоне\\)"
-    below: "Модель по умолчанию"
+    below: "Глубина рассуждений"
 - extendedWaitUntil:
     visible: "Модели пока нет"
     timeout: 10000

@@ -15,6 +15,7 @@ as a failure.
 
 Usage:
   check_a11y.py [--package com.phoneuse] [--report out.md] [--json out.json] DUMP.xml [DUMP.xml ...]
+  check_a11y.py --texts DUMP.xml      print every named node (for reading a failed flow's last screen in the log)
 
 The screen name in the report is the dump's file name without .xml. Only the standard library is used.
 """
@@ -126,7 +127,18 @@ def main(argv=None):
     ap.add_argument("--package", default="com.phoneuse", help="only nodes of this package ('' for all)")
     ap.add_argument("--report", help="write a Markdown report here")
     ap.add_argument("--json", help="write all results as JSON here")
+    ap.add_argument("--texts", action="store_true", help="only print the named nodes of the dumps")
     args = ap.parse_args(argv)
+
+    if args.texts:
+        for path in args.dumps:
+            for node in ET.parse(path).getroot().iter("node"):
+                label = own_label(node)
+                flags = "".join(f for f, a in (("C", "clickable"), ("K", "checked"), ("F", "focused")) if is_true(node, a))
+                if label or flags:
+                    cls = node.get("class", "").rsplit(".", 1)[-1]
+                    print(f"{node.get('bounds', '')} {cls} [{flags}] {label[:100]}")
+        return 0
 
     all_results, unreadable, screens = [], [], []
     for path in args.dumps:

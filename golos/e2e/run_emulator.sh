@@ -135,8 +135,16 @@ for flow in "$E2E"/flows/*.yaml; do
     sleep 2
     adb pull "/sdcard/$name.mp4" "$OUT/video/$name.mp4" >/dev/null 2>&1 || echo "no recording for $name"
     if [ "$rc" -eq 0 ]; then printf '%s\tpass\n' "$name" >> "$RES/flows.tsv"; else printf '%s\tfail (exit %s)\n' "$name" "$rc" >> "$RES/flows.tsv"; flows_failed=1; fi
-    # A failed flow leaves its last screen: keep a picture of it.
-    [ "$rc" -eq 0 ] || adb exec-out screencap -p > "$OUT/flows/$name-failed-screen.png" 2>/dev/null || true
+    # A failed flow leaves its last screen: keep a picture and a dump of it, and print the dump's names to the log.
+    if [ "$rc" -ne 0 ]; then
+        adb exec-out screencap -p > "$OUT/flows/$name-failed-screen.png" 2>/dev/null || true
+        stop_maestro_driver
+        if timeout 60 adb shell uiautomator dump /sdcard/golos-dump.xml 2>&1 | grep -q "dumped to" && \
+            adb pull /sdcard/golos-dump.xml "$OUT/flows/$name-failed-screen.xml" >/dev/null; then
+            echo "---- last screen of $name:"
+            python3 -I "$E2E/check_a11y.py" --texts "$OUT/flows/$name-failed-screen.xml" || true
+        fi
+    fi
 done
 cat "$RES/flows.tsv"
 if [ "$flows_failed" -eq 0 ]; then status flows pass "$(tr '\t' ' ' < "$RES/flows.tsv")"; else status flows fail "$(tr '\t' ' ' < "$RES/flows.tsv")"; fi
