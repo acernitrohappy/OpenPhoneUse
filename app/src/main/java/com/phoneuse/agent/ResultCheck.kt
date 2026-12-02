@@ -205,7 +205,7 @@ object ResultCheck {
 
     /** Words of a failed send or save on the screen (Russian, English, Ukrainian, Bulgarian, Spanish). */
     private val ERROR_WORDS = Regex(
-        "(?i)не отправлено|не удалось отправить|ошибка отправки|не доставлено|не удалось сохранить|" +
+        "(?iu)не отправлено|не удалось отправить|ошибка отправки|не доставлено|не удалось сохранить|" +
             "not sent|failed to send|couldn't send|could not send|message not sent|not delivered|couldn't save|" +
             "не надіслано|не вдалося надіслати|не е изпратено|no enviado|no se pudo enviar",
     )
