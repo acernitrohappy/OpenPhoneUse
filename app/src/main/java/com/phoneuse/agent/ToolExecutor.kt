@@ -150,6 +150,7 @@ class ToolExecutor(
      * Whether the user's own words in this run ask to call this recipient: a call word, and either [number] as a
      * number of its own or one of [names] as a word of its own ([saysNumber], [saysName]). Asking about a phone
      * number or the call log, or not to call, is not asking to call. Deterministic like [userAskedDelete].
+     * It no longer skips the call's card (K09: a call always asks, naming the contact and the number; see ToolRegistry).
      */
     fun userAskedCall(names: List<String>, number: String): Boolean {
         if (!trustUserAuthorized || helperCall || fixedSend != null) return false
@@ -722,7 +723,7 @@ class ToolExecutor(
         val label = index?.let { screen.fullLabels[it] }
         var (match, context) = classify(tool, index, label, screen, touch = !swipe && tool != "type_text")
         var name = label?.takeIf { it.isNotBlank() }?.let { preview(it, LABEL_PREVIEW_CHARS) } ?: index?.let { "[$it]" } ?: "<unlabeled>"
-        if (match == null && point != null && !swipe && messengerSendAt(screen, point.first, point.second)) {
+        if (match == null && point != null && !swipe && PointRisk.messengerSendAt(screen, point.first, point.second)) {
             match = RiskMatch(RiskCategory.SEND, true)
         }
         if (match == null && point != null) {
@@ -779,13 +780,6 @@ class ToolExecutor(
         val fromContext = RiskGuard.match("$label $context", screen.packageName, allowFieldClear = false) ?: return own to null
         return fromContext to context
     }
-
-    /** Whether a touch at (x, y) lands on a messenger's send button (see [RiskGuard.messengerSend]): any element under it. */
-    private fun messengerSendAt(screen: CompressedScreen, x: Int, y: Int): Boolean =
-        RiskGuard.isMessengerPackage(screen.packageName) && screen.elements.values.any { n ->
-            x >= n.bounds.left && x < n.bounds.right && y >= n.bounds.top && y < n.bounds.bottom &&
-                RiskGuard.messengerSend(screen.packageName, n.viewId, n.contentDescription, n.text)
-        }
 
     /** Describes one touched control under the confirmation card's effect. */
     private fun cardControl(tool: String, name: String, context: String?, typed: String?): String {

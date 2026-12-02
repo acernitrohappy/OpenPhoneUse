@@ -69,6 +69,15 @@ internal object PointRisk {
         return null
     }
 
+    /**
+     * Whether a touch at (x, y) lands on a messenger's send button (see [RiskGuard.messengerSend]): any element under
+     * it, labeled or not. A strong SEND, checked before [judge] for a coordinate tap (moved here from ToolExecutor, K09).
+     */
+    fun messengerSendAt(screen: CompressedScreen, x: Int, y: Int): Boolean =
+        RiskGuard.isMessengerPackage(screen.packageName) && screen.elements.values.any { n ->
+            n.bounds.contains(x, y) && RiskGuard.messengerSend(screen.packageName, n.viewId, n.contentDescription, n.text)
+        }
+
     private fun sharesRowWithFilledField(screen: CompressedScreen, self: Int?, target: Bounds, radius: Double): Boolean =
         screen.elements.entries.any { (i, n) ->
             i != self && n.editable && !n.password && !n.text.isNullOrBlank() &&

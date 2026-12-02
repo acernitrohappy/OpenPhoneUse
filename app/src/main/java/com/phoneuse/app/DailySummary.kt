@@ -89,7 +89,12 @@ object DailySummary {
         Notifier.post(app, null, NOTIFICATION_ID, n)
     }
 
-    internal fun log(e: Exception) = Log.w(TAG, "daily summary failed", e)
+    /** Only the exception's class: its message or stack may carry notification text (K09, the K08 log rule). */
+    internal fun log(e: Exception) {
+        Log.w(TAG, "daily summary failed: ${logLine(e)}")
+    }
+
+    internal fun logLine(e: Throwable): String = e.javaClass.simpleName
 }
 
 /**

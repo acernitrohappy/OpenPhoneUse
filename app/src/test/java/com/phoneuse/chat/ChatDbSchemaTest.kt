@@ -191,6 +191,25 @@ class ChatDbSchemaTest {
     }
 
     @Test
+    fun migratesV8ToV9MarksEveryExistingConversationLocal() {
+        db().use { c ->
+            c.exec(*v2.toTypedArray())
+            c.exec(*ChatDbSchema.migrations(2, 8).toTypedArray())
+            c.exec(
+                "INSERT INTO conversations (id, title, updated_at) VALUES (1, 'Старый разговор', 10)",
+                "INSERT INTO messages (conversation_id, role, text, steps_json, created_at) VALUES (1, 'USER', 'привет', '[]', 10)",
+            )
+            c.exec(*ChatDbSchema.migrations(8, 9).toTypedArray())
+            // Which model an old conversation ran on is unknown: it counts as local, so a cloud model never gets its history.
+            assertEquals(listOf(1L), c.longs("SELECT local_seen FROM conversations WHERE id = 1"))
+            assertEquals(listOf(1L), c.longs("SELECT COUNT(*) FROM messages WHERE conversation_id = 1"))
+            // A conversation made after the upgrade starts unmarked.
+            c.exec("INSERT INTO conversations (id, title, updated_at) VALUES (2, 'Новый', 12)")
+            assertEquals(listOf(0L), c.longs("SELECT local_seen FROM conversations WHERE id = 2"))
+        }
+    }
+
+    @Test
     fun compactingAfterAWipeLeavesNoIndexedText() {
         // Deleted text must not linger in FTS segments or free pages after "모든 데이터 지우기".
         db().use { c ->
@@ -211,7 +230,7 @@ class ChatDbSchemaTest {
 
     @Test
     fun freshSchemaMatchesMigratedOne() {
-        assertEquals(8, ChatDbSchema.VERSION)
+        assertEquals(9, ChatDbSchema.VERSION)
         val messages = ChatDbSchema.create.single { it.startsWith("CREATE TABLE messages") }
         assertTrue(messages, "cards_json TEXT" in messages)
         assertTrue(messages, "steps_json TEXT NOT NULL" in messages)
@@ -222,10 +241,18 @@ class ChatDbSchemaTest {
         }
         val migrated = db().use { c ->
             c.exec(*v2.toTypedArray())
-            c.exec(*ChatDbSchema.migrations(2, 8).toTypedArray())
+            c.exec(*ChatDbSchema.migrations(2, 9).toTypedArray())
             c.schema()
         }
         assertEquals(fresh, migrated)
+        // Both have the v6 and v9 flags of a conversation.
+        for (sql in listOf(ChatDbSchema.create, v2 + ChatDbSchema.migrations(2, 9))) {
+            db().use { c ->
+                c.exec(*sql.toTypedArray())
+                c.exec("INSERT INTO conversations (id, title, updated_at) VALUES (1, 't', 1)")
+                assertEquals(listOf(0L, 0L), c.longs("SELECT third_party_seen FROM conversations") + c.longs("SELECT local_seen FROM conversations"))
+            }
+        }
         assertTrue(fresh.containsAll(listOf("table:memories", "table:memories_fts", "table:messages_fts", "table:app_tips", "table:notifications", "table:notification_facts", "table:money_events", "table:parcels", "table:understand_calls")))
     }
 

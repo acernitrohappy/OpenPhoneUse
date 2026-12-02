@@ -6,7 +6,7 @@ package com.phoneuse.chat
  * [create] (as v3 does), so a new and an upgraded database end up with the same schema.
  */
 object ChatDbSchema {
-    const val VERSION = 8
+    const val VERSION = 9
 
     /** Version 2 as created: conversations and messages, with cards_json. */
     private val v2: List<String> = listOf(
@@ -96,6 +96,16 @@ object ChatDbSchema {
         "CREATE TABLE understand_calls (day TEXT PRIMARY KEY, n INTEGER NOT NULL, last_at INTEGER NOT NULL)",
     )
 
+    /**
+     * v9 (K09): whether a conversation ever ran on the on-phone model (ChatRepository.localSeen); such a conversation
+     * is not continued on a cloud model. Conversations from before the flag may have, so every existing one counts as
+     * local (the safe side: going on with one on a cloud model starts a new conversation once). A fresh install has none.
+     */
+    private val v9: List<String> = listOf(
+        "ALTER TABLE conversations ADD COLUMN local_seen INTEGER NOT NULL DEFAULT 0",
+        "UPDATE conversations SET local_seen = 1",
+    )
+
     /** On upgrade only: notifications from the last 48 hours wait for analysis, older ones are skipped. */
     private val v8Seed: List<String> = listOf(
         "INSERT INTO notification_facts (key, posted_at, status, ready_at) SELECT key, posted_at, " +
@@ -104,7 +114,7 @@ object ChatDbSchema {
     )
 
     /** The current schema, for a fresh install: the same statements an upgrade runs, so both end up equal. */
-    val create: List<String> = v2 + v3 + v4 + v5 + v6 + v7 + v8
+    val create: List<String> = v2 + v3 + v4 + v5 + v6 + v7 + v8 + v9
 
     /**
      * After deleting everything (Settings "모든 데이터 지우기"): merges the full-text segments so deleted text
@@ -126,6 +136,7 @@ object ChatDbSchema {
         6 to v6,
         7 to v7,
         8 to v8 + v8Seed,
+        9 to v9,
     )
 
     /** The statements that take a database from [from] to [to], in order. */

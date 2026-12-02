@@ -14,6 +14,7 @@ import com.phoneuse.agent.SteeringQueue
 import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.ToolRegistry
 import com.phoneuse.privacy.CloudModel
+import com.phoneuse.privacy.ModelSwitch
 import com.phoneuse.privacy.PrivacyGuard
 import com.phoneuse.privacy.PrivacyPolicy
 import com.phoneuse.BuildConfig
@@ -359,7 +360,7 @@ class AgentRunner(
                         overlay, st.progress, st.conversation, st.reply, st.sources, st.searchCount(),
                         st.usedMemories, st.remembered.toList(), st.forgotten.toList(), st.runSteps.toList(), st.runCards.toList(),
                         st.runExecutor?.thirdPartySeen == true, st.cancelled, source, st.learned, st.tipsOn, st.modelCalls.get(),
-                        st.deviceUsed, st.stayInApp, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode,
+                        st.deviceUsed, st.stayInApp, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode, st.notice,
                     ),
                     runJob,
                 )
@@ -397,7 +398,19 @@ class AgentRunner(
         }
 
         try {
-            val firstId = conversationId ?: chats.createConversation(Attachment.title(text, attachments, TITLE_CHARS))
+            // The provider is chosen first: it decides which conversation this run continues (K09, ModelSwitch).
+            val backend = resolveBackend()
+            // Privacy (K08): a cloud provider only with "Allow the cloud model" on, and never for a routine whose
+            // prompt quotes a notification or a calendar event. Nothing goes to the model before this is checked.
+            val refusal = if (backend == null) null else PrivacyPolicy.refusal(backend.mode, settings.cloudAllowed.first(), routine?.thirdParty == true)
+            val onPhone = backend != null && PrivacyPolicy.isLocal(backend.mode)
+            // K09: a conversation that ran on the local model goes on with a cloud model only as a new one (no history).
+            val start = ModelSwitch.start(
+                chats, conversationId, cloud = backend != null && refusal == null && !onPhone, usesHistory = source.usesHistory(),
+                title = Attachment.title(text, attachments, TITLE_CHARS),
+            )
+            if (start.left != null) st.notice = ModelSwitch.NEW_CONVERSATION
+            val firstId = start.conversationId
             st.conversation = firstId
             _activeConversation.value = firstId
             // One image budget per request: this message's photos first, then the newest earlier ones
@@ -417,29 +430,25 @@ class AgentRunner(
             // A conversation deleted meanwhile (retention, another screen): the run moves to a new one.
             val id = storeUserMessage(firstId, text, attachments, source.messageIsThirdParty(routine, suggested, attachments))
             st.conversation = id
+            if (onPhone) ModelSwitch.ranLocal(chats, id)
             if (source == Source.ASSIST && !engage()) {
                 st.reply = msg.noService
                 toast(msg.noService)
                 return
             }
 
-            val backend = resolveBackend()
             if (backend == null) {
                 finishing = true
                 st.reply = msg.notSignedIn
                 overlay.update(AgentEvent.Failed(msg.notSignedIn))
                 return
             }
-            // Privacy (K08): a cloud provider only with "Allow the cloud model" on, and never for a routine whose
-            // prompt quotes a notification or a calendar event. Nothing has gone to the model yet.
-            val refusal = PrivacyPolicy.refusal(backend.mode, settings.cloudAllowed.first(), routine?.thirdParty == true)
             if (refusal != null) {
                 finishing = true
                 st.reply = refusal
                 overlay.update(AgentEvent.Failed(refusal))
                 return
             }
-            val onPhone = PrivacyPolicy.isLocal(backend.mode)
             val runIsLocal: suspend () -> Boolean = { onPhone }
             // Memory for this message: the prompt's "기억" block, and the chips of the ones that match it.
             val memoryOn = settings.memoryEnabled.first()
@@ -725,6 +734,8 @@ class AgentRunner(
         @Volatile var runExecutor: ToolExecutor? = null
         val flaggedThirdParty = AtomicBoolean(false)
         @Volatile var tipsOn = false
+        // A line from the app on the reply (K09: the run moved to a new conversation, see ModelSwitch).
+        @Volatile var notice: String? = null
     }
 
     /** What a run leaves for [endRun]; kept out of run() itself, whose size already trips the verifier on device. */
@@ -753,6 +764,7 @@ class AgentRunner(
         val routine: RoutineRun?,
         val serviceLost: Boolean,
         val failureCode: String?,
+        val notice: String?,
     )
 
     /** The end of a run: touches back, the reply stored, usage and tips recorded, and the user told. */
@@ -771,7 +783,7 @@ class AgentRunner(
             try {
                 val cited = synchronized(e.sources) { e.sources.values.toList() }
                 val extras = ReplyExtras(
-                    e.searches, cited, usedMemories = e.usedMemories, remembered = e.remembered, forgotten = e.forgotten,
+                    e.searches, cited, notice = e.notice, usedMemories = e.usedMemories, remembered = e.remembered, forgotten = e.forgotten,
                     planUsageLimit = usageLimit,
                 )
                 // A run that read third-party text flags the conversation in the same write as its reply.

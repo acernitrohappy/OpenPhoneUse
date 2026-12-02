@@ -61,10 +61,45 @@ jobs:
           path: out/
           retention-days: 30
 
+      # Always, also after a failure: tests run / failed / skipped from the JUnit XML results, in the run's summary.
+      - name: Unit test summary
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, os
+          import xml.etree.ElementTree as ET
+          files = sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml"))
+          total = failed = skipped = 0
+          broken = []
+          for f in files:
+              try:
+                  root = ET.parse(f).getroot()
+              except ET.ParseError:
+                  broken.append(os.path.basename(f))
+                  continue
+              suites = [root] if root.tag == "testsuite" else root.iter("testsuite")
+              for s in suites:
+                  total += int(s.get("tests", 0))
+                  failed += int(s.get("failures", 0)) + int(s.get("errors", 0))
+                  skipped += int(s.get("skipped", 0))
+          if files:
+              line = f"Unit tests: {total} total, {failed} failed, {skipped} skipped ({len(files)} classes)"
+          else:
+              line = "Unit tests: no results (the tests did not run)"
+          if broken:
+              line += f"; unreadable result files: {len(broken)}"
+          print(line)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write("### " + line + "\n")
+          PY
+
       - name: Upload unit test report
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest/
+          name: unit-test-report-${{ github.run_number }}
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
+          retention-days: 30

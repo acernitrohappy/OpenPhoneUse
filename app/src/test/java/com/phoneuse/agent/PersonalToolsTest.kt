@@ -329,24 +329,22 @@ class PersonalToolsTest {
     }
 
     @Test
-    fun callAsksUnlessTheUserAskedForThatCall() {
+    fun callAlwaysAsksEvenWhenTheUserAskedForThatCall() {
         contactsAllowed = true
         gate.confirmResult = false
         assertTrue(run("call", """{"to":"김민수"}""").output.startsWith("CANCELLED"))
         assertEquals(listOf(RiskCategory.SEND to CallTool.confirmSummary(Recipient.Found("010", "김민수", "김민수"))), gate.confirms)
-        // Asking for someone's number is not asking to call them.
-        ex.userSaid("김민수 전화번호 알려줘")
-        assertTrue(run("call", """{"to":"김민수"}""").output.startsWith("CANCELLED"))
-        assertTrue(dialled.isEmpty())
-
+        // K09: the user's own "call 김민수" gets the same card (it used to go without one); "no" dials nothing.
         ex = executor()
         ex.userSaid("김민수한테 전화해줘")
+        assertTrue(run("call", """{"to":"김민수"}""").output.startsWith("CANCELLED"))
+        assertEquals(2, gate.confirms.size)
+        assertTrue(dialled.isEmpty())
+        // "Yes" on the card places it.
+        gate.confirmResult = true
         val r = run("call", """{"to":"김민수"}""")
         assertTrue(r.output, r.output.startsWith("OK") && "김민수 (010)" in r.output)
-        assertEquals(listOf("010"), dialled)
-        // Another number in the same run still gets the card.
-        onCall = false
-        assertTrue(run("call", """{"to":"01099998888"}""").output.startsWith("CANCELLED"))
+        assertEquals(3, gate.confirms.size)
         assertEquals(listOf("010"), dialled)
     }
 
