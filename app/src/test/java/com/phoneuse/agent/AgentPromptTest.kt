@@ -22,7 +22,7 @@ class AgentPromptTest {
         val note = AgentPrompt.memoryNote(memories, memoryOn = true)!!
 
         // Personalization comes first, before the rules.
-        val rules = prompt.indexOf("You are OpenPhoneUse")
+        val rules = prompt.indexOf("You are GOLOS")
         assertTrue(rules > 0)
         for (s in listOf("지민님", "반말", "Answer length: short", "개발자, 판교 근무, 등산 좋아함")) {
             val at = prompt.indexOf(s)
@@ -93,7 +93,10 @@ class AgentPromptTest {
 
     @Test fun assistantPersonaAndAnswerQuality() {
         val i = AgentPrompt.INSTRUCTIONS
-        assertTrue(i.startsWith("You are OpenPhoneUse, the user's everyday AI assistant on their phone."))
+        assertTrue(i.startsWith("You are GOLOS (ГОЛОС in Russian), the user's personal AI assistant on their phone."))
+        // GOLOS K27: after finish the GOLOS chat comes back; the old name is gone from the prompt.
+        assertTrue("the app returns to the GOLOS chat." in i)
+        assertFalse("OpenPhoneUse" in i)
         assertTrue("Answer quality:" in i)
         assertTrue("Reply in the language of the user's message" in i)
         // finish's summary is the user-facing answer, not a one-liner.

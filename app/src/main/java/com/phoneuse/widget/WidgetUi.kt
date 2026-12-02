@@ -36,6 +36,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.phoneuse.R
+import com.phoneuse.i18n.APP_NAME
 import com.phoneuse.i18n.AppLanguage
 import com.phoneuse.i18n.Lang
 import com.phoneuse.i18n.LangFormat
@@ -217,7 +218,7 @@ object WidgetText {
         AppLanguage.RUSSIAN, AppLanguage.ENGLISH -> "${LangFormat.weekdayShort(now.dayOfWeek)}, ${LangFormat.dayMonth(now.toLocalDate())}"
     }
 
-    val appName: String get() = "OpenPhoneUse"
+    val appName: String get() = APP_NAME
 }
 
 /** The glyph drawable of a tile icon. */

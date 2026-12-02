@@ -105,7 +105,7 @@ internal object LocalPrompt {
         }
     }
 
-    /** OpenPhoneUse's tool spec as the OpenAPI function description LiteRT-LM renders into Gemma's prompt. */
+    /** GOLOS's tool spec as the OpenAPI function description LiteRT-LM renders into Gemma's prompt. */
     fun toolSpec(spec: ToolSpec, config: LocalModelConfig): LocalToolSpec {
         val obj = buildJsonObject {
             put("name", spec.name)

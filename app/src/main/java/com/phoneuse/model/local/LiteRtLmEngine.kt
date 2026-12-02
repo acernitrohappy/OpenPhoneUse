@@ -32,7 +32,7 @@ import kotlin.coroutines.resumeWithException
 /*
  * The LiteRT-LM engine (Google AI Edge, Apache 2.0, com.google.ai.edge.litertlm:litertlm-android) behind
  * [LocalEngine]. Uses only its documented Kotlin API (docs/api/kotlin/getting_started.md): Engine, Conversation with
- * automaticToolCalling = false (OpenPhoneUse runs the tools), OpenApiTool for the declarations, Message.tool with
+ * automaticToolCalling = false (GOLOS runs the tools), OpenApiTool for the declarations, Message.tool with
  * Content.ToolResponse for results, Content.ImageBytes for screenshots.
  *
  * Loading tries the GPU first and falls back to the CPU; the vision part is optional, and without it the provider
