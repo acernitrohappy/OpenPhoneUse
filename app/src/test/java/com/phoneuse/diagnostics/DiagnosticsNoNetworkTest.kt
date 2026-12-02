@@ -89,7 +89,7 @@ class DiagnosticsNoNetworkTest {
 
     @Test fun thePatternsCatchWhatTheyShould() {
         val bad = listOf(
-            "val c = OkHttpClient()", "java.net.Socket(host, 80)", "URL(\"x\").openStream()", "\"https://example.com\"",
+            "import okhttp3.OkHttpClient", "java.net.Socket(host, 80)", "URL(\"x\").openStream()", "\"https://example.com\"",
             "LocalModel.files(context).remove()", "files.gpu = false", "File(x).delete()", "settings.setLocalVoiceOnly(true)",
         )
         val f = File.createTempFile("bad", ".kt").apply { writeText(bad.joinToString("\n")); deleteOnExit() }
