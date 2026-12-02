@@ -88,7 +88,7 @@ class AgentLoopTest {
         gate: FakeUserGate = FakeUserGate(),
     ): Rig {
         val steering = SteeringQueue()
-        return Rig(dev, steering, AgentLoop(model, ToolExecutor(dev, gate), steering, maxSteps, helperModel = helper))
+        return Rig(dev, steering, AgentLoop(model, ToolExecutor(dev, gate), steering, maxSteps, helperModel = helper, checkResults = false))
     }
 
     @Test fun modelCallRestartsWhenScreenChangesWhileItThinks() = runTest {
@@ -640,6 +640,7 @@ class AgentLoopTest {
         val loop = AgentLoop(
             model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(),
             instructions = "custom prompt",
+            checkResults = false,
             appTips = { pkg ->
                 asked += pkg
                 "[앱 조작 요령 · $pkg] 검색 → 탭"
@@ -659,7 +660,8 @@ class AgentLoopTest {
         val model = FakeModelClient(listOf(tap(), turn(call("finish", """{"summary":"못 했어요","success":false}"""))))
         val events = rig(model).loop.run(emptyList(), "t", observeFirst = true).toList()
         assertTrue(events.none { it is AgentEvent.DeviceTaskDone })
-        assertEquals(AgentEvent.Finished("못 했어요"), events.last())
+        // K24: a finish that says it could not is FAILED, never done.
+        assertEquals(AgentEvent.Finished("못 했어요", status = TaskStatus.FAILED), events.last())
     }
 
     private fun field(hint: String, y: Int) = UiNode(
@@ -678,7 +680,7 @@ class AgentLoopTest {
             ),
         )
         val dev = FakeDeviceController(listOf(form))
-        val loop = AgentLoop(model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(), appTips = { null })
+        val loop = AgentLoop(model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(), appTips = { null }, checkResults = false)
         val events = loop.run(emptyList(), "t", observeFirst = true).toList()
         val done = events.filterIsInstance<AgentEvent.DeviceTaskDone>().single()
         assertEquals(listOf("입력: 받는 사람"), done.actions)
@@ -741,7 +743,7 @@ class AgentLoopTest {
         val model = FakeModelClient(listOf(tap(), finish()))
         val timings = mutableListOf<StepTimings>()
         val dev = FakeDeviceController(listOf(snap))
-        val loop = AgentLoop(model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(), onTimings = { timings += it })
+        val loop = AgentLoop(model, ToolExecutor(dev, FakeUserGate()), SteeringQueue(), onTimings = { timings += it }, checkResults = false)
         loop.run(emptyList(), "t", observeFirst = false).toList()
         assertEquals(listOf(1, 2), timings.map { it.step })
         assertEquals(listOf("tap"), timings[0].tools)

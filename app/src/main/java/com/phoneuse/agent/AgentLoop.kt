@@ -81,8 +81,24 @@ sealed interface AgentEvent {
      */
     data class DeviceTaskDone(val packageName: String, val actions: List<String>, val summary: String = "") : AgentEvent
     data class Usage(val step: Int, val inputTokens: Int, val outputTokens: Int, val millis: Long, val cachedTokens: Int = 0) : AgentEvent
-    /** [stayInApp]: the model's finish said the result is the other app on screen (see ReturnPolicy). */
-    data class Finished(val summary: String, val stayInApp: Boolean = false) : AgentEvent
+    /**
+     * [stayInApp]: the model's finish said the result is the other app on screen (see ReturnPolicy). [summary] is the
+     * model's own words; [status] is what the check of the result found (GOLOS K24: COMPLETED, PARTIAL or FAILED) and
+     * [note] what was done and what was not confirmed (PARTIAL). The user reads [TaskReply.text] of the three.
+     */
+    data class Finished(
+        val summary: String,
+        val stayInApp: Boolean = false,
+        val status: TaskStatus = TaskStatus.COMPLETED,
+        val note: String? = null,
+    ) : AgentEvent
+
+    /**
+     * The run entered [status] (GOLOS K24): sent for WAITING_USER (a question or hand-over) and VERIFYING (the check of
+     * the claimed result). PLANNING and EXECUTING are [Thinking] and [Acting]; the end states come with [Finished],
+     * [Failed] and [Cancelled].
+     */
+    data class Status(val status: TaskStatus) : AgentEvent
     /** [code]: the model error's code, when a model call is what failed. */
     data class Failed(val message: String, val code: String? = null) : AgentEvent
     data object Cancelled : AgentEvent
@@ -123,7 +139,8 @@ class AgentLoop(
     private val model: ModelClient,
     private val executor: ToolExecutor,
     private val steering: SteeringQueue,
-    private val maxSteps: Int = 150,
+    /** Model steps without a word from the user (GOLOS K24: [AgentLimits.MAX_STEPS]); each steering message gives as many again. */
+    private val maxSteps: Int = AgentLimits.MAX_STEPS,
     private val instructions: String = AgentPrompt.INSTRUCTIONS,
     private val appTips: (suspend (packageName: String) -> String?)? = null,
     /** Receives each step's [StepTimings] (logged to logcat by the app); null = not measured. */
@@ -137,6 +154,11 @@ class AgentLoop(
     private val inputBudgetChars: Int = INPUT_BUDGET_CHARS,
     /** Jitter for retry waits (tests pass a seeded one). */
     private val random: kotlin.random.Random = kotlin.random.Random.Default,
+    /**
+     * Check a claimed result before reporting it ([ResultCheck], GOLOS K24 F1). Off only in tests of other things,
+     * whose scripted models have no answer for the check; then the status follows finish's success alone.
+     */
+    private val checkResults: Boolean = true,
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
 
@@ -226,12 +248,28 @@ class AgentLoop(
         // Apps whose tips were already looked up, and the device actions taken in each app (for a new tip).
         val tipped = HashSet<String>()
         val actions = LinkedHashMap<String, MutableList<String>>()
+        // What the run did, for the check of its claimed result (K24 F1), and the limit on repeating a failure (F2).
+        val evidence = RunEvidence()
+        val repeats = RepeatGuard()
+
+        /** The finish of the run, with the status the check of [summary] found (only COMPLETED when confirmed). */
+        suspend fun FlowCollector<AgentEvent>.finished(summary: String, success: Boolean, stay: Boolean): AgentEvent.Finished {
+            if (!checkResults) {
+                return AgentEvent.Finished(summary, stay, if (success) TaskStatus.COMPLETED else TaskStatus.FAILED)
+            }
+            if (success && evidence.actions > 0) emit(AgentEvent.Status(TaskStatus.VERIFYING))
+            val pre = ResultCheck.precheck(summary, success, evidence)
+            val verdict = pre.verdict ?: ResultCheck.afterModel(ResultCheck.ask(model, summary, evidence), pre, evidence)
+            if (TRACE_ON) TRACE.info("verdict=${verdict.status} missing=${pre.missing.size}")
+            return AgentEvent.Finished(summary, stay && verdict.status == TaskStatus.COMPLETED, verdict.status, verdict.note)
+        }
         if (observeFirst) {
             emit(AgentEvent.DeviceUse)
             deviceUsed = true
             val observed = executor.observe()
             current = observed.screen ?: throw Fail(tr("Error: couldn't read the screen", "오류: 화면을 읽지 못했어요"))
             journal.revisit(0, "start", observed.screen)
+            evidence.screen = observed.screen
             addOutput(InputItem.UserText(observed.output), observed.screen)
             observed.screenshot?.let { addImage(input, it) }
             addTips(input, observed.screen, tipped)
@@ -292,9 +330,11 @@ class AgentLoop(
         // The screen of the last step may still change (see Speculation); the next model call watches it.
         var watch: ScreenWatch? = null
         var overflowRetried = false
+        // The step limit counts from the user's last word: an instruction sent while the run works extends it.
+        var stepLimit = maxSteps
         while (true) {
-            addSteering(input)
-            if (step >= maxSteps) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
+            if (addSteering(input) > 0) stepLimit = step + maxSteps
+            if (step >= stepLimit) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             step++
             emit(AgentEvent.Thinking)
             trimToBudget()
@@ -318,7 +358,7 @@ class AgentLoop(
                 // The screen changed after the model was sent it: show the new one and ask again.
                 restarts++
                 val observed = executor.observe()
-                observed.screen?.let { current = it }
+                observed.screen?.let { current = it; evidence.screen = it }
                 addOutput(InputItem.UserText(SCREEN_CHANGED + observed.output.removePrefix("# Screen\n")), observed.screen)
                 watch = executor.takeWatch()
             }
@@ -362,7 +402,7 @@ class AgentLoop(
                     input += InputItem.AssistantText(text)
                     continue
                 }
-                emit(AgentEvent.Finished(text))
+                emit(finished(text, success = true, stay = false))
                 return
             }
             // The model's own reasoning goes back in, so the next step remembers its plan and what it tried.
@@ -392,7 +432,22 @@ class AgentLoop(
                 val description = describe(call, current)
                 // App tips are kept in Korean, whatever the app language.
                 val tipDescription = if (Lang.current == AppLanguage.KOREAN) description else describe(call, current, AppLanguage.KOREAN)
+                // K24 F2: an action that already failed as often as allowed is not run again.
+                val refusal = repeats.refusal(call)
+                if (refusal != null) {
+                    if (TRACE_ON) TRACE.info("step=$step refused=${call.name} args=${call.argumentsJson.take(300)}")
+                    if (repeats.exhausted) {
+                        throw Fail(
+                            tr("Stopped: the same step kept failing", "같은 단계가 계속 실패해서 멈췄어요") + " ($description). " +
+                                tr("The task is not done.", "작업을 끝내지 못했어요."),
+                        )
+                    }
+                    input += call
+                    addOutput(InputItem.FunctionOutput(call.callId, refusal), null)
+                    continue
+                }
                 if (call.name !in QUIET_TOOLS) emit(AgentEvent.Acting(description))
+                if (call.name in USER_TOOLS) emit(AgentEvent.Status(TaskStatus.WAITING_USER))
 
                 val screenBefore = current
                 val before = current?.packageName
@@ -405,7 +460,8 @@ class AgentLoop(
                     }
                     val r = runHelper(helper, call, step)
                     addOutput(InputItem.FunctionOutput(call.callId, annotate(Helper.output(r), step, description, r.screen)), r.screen)
-                    r.screen?.let { current = it }
+                    r.screen?.let { current = it; evidence.screen = it }
+                    evidence.action(description, r.ok)
                     continue
                 }
                 val result = executor.execute(call, current)
@@ -420,7 +476,17 @@ class AgentLoop(
                 input += call
                 addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, description, result.screen)), result.screen)
                 result.screenshot?.let { addImage(input, it) }
-                result.screen?.let { current = it }
+                result.screen?.let { current = it; evidence.screen = it }
+                repeats.record(call, result.output, screenBefore, result.screen)
+                val wentThrough = !RepeatGuard.failed(call.name, result.output, screenBefore, result.screen)
+                when (call.name) {
+                    in TIP_ACTIONS -> {
+                        evidence.action(description, wentThrough)
+                        if (call.name == "open_app" && wentThrough) evidence.opened(argOf(call, "name"), argOf(call, "package"))
+                    }
+                    in NO_EVIDENCE -> Unit
+                    else -> evidence.tool(call.name, result.output, wentThrough)
+                }
                 result.card?.let { emit(AgentEvent.Card(it)) }
                 result.remembered?.let { emit(AgentEvent.Remembered(it)) }
                 result.forgotten?.let { emit(AgentEvent.Forgot(it)) }
@@ -433,11 +499,6 @@ class AgentLoop(
                     if (pkg != null && pkg !in NO_TIP_PACKAGES && stepText != null) actions.getOrPut(pkg) { ArrayList() } += stepText
                 }
                 addTips(input, result.screen, tipped)
-                if (appTips != null && result.finishedSummary != null && result.finishedOk && !overridden) {
-                    // The app with the most actions; the later one on a tie.
-                    actions.entries.toList().asReversed().maxWithOrNull(compareBy { it.value.size })
-                        ?.let { (pkg, list) -> emit(AgentEvent.DeviceTaskDone(pkg, list.toList(), result.finishedSummary)) }
-                }
                 if (result.finishedSummary != null) {
                     if (overridden) {
                         ended = true
@@ -447,7 +508,14 @@ class AgentLoop(
                     // The model's stay_in_app is not taken on its word: a game it finished or a form it filled is
                     // not something the user stays to watch, so after working in an app only live media or a call keeps it.
                     val stayHonoured = result.stayInApp && (!worked || executor.playingOrInCall())
-                    emit(AgentEvent.Finished(result.finishedSummary, stayHonoured))
+                    val done = finished(result.finishedSummary, result.finishedOk, stayHonoured)
+                    // Only a confirmed result becomes an app tip.
+                    if (appTips != null && result.finishedOk && done.status == TaskStatus.COMPLETED) {
+                        // The app with the most actions; the later one on a tie.
+                        actions.entries.toList().asReversed().maxWithOrNull(compareBy { it.value.size })
+                            ?.let { (pkg, list) -> emit(AgentEvent.DeviceTaskDone(pkg, list.toList(), result.finishedSummary)) }
+                    }
+                    emit(done)
                     return
                 }
             }
@@ -456,12 +524,21 @@ class AgentLoop(
         }
     }
 
-    /** Adds the user's instructions sent while the run works, as user messages; they count as the user's words. */
-    private fun addSteering(input: MutableList<InputItem>) {
-        for (text in steering.drain()) {
+    /** Adds the user's instructions sent while the run works, as user messages; they count as the user's words. Returns how many. */
+    private fun addSteering(input: MutableList<InputItem>): Int {
+        val texts = steering.drain()
+        for (text in texts) {
             executor.userSaid(text)
             input += InputItem.UserText(STEERING_PREFIX + text)
         }
+        return texts.size
+    }
+
+    /** A string argument of [call], or null. */
+    private fun argOf(call: InputItem.FunctionCall, key: String): String? = try {
+        ((Json.parseToJsonElement(call.argumentsJson) as? JsonObject)?.get(key) as? JsonPrimitive)?.content
+    } catch (e: Exception) {
+        null
     }
 
     /** Characters of text and reasoning in [input] (images not counted), for the trim budget. */
@@ -759,6 +836,12 @@ class AgentLoop(
         const val SCREEN_CHANGED = "# Screen changed while you were deciding (act on this one)\n"
 
         val QUIET_TOOLS = setOf("finish", "show_card", "remember", "forget", "delegate")
+
+        /** Tools that wait for the user (K24: the run is WAITING_USER). */
+        val USER_TOOLS = setOf("ask_user", "hand_to_user")
+
+        /** Tools whose results say nothing about the claimed result (reads of the screen count as the screen). */
+        val NO_EVIDENCE = setOf("finish", "update_plan", "wait", "get_screen", "screenshot", "ask_user", "hand_to_user", "list_apps", "show_card")
 
         /** Actions that make up an app tip: the ones that change the screen. */
         val TIP_ACTIONS = setOf("tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch")

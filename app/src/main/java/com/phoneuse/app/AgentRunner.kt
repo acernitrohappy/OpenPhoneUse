@@ -10,6 +10,8 @@ import android.util.Log
 import android.widget.Toast
 import com.phoneuse.agent.AgentEvent
 import com.phoneuse.agent.AgentLoop
+import com.phoneuse.agent.TaskReply
+import com.phoneuse.agent.TaskStatus
 import com.phoneuse.agent.SteeringQueue
 import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.ToolRegistry
@@ -630,10 +632,12 @@ class AgentRunner(
                         Log.i(TAG, "step=${event.step} in=${event.inputTokens} cached=${event.cachedTokens} out=${event.outputTokens} ms=${event.millis}")
                     is AgentEvent.Finished -> {
                         finishing = true
-                        st.reply = WebSearch.stripMarks(event.summary)
-                        st.outcome = RunOutcome.FINISHED
+                        // K24: the status goes in front of the model's words; only a confirmed result reads as done.
+                        st.reply = TaskReply.text(event.status, WebSearch.stripMarks(event.summary), event.note)
+                        st.outcome = if (event.status == TaskStatus.COMPLETED) RunOutcome.FINISHED else RunOutcome.FAILED
                         st.stayInApp = event.stayInApp
                     }
+                    is AgentEvent.Status -> Log.i(TAG, "status ${event.status}")
                     is AgentEvent.Failed -> {
                         finishing = true
                         st.reply = event.message

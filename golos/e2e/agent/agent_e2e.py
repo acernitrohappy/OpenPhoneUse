@@ -209,7 +209,9 @@ class Scenario:
         if loader[0] == "script":
             hook("load", script64=b64(loader[1]))
         else:
-            hook("bridge", base=loader[1], model=loader[2])
+            # K24 F4: the app itself now retries without reasoning_effort when Ollama says the model "does not support
+            # thinking", so the bridge sends the app's request unchanged.
+            hook("bridge", base=loader[1], model=loader[2], strip_effort="false")
         if not self.wait_event("loaded", 20):
             self.check("hook loaded the model", False, "no 'loaded' in the journal", kind="harness")
             return False

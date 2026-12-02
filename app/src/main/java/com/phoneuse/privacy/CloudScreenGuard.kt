@@ -19,7 +19,9 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
     private val refused = HashSet<String>()
 
     override suspend fun refusal(packageName: String?, label: suspend () -> String): String? {
-        val pkg = packageName?.lowercase() ?: UNKNOWN
+        // K24 F3: a screen whose app is not known (a launch still in progress, the shade over it) could be any app,
+        // a closed one too: it never goes, and no "yes" for it can open the next unknown screen.
+        val pkg = packageName?.lowercase() ?: return UNKNOWN_APP
         // The assistant's own chat and cards: what they show is this conversation, which the cloud model already has.
         if (pkg == OWN_PACKAGE || pkg.startsWith("$OWN_PACKAGE.")) return null
         if (!cloud.allowed()) return CLOUD_OFF
@@ -34,7 +36,6 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
     }
 
     companion object {
-        private const val UNKNOWN = "?"
         private const val OWN_PACKAGE = "com.phoneuse"
 
         const val CLOSED =
@@ -42,6 +43,10 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
                 "and the notification shade never go to a cloud model, so this screen was not read and nothing on it can " +
                 "be operated. Do not try other ways in (screenshots, other tools). Tell the user to do this part " +
                 "themselves or to use the local model."
+        const val UNKNOWN_APP =
+            "NOT SENT: it is not known which app this screen belongs to (an app still opening, or this assistant's own " +
+                "screen), so it was not read. Open the app you need, or wait a moment and look again (get_screen); do not " +
+                "try other ways in."
         const val REFUSED =
             "NOT SENT: the user did not allow sending this app's screen to the cloud model, so it was not read. Do not " +
                 "try other ways in; finish and tell the user it stays on the phone."

@@ -2,6 +2,8 @@ package com.phoneuse.app
 
 import com.phoneuse.i18n.tr
 import com.phoneuse.agent.AgentEvent
+import com.phoneuse.agent.TaskReply
+import com.phoneuse.agent.TaskStatus
 import com.phoneuse.overlay.AgentPhase
 import com.phoneuse.overlay.AgentUiState
 
@@ -26,7 +28,11 @@ fun reduce(state: AgentUiState, event: AgentEvent): AgentUiState = when (event) 
     is AgentEvent.TextDelta -> state
     AgentEvent.TextReset -> state
     AgentEvent.DeviceUse -> state
-    is AgentEvent.Finished -> withLine(state.copy(phase = AgentPhase.IDLE, card = null), tr("Done: ${event.summary}", "완료: ${event.summary}"))
+    is AgentEvent.Finished -> withLine(
+        state.copy(phase = AgentPhase.IDLE, card = null),
+        if (event.status == TaskStatus.COMPLETED) tr("Done: ${event.summary}", "완료: ${event.summary}") else TaskReply.text(event.status, event.summary, event.note),
+    )
+    is AgentEvent.Status -> if (event.status == TaskStatus.VERIFYING) withLine(state, tr("Checking the result", "결과 확인 중")) else state
     is AgentEvent.Failed -> withLine(state.copy(phase = AgentPhase.IDLE, card = null), tr("Failed: ${event.message}", "실패: ${event.message}"))
     AgentEvent.Cancelled -> withLine(state.copy(phase = AgentPhase.IDLE, card = null), tr("Stopped", "중단됨"))
 }

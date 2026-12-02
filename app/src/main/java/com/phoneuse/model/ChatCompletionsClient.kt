@@ -160,9 +160,14 @@ class ChatCompletionsClient(
 
     private fun effortKey() = endpoint.baseUrl + "|" + options.model
 
-    private fun rejectsEffort(message: String?): Boolean =
+    /**
+     * Whether a 400 says the model takes no reasoning setting: named as the parameter, or (Ollama and other local
+     * servers, GOLOS K24 F4) as "model X does not support thinking" / "thinking is not supported".
+     */
+    internal fun rejectsEffort(message: String?): Boolean =
         message != null && (message.contains("reasoning_effort", ignoreCase = true) ||
-            message.contains("reasoning effort", ignoreCase = true) || message.contains("reasoningEffort", ignoreCase = true))
+            message.contains("reasoning effort", ignoreCase = true) || message.contains("reasoningEffort", ignoreCase = true) ||
+            NO_THINKING.containsMatchIn(message))
 
     private suspend fun send(body: String, onTextDelta: (String) -> Unit): ModelTurn {
         val request = Request.Builder()
@@ -321,6 +326,9 @@ class ChatCompletionsClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private const val ERROR_BODY_LIMIT = 500
+
+        /** "does not support thinking", "thinking is not supported", "thinking not supported" … */
+        private val NO_THINKING = Regex("""(?i)(does not|doesn't|do not) support (thinking|reasoning)|(thinking|reasoning)( is)? not supported""")
 
         /** baseUrl|model pairs that rejected reasoning_effort; it is not sent to them again this session. */
         private val noEffort: MutableSet<String> = ConcurrentHashMap.newKeySet()

@@ -1038,10 +1038,26 @@ class ToolExecutor(
         }
         clock.settled(sinceMs(waitStart), how)
         val readStart = System.nanoTime()
-        val screen = readTree()
+        var screen = readTree()
+        // K24 F3: right after a launch the tree may still be the status bar and shade (no package) or the app before
+        // it; the launched app's own window comes a moment later. Read again until it is there, for a short while.
+        val launched = launchedPackage
+        if ((afterTool == "open_app" || afterTool == "open_route") && launched != null) {
+            var looks = 0
+            while (screen.packageName != launched && notYetLaunched(screen, baseline) && looks++ < LAUNCH_LOOKS) {
+                delay(LAUNCH_POLL_MS)
+                screen = readTree()
+            }
+        }
         clock.read(sinceMs(readStart), screen.text.length)
         if (remaining > 0) watch = ScreenWatch(screen.text.hashCode(), remaining, ScreenJournal.fingerprint(screen))
         return screen
+    }
+
+    /** A screen read right after a launch that is not the launched app yet: no package, the system UI, or the app before. */
+    private fun notYetLaunched(screen: CompressedScreen, baseline: CompressedScreen?): Boolean {
+        val pkg = screen.packageName ?: return true
+        return pkg == SYSTEM_UI || (baseline?.packageName != null && pkg == baseline.packageName)
     }
 
     /**
@@ -1331,6 +1347,11 @@ class ToolExecutor(
             "get_screen", "screenshot", "wait", "open_route",
         )
         /** How long a batch step's target label may take to appear, and how often the screen is re-read. */
+        /** How often a launch looks again for the launched app's window in the tree (K24 F3), and at most how many times (~2.4 s). */
+        const val LAUNCH_POLL_MS = 150L
+        const val LAUNCH_LOOKS = 16
+        private const val SYSTEM_UI = "com.android.systemui"
+
         const val TARGET_WAIT_MS = 3000L
         const val TARGET_POLL_MS = 150L
 
