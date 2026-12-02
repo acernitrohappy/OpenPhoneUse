@@ -268,7 +268,8 @@ class Scenario:
             ev = e.get("ev")
             if ev == "request":
                 head = (e.get("output") or "").replace("\n", " | ")[:240]
-                print(f"     request {e.get('request')} step {e.get('step')}: {head}", flush=True)
+                size = f" [{e.get('chars')} chars, {e.get('tools')} tools]" if "chars" in e else ""
+                print(f"     request {e.get('request')} step {e.get('step')}{size}: {head}", flush=True)
             elif ev == "turn":
                 calls = ", ".join(f"{c.get('name')} {str(c.get('args'))[:120]}" for c in e.get("calls") or [])
                 print(f"     turn {e.get('request')} step {e.get('step')}: {calls} {str(e.get('text') or '')[:120]} {e.get('ms', '')}", flush=True)
