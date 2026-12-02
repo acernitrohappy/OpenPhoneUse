@@ -1,0 +1,13 @@
+# GOLOS e2e (K19): start the app from a clean state.
+# clearState wipes the GOLOS app's own data (chats, settings, downloaded models) - nothing else on the device.
+# Maestro grants the app's runtime permissions by default, so no system permission dialog covers the screen.
+appId: com.phoneuse
+---
+- launchApp:
+    appId: com.phoneuse
+    clearState: true
+    stopApp: true
+# The composer's hint on the home screen: the app is up and shows Russian text.
+- extendedWaitUntil:
+    visible: "Спросите что угодно"
+    timeout: 30000

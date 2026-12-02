@@ -1,0 +1,62 @@
+# GOLOS e2e (K19) 04: a task on a cloud provider while "Разрешить облачную модель" is off is refused with the
+# privacy text (privacy/PrivacyPolicy.CLOUD_OFF), before anything is sent to a model (app/AgentRunner.kt).
+# The provider is "Другое" (OpenAI-compatible) with the Ollama preset at http://localhost:11434/v1/ and a made-up
+# model id: no account, no key, nothing listens there, and the app counts such a server as cloud
+# (PrivacyPolicy.isLocal). The model list request to localhost simply fails; no outside address is involved.
+appId: com.phoneuse
+name: "04 Облако выключено - задача на облачном поставщике получает отказ про приватность"
+---
+- runFlow: ../common/start.yaml
+- runFlow: ../common/open-settings.yaml
+
+# Provider: "Другое" -> Ollama preset -> Сохранить.
+- tapOn: "Другое"
+- extendedWaitUntil:
+    visible: "API, совместимый с OpenAI"
+    timeout: 10000
+- tapOn: "Ollama"
+- tapOn: "Сохранить"
+- extendedWaitUntil:
+    visible: "Сохранено"
+    timeout: 10000
+- takeScreenshot: 04-provider-compatible
+- tapOn: "Назад"
+
+# A model id, typed in the model sheet (the top bar's model chip: "Модель: ... Изменить").
+- extendedWaitUntil:
+    visible: "Модель: .*"
+    timeout: 10000
+- tapOn: "Модель: .*"
+- extendedWaitUntil:
+    visible: "Ввести вручную"
+    timeout: 10000
+- tapOn: "Ввести вручную"
+- extendedWaitUntil:
+    visible: "Сохранить"
+    timeout: 10000
+# The model id field has no name and its hint is not in the accessibility tree (a K19 finding, see OTCHET-K19), so it
+# is found by position: under the sheet's title "Модель", left of "Сохранить", above "Глубина рассуждений".
+- tapOn:
+    below: "Модель"
+    leftOf: "Сохранить"
+    above: "Глубина рассуждений"
+- inputText: "golos-e2e-model"
+- tapOn: "Сохранить"
+- runFlow:
+    when:
+      visible: "Ввести вручную"
+    commands:
+      - pressKey: back
+- extendedWaitUntil:
+    visible: "Спросите что угодно"
+    timeout: 10000
+
+# A task. The cloud is off, so it must stop with the privacy text.
+- tapOn: "Спросите что угодно"
+- inputText: "hello golos e2e"
+# The send button stays above the keyboard (adjustResize).
+- tapOn: "Отправить"
+- extendedWaitUntil:
+    visible: ".*Облачная модель выключена в настройках приватности.*"
+    timeout: 30000
+- takeScreenshot: 04-cloud-refusal

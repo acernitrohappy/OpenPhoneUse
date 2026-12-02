@@ -1,0 +1,13 @@
+# GOLOS e2e (K19): from the chat screen to Settings, through the conversation list (drawer).
+appId: com.phoneuse
+---
+# The menu button's content description (ui/chat/ChatScreen.kt: tr("Conversations")).
+- tapOn: "Разговоры"
+- extendedWaitUntil:
+    visible: "Настройки"
+    timeout: 10000
+- tapOn: "Настройки"
+# Settings is open when its own sections show (ui/settings/SettingsScreen.kt: Section("AI")).
+- extendedWaitUntil:
+    visible: "Модель по умолчанию"
+    timeout: 10000

@@ -1,0 +1,13 @@
+# GOLOS e2e (K19): from Settings to the model manager (its row "Скачать модель" in the AI section, K11).
+appId: com.phoneuse
+---
+# The row is below the first screenful on a phone-sized screen.
+- scrollUntilVisible:
+    element: "Gemma 4 под этот телефон, с Hugging Face"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- tapOn: "Gemma 4 под этот телефон, с Hugging Face"
+- extendedWaitUntil:
+    visible: "Языковая модель"
+    timeout: 10000

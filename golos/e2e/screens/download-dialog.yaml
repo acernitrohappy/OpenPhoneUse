@@ -1,0 +1,18 @@
+# GOLOS e2e (K19): navigation only. run_emulator.sh takes a uiautomator dump of the screen this flow ends on
+# and checks it with check_a11y.py (and check_switches.py).
+appId: com.phoneuse
+name: "Экран - окно согласия на загрузку - Supertonic"
+# The dialog stays open for the dump and is never confirmed: the next flow starts with clearState.
+---
+- runFlow: ../common/start.yaml
+- runFlow: ../common/open-settings.yaml
+- runFlow: ../common/open-model-manager.yaml
+- scrollUntilVisible:
+    element: "Скачать Supertonic 3.*"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- tapOn: "Скачать Supertonic 3.*"
+- extendedWaitUntil:
+    visible: "Лицензия: OpenRAIL-M"
+    timeout: 10000

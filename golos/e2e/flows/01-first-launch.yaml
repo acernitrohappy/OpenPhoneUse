@@ -1,0 +1,24 @@
+# GOLOS e2e (K19) 01: first launch - the app opens on the home screen, in Russian (device locale ru-RU).
+appId: com.phoneuse
+name: "01 Первый запуск - приложение открывается, интерфейс на русском"
+---
+- runFlow: ../common/start.yaml
+- takeScreenshot: 01-home
+# Home screen in Russian: the title, the composer, the buttons' descriptions (tools/i18n/ru.json).
+- assertVisible: "Сегодня"
+- assertVisible: "Спросите что угодно"
+- assertVisible: "Разговоры"
+- assertVisible: "Новый чат"
+- assertVisible: "Голосовой ввод"
+# Not the English or Korean text of the same places.
+- assertNotVisible: "Ask me anything"
+- assertNotVisible: "무엇이든 말해 주세요"
+- assertNotVisible: "Today"
+# The conversation list is in Russian too, and empty on a clean start.
+- tapOn: "Разговоры"
+- extendedWaitUntil:
+    visible: "Чатов пока нет"
+    timeout: 10000
+- assertVisible: "Настройки"
+- assertVisible: "Рутины"
+- takeScreenshot: 01-drawer

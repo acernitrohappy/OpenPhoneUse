@@ -1,0 +1,67 @@
+# GOLOS e2e (K19) 02: Settings defaults on a clean install.
+#  - "Разрешить облачную модель" (K08) is off;
+#  - "Голосовое подтверждение" is on;
+#  - "Только локальный голос" (K13) is there and off;
+#  - "Локальная модель (на телефоне)" and the model manager ("Скачать модель", K11) open.
+# A switch is a toggleable node (ui/theme/Controls.kt PuSwitch); in the uiautomator tree its name, the row's title,
+# sits on a node inside it. "checked: false" would also match plain text nodes, so "off" is checked as: no checked
+# node with that name inside. run_emulator.sh checks the same switches once more on the raw dump (check_switches.py).
+appId: com.phoneuse
+name: "02 Настройки - значения по умолчанию, локальная модель и менеджер моделей"
+---
+- runFlow: ../common/start.yaml
+- runFlow: ../common/open-settings.yaml
+- takeScreenshot: 02-settings-top
+
+# Display and voice: voice confirmation on, only local voice off.
+- scrollUntilVisible:
+    element: "Только локальный голос"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- assertVisible:
+    checked: true
+    containsDescendants:
+      - "Голосовое подтверждение"
+- assertVisible: "Только локальный голос"
+- assertNotVisible:
+    checked: true
+    containsDescendants:
+      - "Только локальный голос"
+- takeScreenshot: 02-settings-voice
+
+# Privacy: the cloud model is off.
+- scrollUntilVisible:
+    element: "Разрешить облачную модель"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- assertVisible: "Разрешить облачную модель"
+- assertNotVisible:
+    checked: true
+    containsDescendants:
+      - "Разрешить облачную модель"
+- takeScreenshot: 02-settings-privacy
+
+# Back up to the AI section, then "Локальная модель (на телефоне)".
+- scrollUntilVisible:
+    element: "Модель по умолчанию"
+    direction: UP
+    timeout: 30000
+    centerElement: true
+- runFlow: ../common/open-local-model.yaml
+- assertVisible: "Выбрать файл .litertlm"
+- takeScreenshot: 02-local-model
+- tapOn: "Назад"
+
+# The model manager (K11), from its settings row.
+- extendedWaitUntil:
+    visible: "Модель по умолчанию"
+    timeout: 10000
+- runFlow: ../common/open-model-manager.yaml
+- assertVisible: "Этот телефон"
+- takeScreenshot: 02-model-manager
+- tapOn: "Назад"
+- extendedWaitUntil:
+    visible: "Модель по умолчанию"
+    timeout: 10000
