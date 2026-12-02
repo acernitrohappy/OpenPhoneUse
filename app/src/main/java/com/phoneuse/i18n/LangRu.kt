@@ -125,6 +125,7 @@ internal object LangRuData {
         m["Auto · "] = "Авто · "
         m["Auto · always the newest"] = "Авто · всегда новейшая"
         m["Back"] = "Назад"
+        m["Based on the day's notifications"] = "По уведомлениям за день"
         m["Battery optimization exemption"] = "Без оптимизации батареи"
         m["Battery saver"] = "Энергосбережение"
         m["Bearer token"] = "Bearer-токен"
@@ -146,10 +147,10 @@ internal object LangRuData {
         m["Cancel voice input"] = "Отменить голосовой ввод"
         m["Casual"] = "На «ты»"
         m["Change"] = "Изменить"
-        m["Change time"] = "Изменить время"
     }
 
     private fun exact1(m: HashMap<String, String>) {
+        m["Change time"] = "Изменить время"
         m["Charger, earphones, car"] = "Зарядка, наушники, машина"
         m["Charging starts"] = "Начало зарядки"
         m["Chat"] = "Чат"
@@ -269,10 +270,10 @@ internal object LangRuData {
         m["Dark"] = "Тёмная"
         m["Decline"] = "Отказаться"
         m["Default"] = "По умолчанию"
-        m["Default digital assistant"] = "Цифровой помощник по умолчанию"
     }
 
     private fun exact2(m: HashMap<String, String>) {
+        m["Default digital assistant"] = "Цифровой помощник по умолчанию"
         m["Default model"] = "Модель по умолчанию"
         m["Delete"] = "Удалить"
         m["Delete all"] = "Удалить всё"
@@ -392,10 +393,10 @@ internal object LangRuData {
         m["How long it waits for the screen to change. If it keeps mis-tapping on a slow phone or app, try ‘Slow’."] = "Сколько ждать изменения экрана. Если на медленном телефоне или в приложении нажатия промахиваются, попробуйте «Медленно»."
         m["I tell you before you have to ask. This week I looked after "] = "Я подсказываю раньше, чем вы спросите. На этой неделе я помог "
         m["I want to change this event"] = "Хочу изменить это событие"
-        m["I want to edit the draft"] = "Хочу изменить черновик"
     }
 
     private fun exact3(m: HashMap<String, String>) {
+        m["I want to edit the draft"] = "Хочу изменить черновик"
         m["I want to edit this routine"] = "Хочу изменить эту рутину"
         m["I'll ask once more before sending."] = "Перед отправкой я спрошу ещё раз."
         m["I'm meeting at Gangnam Station at 7. When should I leave?"] = "Встречаюсь у метро в 7. Когда выходить?"
@@ -515,10 +516,10 @@ internal object LangRuData {
         m["No routines yet"] = "Рутин пока нет"
         m["No routines yet. Say it in a sentence or pick a template below."] = "Рутин пока нет. Опишите её одной фразой или выберите шаблон ниже."
         m["No sign-in code received. Please try again in the app"] = "Код входа не получен. Попробуйте снова в приложении"
-        m["No thanks"] = "Нет, спасибо"
     }
 
     private fun exact4(m: HashMap<String, String>) {
+        m["No thanks"] = "Нет, спасибо"
         m["Normal"] = "Обычная"
         m["Not a JSON object"] = "Это не JSON-объект"
         m["Not available in this version · place routines need background location, which this app doesn't ask for"] = "Недоступно в этой версии · рутинам по месту нужна геолокация в фоне, а приложение её не запрашивает"
@@ -638,10 +639,10 @@ internal object LangRuData {
         m["Ready for pickup"] = "Готово к выдаче"
         m["Reasoning effort"] = "Глубина рассуждений"
         m["Received"] = "Принято"
-        m["Recommend a dinner place near me"] = "Посоветуй место для ужина рядом"
     }
 
     private fun exact5(m: HashMap<String, String>) {
+        m["Recommend a dinner place near me"] = "Посоветуй место для ужина рядом"
         m["Recommend a good lunch place near me"] = "Посоветуй хорошее место для обеда рядом"
         m["Reconnect"] = "Переподключить"
         m["Refresh"] = "Обновить"
@@ -761,10 +762,10 @@ internal object LangRuData {
         m["Sorts incoming notifications into replies, money and parcels"] = "Сортирует входящие уведомления: ответы, деньги, посылки"
         m["Sources"] = "Источники"
         m["Speak by voice"] = "Сказать голосом"
-        m["Speak now"] = "Говорите"
     }
 
     private fun exact6(m: HashMap<String, String>) {
+        m["Speak now"] = "Говорите"
         m["Spending this month"] = "Расходы за месяц"
         m["Start"] = "Начать"
         m["Start navigation home in my map app"] = "Запусти навигацию домой в приложении карт"
@@ -835,6 +836,7 @@ internal object LangRuData {
         m["The auth server info doesn't match"] = "Данные сервера авторизации не совпадают"
         m["The call starts right away."] = "Звонок начнётся сразу."
         m["The client ID must end with '…apps.googleusercontent.com'"] = "Client ID должен заканчиваться на «…apps.googleusercontent.com»"
+        m["The daily report works only with the local model on this phone. Switch to it in Settings."] = "Доклад работает только на локальной модели в телефоне. Переключитесь на неё в настройках."
         m["The file could not be opened"] = "Не удалось открыть файл"
         m["The id is invalid"] = "Неверный id"
         m["The key is stored encrypted on this device."] = "Ключ хранится на этом устройстве в зашифрованном виде."
@@ -883,11 +885,11 @@ internal object LangRuData {
         m["Tidies your Downloads and Photos folders"] = "Наводит порядок в папках «Загрузки» и «Фото»"
         m["Tidy files"] = "Разобрать файлы"
         m["Tidy up my Downloads folder"] = "Разбери папку «Загрузки»"
-        m["Time"] = "Время"
-        m["Time to leave"] = "Пора выходить"
     }
 
     private fun exact7(m: HashMap<String, String>) {
+        m["Time"] = "Время"
+        m["Time to leave"] = "Пора выходить"
         m["Timed out"] = "Время ожидания истекло"
         m["To-do"] = "Задача"
         m["To-do deadline"] = "Срок задачи"
@@ -1006,11 +1008,11 @@ internal object LangRuData {
         m["While unlocked"] = "Без блокировки"
         m["Wi-Fi name (leave blank for any Wi-Fi)"] = "Имя Wi-Fi (пусто — любая сеть)"
         m["With ‘Text only’, no screenshots are sent, just the text and structure of the screen. Screens made only of images get harder to handle."] = "В режиме «Только текст» скриншоты не отправляются — только текст и структура экрана. С экранами из одних картинок работать сложнее."
-        m["Won't run because the accessibility service is off. Turn on OpenPhoneUse in Settings › Accessibility."] = "Не запустится: служба спец. возможностей отключена. Включите OpenPhoneUse в Настройки › Спец. возможности."
-        m["Work"] = "Работа"
     }
 
     private fun exact8(m: HashMap<String, String>) {
+        m["Won't run because the accessibility service is off. Turn on OpenPhoneUse in Settings › Accessibility."] = "Не запустится: служба спец. возможностей отключена. Включите OpenPhoneUse в Настройки › Спец. возможности."
+        m["Work"] = "Работа"
         m["Work mail · Calendar"] = "Рабочая почта · календарь"
         m["Work mode"] = "Рабочий режим"
         m["Working"] = "Работаю"

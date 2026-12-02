@@ -67,7 +67,10 @@ class PhoneUseNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val n = sbn?.let { stored(it) } ?: return
+        val posted = sbn ?: return
+        val n = stored(posted) ?: return
+        // The evening report's journal of messenger and e-mail messages (com.phoneuse.digest); it fails on its own.
+        scope.launch { com.phoneuse.digest.AndroidNotice.record(applicationContext, posted, n.appLabel) }
         com.phoneuse.routine.RoutineEngine.onNotification(n.packageName, n.title, n.text, n.postedAt)
         com.phoneuse.proactive.ProactiveSystem.onPhoneEvent(applicationContext)
         scope.launch {
