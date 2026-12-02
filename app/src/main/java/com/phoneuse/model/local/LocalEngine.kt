@@ -40,7 +40,22 @@ data class LocalReply(val text: String, val calls: List<LocalCall>, val finishRe
 interface LocalSession : AutoCloseable {
     /** Sends [message] and waits for the model's whole reply; [onText] gets the reply text as it is decoded. */
     suspend fun send(message: LocalMessage, onText: (String) -> Unit): LocalReply
+
+    /**
+     * The engine's own figures for the last [send] (GOLOS K23, the "Check model and voice" screen), or null when the
+     * engine was not loaded to measure ([LiteRtLmEngine.loadToMeasure]) or does not report them.
+     */
+    fun stats(): LocalStats? = null
 }
+
+/** What the engine measured for one turn: tokens it read (prefill) and wrote (decode), their speed, first token time. */
+data class LocalStats(
+    val prefillTokens: Int,
+    val prefillTokensPerSecond: Double,
+    val decodeTokens: Int,
+    val decodeTokensPerSecond: Double,
+    val timeToFirstTokenSeconds: Double,
+)
 
 /** A loaded model. */
 interface LocalEngine : AutoCloseable {
