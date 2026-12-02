@@ -22,8 +22,9 @@ import java.io.File
  */
 class VoiceEngines(
     private val root: File,
-    private val localOnly: () -> Boolean = { false },
+    // Before localOnly, which stays last: callers pass it as a trailing lambda.
     private val onDeviceRecognizer: () -> Boolean = { false },
+    private val localOnly: () -> Boolean = { false },
 ) {
     sealed interface Choice {
         data object System : Choice

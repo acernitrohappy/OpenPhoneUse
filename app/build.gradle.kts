@@ -68,6 +68,8 @@ android {
         unitTests.all {
             it.systemProperty("user.language", "ko")
             it.systemProperty("user.country", "KR")
+            // A failing assertion prints its message in the CI log (expected vs. actual), not only its line.
+            it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
         }
     }
     // Compressed dex keeps the download small enough to attach to an email (about 75MB uncompressed).

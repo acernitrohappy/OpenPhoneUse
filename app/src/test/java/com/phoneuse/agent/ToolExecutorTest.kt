@@ -1232,7 +1232,8 @@ class ToolExecutorTest {
         val r = ex.execute(call("type_text", """{"index":1,"text":"$long","submit":true}"""), screenOf(field))
         assertEquals("CANCELLED by user", r.output)
         assertEquals(RiskCategory.SEND, gate.confirms[0].first)
-        assertEquals("입력 후 전송: \"${"가".repeat(60)}\"", gate.confirms[0].second)
+        // K20 (audit finding 7): the whole text, no longer its first 60 characters.
+        assertEquals("입력 후 전송: \"$long\"", gate.confirms[0].second)
         assertTrue(dev.calls.none { it.startsWith("setText") })
     }
 

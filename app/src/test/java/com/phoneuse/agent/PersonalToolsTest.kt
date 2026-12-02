@@ -333,7 +333,8 @@ class PersonalToolsTest {
         contactsAllowed = true
         gate.confirmResult = false
         assertTrue(run("call", """{"to":"김민수"}""").output.startsWith("CANCELLED"))
-        assertEquals(listOf(RiskCategory.SEND to CallTool.confirmSummary(Recipient.Found("010", "김민수", "김민수"))), gate.confirms)
+        // K20: a call is a CALL (approved only with the button, never from the notification shade).
+        assertEquals(listOf(RiskCategory.CALL to CallTool.confirmSummary(Recipient.Found("010", "김민수", "김민수"))), gate.confirms)
         // K09: the user's own "call 김민수" gets the same card (it used to go without one); "no" dials nothing.
         ex = executor()
         ex.userSaid("김민수한테 전화해줘")
