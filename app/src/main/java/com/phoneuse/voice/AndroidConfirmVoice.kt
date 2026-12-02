@@ -17,9 +17,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 /**
- * [ConfirmVoice] on the phone: the system text-to-speech through [ReadAloud] and Android's SpeechRecognizer
- * through [VoiceRecognizer]. Speaks and listens in the language chosen in the app (Settings "App language") when
- * there is one, else in the system language, when it is one of [SpeechLang] and the engine has it, else in English.
+ * [ConfirmVoice] on the phone: speech through [ReadAloud] and listening through [VoiceRecognizer], each the
+ * on-phone sherpa-onnx engine when its model is installed ([VoiceEngines]), else the system one. Speaks and
+ * listens in the language chosen in the app (Settings "App language") when there is one, else in the system
+ * language, when it is one of [SpeechLang] and the engine has it, else in English.
  */
 class AndroidConfirmVoice(
     context: Context,
@@ -30,14 +31,14 @@ class AndroidConfirmVoice(
 
     override suspend fun language(): SpeechLang? {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
-        if (VoiceRecognizer.detectEngine(context) == VoiceEngine.Dialog) return null
-        val wanted = SpeechLang.of(device())
+        val engines = VoiceEngines.of(context)
+        val system = VoiceRecognizer.detectEngine(context) != VoiceEngine.Dialog
         return withContext(Dispatchers.Main) {
-            when {
-                ReadAloud.canSpeak(context, wanted.locale(device())) -> wanted
-                wanted != SpeechLang.EN && ReadAloud.canSpeak(context, SpeechLang.EN.locale(device())) -> SpeechLang.EN
-                else -> null
-            }
+            confirmLanguage(
+                wanted = SpeechLang.of(device()),
+                canHear = { system || engines.canListenLocally(it.tag(device())) },
+                canSpeak = { ReadAloud.canSpeak(context, it.locale(device())) },
+            )
         }
     }
 
@@ -74,6 +75,21 @@ class AndroidConfirmVoice(
     companion object {
         /** The recognizer ends on silence itself; this only guards against one that never answers. */
         const val LISTEN_MS = 15_000L
+
+        /**
+         * The language to confirm in: [wanted] when it can be heard and spoken, else English when it can, else null
+         * (no spoken confirmation). Hearing is the system recognizer (any language) or a local model for that
+         * language ([VoiceEngines]); without local models this is the choice made before GOLOS K10.
+         */
+        suspend fun confirmLanguage(
+            wanted: SpeechLang,
+            canHear: (SpeechLang) -> Boolean,
+            canSpeak: suspend (SpeechLang) -> Boolean,
+        ): SpeechLang? = when {
+            canHear(wanted) && canSpeak(wanted) -> wanted
+            wanted != SpeechLang.EN && canHear(SpeechLang.EN) && canSpeak(SpeechLang.EN) -> SpeechLang.EN
+            else -> null
+        }
 
         /**
          * The locale to speak in: the app's chosen language, keeping the device's region when the device speaks it

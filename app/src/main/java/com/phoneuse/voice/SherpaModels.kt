@@ -1,0 +1,95 @@
+package com.phoneuse.voice
+
+import com.k2fsa.sherpa.onnx.EndpointConfig
+import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineRecognizer
+import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OnlineToneCtcModelConfig
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+
+/**
+ * Loads the sherpa-onnx engines from a model folder ([LocalVoiceModels]) and keeps the last one of each kind, since
+ * loading takes a while and the models are large. Loading reads only the model's own files; nothing is fetched.
+ * Throws (an Exception, or UnsatisfiedLinkError without the native library) when the model does not load.
+ * Call off the main thread.
+ */
+object SherpaModels {
+    private const val THREADS = 2
+
+    private var recognizer: Pair<String, OnlineRecognizer>? = null
+    private var tts: Pair<String, OfflineTts>? = null
+
+    @Synchronized
+    fun recognizer(model: SttModel): OnlineRecognizer {
+        val key = key(model)
+        recognizer?.let { (k, r) -> if (k == key) return r }
+        // The one replaced is freed by its finalizer once no session uses it.
+        recognizer = null
+        return OnlineRecognizer(null, recognizerConfig(model)).also { recognizer = key to it }
+    }
+
+    @Synchronized
+    fun tts(model: TtsModel): OfflineTts {
+        val key = key(model)
+        tts?.let { (k, t) -> if (k == key) return t }
+        tts = null
+        return OfflineTts(null, ttsConfig(model)).also { tts = key to it }
+    }
+
+    private fun key(model: LocalVoiceModel) = "${model.dir.absolutePath}#${model.fingerprint}"
+
+    private fun recognizerConfig(model: SttModel): OnlineRecognizerConfig = when (val kind = model.kind) {
+        is SttModel.Kind.Transducer -> OnlineRecognizerConfig(
+            featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
+            modelConfig = OnlineModelConfig(
+                transducer = OnlineTransducerModelConfig(
+                    encoder = kind.encoder.absolutePath,
+                    decoder = kind.decoder.absolutePath,
+                    joiner = kind.joiner.absolutePath,
+                ),
+                tokens = model.tokens.absolutePath,
+                numThreads = THREADS,
+                provider = "cpu",
+                // Empty: read from the model's metadata (zipformer2 for the Vosk models).
+                modelType = "",
+            ),
+            endpointConfig = EndpointConfig(),
+            enableEndpoint = true,
+            decodingMethod = "greedy_search",
+        )
+        // T-one was trained on 8 kHz telephone audio; the recognizer resamples the 16 kHz microphone input.
+        is SttModel.Kind.ToneCtc -> OnlineRecognizerConfig(
+            featConfig = FeatureConfig(sampleRate = 8_000, featureDim = 80),
+            modelConfig = OnlineModelConfig(
+                toneCtc = OnlineToneCtcModelConfig(model = kind.model.absolutePath),
+                tokens = model.tokens.absolutePath,
+                numThreads = THREADS,
+                provider = "cpu",
+            ),
+            endpointConfig = EndpointConfig(),
+            enableEndpoint = true,
+            decodingMethod = "greedy_search",
+        )
+    }
+
+    private fun ttsConfig(model: TtsModel) = OfflineTtsConfig(
+        model = OfflineTtsModelConfig(
+            supertonic = OfflineTtsSupertonicModelConfig(
+                durationPredictor = model.durationPredictor.absolutePath,
+                textEncoder = model.textEncoder.absolutePath,
+                vectorEstimator = model.vectorEstimator.absolutePath,
+                vocoder = model.vocoder.absolutePath,
+                ttsJson = model.ttsJson.absolutePath,
+                unicodeIndexer = model.unicodeIndexer.absolutePath,
+                voiceStyle = model.voiceStyle.absolutePath,
+            ),
+            numThreads = THREADS,
+            provider = "cpu",
+        ),
+    )
+}

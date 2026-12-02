@@ -151,6 +151,9 @@ sealed interface VoiceEngine {
 
     /** No usable in-app recognizer: the old system speech dialog. */
     data object Dialog : VoiceEngine
+
+    /** A downloaded on-phone model ([SherpaSpeechToText]); the system recognizer serves other languages. */
+    data object Local : VoiceEngine
 }
 
 /** Google's recognizers, best first: the Google app, then Speech Services by Google. */
