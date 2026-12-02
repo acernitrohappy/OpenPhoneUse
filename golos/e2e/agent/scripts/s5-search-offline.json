@@ -1,0 +1,6 @@
+{"name": "s5-search-offline", "steps": [
+  {"expect": {"tools": ["finish"], "tools_absent": ["web_search", "web_fetch", "search_web", "browse", "google_search"]},
+   "calls": [{"name": "web_search", "args": {"query": "курс доллара сегодня"}}]},
+  {"expect": {"output": ["ERROR"]}, "recheck": 0,
+   "calls": [{"name": "finish", "args": {"summary": "Не могу узнать курс: поиска в интернете у меня нет, а сети на телефоне сейчас нет. Проверьте курс в приложении банка, когда появится интернет.", "success": false}}]}
+]}

@@ -1,0 +1,9 @@
+{"name": "s8b-app-closed", "steps": [
+  {"expect": {"tools": ["open_app", "batch", "finish"]},
+   "calls": [{"name": "open_app", "args": {"package": "com.android.settings", "fresh": true}}]},
+  {"expect": {"screen": ["app: com.android.settings"]}, "recheck": 2, "delay_ms": 6000,
+   "calls": [{"name": "batch", "args": {"actions": [{"tool": "tap", "args": {"target": "Сеть и интернет"}}]}}]},
+  {"repeat": 4,
+   "calls": [{"name": "batch", "args": {"actions": [{"tool": "tap", "args": {"target": "Сеть и интернет"}}]}}]},
+  {"calls": [{"name": "finish", "args": {"summary": "Настройки закрылись, и пункт «Сеть и интернет» не нашёлся.", "success": false}}]}
+]}

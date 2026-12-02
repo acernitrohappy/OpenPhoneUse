@@ -1,0 +1,6 @@
+{"name": "s1-open-app", "steps": [
+  {"expect": {"tools": ["open_app", "tap", "type_text", "finish"], "task": ["Контакты"]},
+   "calls": [{"name": "open_app", "args": {"name": "Контакты"}}]},
+  {"expect": {"screen": ["app: $CONTACTS"]}, "recheck": 3,
+   "calls": [{"name": "finish", "args": {"summary": "Открыл «Контакты».", "stay_in_app": true}}]}
+]}

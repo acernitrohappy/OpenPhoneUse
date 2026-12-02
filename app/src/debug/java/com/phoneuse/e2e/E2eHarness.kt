@@ -1,0 +1,228 @@
+package com.phoneuse.e2e
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Base64
+import android.util.Log
+import com.phoneuse.app.AppGraph
+import com.phoneuse.app.AuthMode
+import com.phoneuse.app.LocalModelSource
+import com.phoneuse.app.ModelProviders
+import com.phoneuse.app.ScreenContent
+import com.phoneuse.app.Source
+import com.phoneuse.chat.MessageRole
+import com.phoneuse.model.ChatCompletionsClient
+import com.phoneuse.model.InputItem
+import com.phoneuse.model.ModelClient
+import com.phoneuse.model.ModelOptions
+import com.phoneuse.model.ModelTurn
+import com.phoneuse.model.ToolSpec
+import com.phoneuse.service.PhoneUseAccessibilityService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/*
+ * GOLOS K22: the adb hook of the agent e2e tests (debug build only, declared in app/src/debug/AndroidManifest.xml).
+ * Only a sender holding android.permission.DUMP may call it, as with the service's DEBUG_* receiver: that is adb
+ * shell (and the system), never another app. Commands, by the extra "cmd":
+ *   load    script64=<base64 JSON>  the scripted model (ScriptedModel.kt) becomes the "local model" of the next runs
+ *   bridge  base=<url> model=<name> a model server (Ollama on the emulator's host) stands in as the "local model"
+ *   run     task64=<base64 text>    starts a task as if typed in a new conversation; its end and reply go to the journal
+ *   status                          writes whether the accessibility service is connected and a run is going
+ *   clear                           back to the app's own local model
+ * The journal: <external files>/k22/journal.jsonl (adb shell cat), one JSON object per line, also logcat tag GOLOS_K22.
+ */
+class E2eReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        val pending = goAsync()
+        E2eHarness.scope.launch {
+            try {
+                E2eHarness.handle(app, intent)
+            } catch (e: Exception) {
+                Log.e(E2eHarness.TAG, "command failed", e)
+                E2eHarness.write(app, buildJsonObject { put("ev", "error"); put("message", e.toString().take(500)) })
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+object E2eHarness {
+    const val TAG = "GOLOS_K22"
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Volatile private var journalFile: File? = null
+
+    suspend fun handle(app: Context, intent: Intent) {
+        when (val cmd = intent.getStringExtra("cmd")) {
+            "load" -> {
+                val script = Script.parse(decode(intent.getStringExtra("script64")) ?: error("script64 required"))
+                reset(app)
+                useAsLocal { ScriptedModelClient(script, { write(app, it) }) }
+                write(app, buildJsonObject { put("ev", "loaded"); put("script", script.name); put("steps", script.steps.size) })
+            }
+            "bridge" -> {
+                val base = intent.getStringExtra("base") ?: error("base required")
+                val model = intent.getStringExtra("model") ?: error("model required")
+                reset(app)
+                AppGraph.settings.setModel(model)
+                // A small model on the CI runner's CPU takes minutes for a long prompt: far longer than the app's own timeouts.
+                val http = AppGraph.http.newBuilder()
+                    .readTimeout(BRIDGE_TIMEOUT_MIN, TimeUnit.MINUTES)
+                    .callTimeout(BRIDGE_TIMEOUT_MIN, TimeUnit.MINUTES)
+                    .build()
+                useAsLocal { TimedClient(ChatCompletionsClient(ModelProviders.compatibleEndpoint(base), "", options(model), http)) { write(app, it) } }
+                write(app, buildJsonObject { put("ev", "loaded"); put("script", "bridge"); put("model", model) })
+            }
+            "run" -> run(app, decode(intent.getStringExtra("task64")) ?: error("task64 required"))
+            "status" -> write(app, status())
+            "clear" -> LocalModelSource.debugOverride = null
+            else -> write(app, buildJsonObject { put("ev", "error"); put("message", "unknown cmd $cmd") })
+        }
+    }
+
+    /** Settings for a repeatable run: the local route, text-only screens, no spoken confirmation or reading aloud. */
+    private suspend fun useAsLocal(make: () -> ModelClient) {
+        val s = AppGraph.settings
+        s.setAuthMode(AuthMode.LOCAL)
+        s.setScreenContent(ScreenContent.TEXT_ONLY)
+        s.setVoiceConfirm(false)
+        s.setReadAloud(false)
+        LocalModelSource.debugOverride = object : LocalModelSource {
+            override fun installed() = true
+            override fun client(screenshots: Boolean): ModelClient = make()
+        }
+    }
+
+    private fun options(model: String) = ModelOptions(model, fast = false, effort = "low")
+
+    private suspend fun run(app: Context, task: String) {
+        val runner = AppGraph.runner
+        val startedAt = System.currentTimeMillis()
+        val ok = withContextMain { runner.send(null, task, Source.APP) }
+        write(app, buildJsonObject { put("ev", "run_start"); put("started", ok); put("task", task) })
+        if (!ok) return
+        // The rest outlives the broadcast: wait for the run to end, then journal its stored reply.
+        scope.launch {
+            withTimeoutOrNull(START_WAIT_MS) { runner.running.first { it } }
+            val conversation = runner.activeConversation.value
+            runner.running.first { !it }
+            val end = System.currentTimeMillis()
+            var reply: String? = null
+            var steps: List<String> = emptyList()
+            // The reply is written as the run ends; give the write a moment.
+            for (i in 0 until REPLY_POLLS) {
+                val last = conversation?.let { id -> AppGraph.chats.messages(id).first().lastOrNull { it.role == MessageRole.ASSISTANT && it.createdAt >= startedAt } }
+                if (last != null) {
+                    reply = last.text
+                    steps = last.steps.map { it.text }
+                    break
+                }
+                delay(REPLY_POLL_MS)
+            }
+            write(
+                app,
+                buildJsonObject {
+                    put("ev", "run_end")
+                    put("conversation", conversation ?: -1L)
+                    put("seconds", (end - startedAt) / 1000.0)
+                    put("reply", reply ?: "")
+                    put("steps", JsonArray(steps.map { JsonPrimitive(it) }))
+                },
+            )
+        }
+    }
+
+    private suspend fun <T> withContextMain(block: () -> T): T = kotlinx.coroutines.withContext(Dispatchers.Main) { block() }
+
+    private fun status(): JsonObject = buildJsonObject {
+        put("ev", "status")
+        put("service", PhoneUseAccessibilityService.connected.value)
+        put("overlay", PhoneUseAccessibilityService.instance?.overlay != null)
+        put("running", AppGraph.runner.running.value)
+        put("override", LocalModelSource.debugOverride != null)
+    }
+
+    private fun reset(app: Context) {
+        val dir = File(app.getExternalFilesDir(null), "k22").apply { mkdirs() }
+        journalFile = File(dir, "journal.jsonl").apply { writeText("") }
+    }
+
+    @Synchronized
+    fun write(app: Context, event: JsonObject) {
+        val line = JsonObject(event + ("t" to JsonPrimitive(System.currentTimeMillis()))).toString()
+        val file = journalFile ?: File(File(app.getExternalFilesDir(null), "k22").apply { mkdirs() }, "journal.jsonl").also { journalFile = it }
+        try {
+            file.appendText(line + "\n")
+        } catch (e: Exception) {
+            Log.w(TAG, "journal write failed: ${e.javaClass.simpleName}")
+        }
+        Log.i(TAG, line.take(LOG_CHARS))
+    }
+
+    private fun decode(b64: String?): String? = b64?.let { String(Base64.decode(it, Base64.DEFAULT), Charsets.UTF_8) }
+
+    private const val START_WAIT_MS = 10_000L
+    private const val REPLY_POLLS = 50
+    private const val REPLY_POLL_MS = 200L
+    private const val LOG_CHARS = 3500
+    private const val BRIDGE_TIMEOUT_MIN = 20L
+}
+
+/** A real model (level B) with each call's time, size and answer in the journal: steps and seconds of a run. */
+class TimedClient(private val inner: ModelClient, private val journal: (JsonObject) -> Unit) : ModelClient {
+    private var calls = 0
+
+    override suspend fun next(
+        instructions: String,
+        input: List<InputItem>,
+        tools: List<ToolSpec>,
+        onTextDelta: (String) -> Unit,
+    ): ModelTurn {
+        val n = ++calls
+        val chars = instructions.length + input.sumOf {
+            when (it) {
+                is InputItem.UserText -> it.text.length
+                is InputItem.FunctionOutput -> it.output.length
+                is InputItem.FunctionCall -> it.argumentsJson.length
+                is InputItem.AssistantText -> it.text.length
+                is InputItem.DeveloperText -> it.text.length
+                else -> 0
+            }
+        } + tools.sumOf { it.description.length + it.parameters.toString().length }
+        val start = System.currentTimeMillis()
+        journal(buildJsonObject { put("ev", "request"); put("request", n); put("chars", chars); put("tools", tools.size) })
+        val turn = try {
+            inner.next(instructions, input, tools, onTextDelta)
+        } catch (e: Exception) {
+            journal(buildJsonObject { put("ev", "model_error"); put("request", n); put("ms", System.currentTimeMillis() - start); put("message", e.toString().take(300)) })
+            throw e
+        }
+        journal(
+            buildJsonObject {
+                put("ev", "turn")
+                put("request", n)
+                put("ms", System.currentTimeMillis() - start)
+                put("calls", JsonArray(turn.calls.map { c -> buildJsonObject { put("name", c.name); put("args", c.argumentsJson.take(500)) } }))
+                turn.text?.let { put("text", it.take(1000)) }
+                turn.usage?.let { put("in_tokens", it.inputTokens); put("out_tokens", it.outputTokens) }
+            },
+        )
+        return turn
+    }
+}

@@ -67,7 +67,14 @@ interface LocalModelSource {
     fun client(screenshots: Boolean): ModelClient
 
     companion object {
-        fun of(context: Context): LocalModelSource = object : LocalModelSource {
+        /**
+         * GOLOS K22: the stand-in model of the emulator tests, set only by the debug build's adb hook (in the debug
+         * source set, app/src/debug). Never read in a release build: BuildConfig.DEBUG is false there.
+         */
+        @Volatile
+        var debugOverride: LocalModelSource? = null
+
+        fun of(context: Context): LocalModelSource = (if (com.phoneuse.BuildConfig.DEBUG) debugOverride else null) ?: object : LocalModelSource {
             private val app = context.applicationContext
             override fun installed() = LocalModel.isInstalled(app)
             override fun client(screenshots: Boolean) = LocalModel.client(app, screenshots)
