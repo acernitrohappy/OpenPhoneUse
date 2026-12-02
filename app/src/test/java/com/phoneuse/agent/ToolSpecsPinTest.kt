@@ -79,6 +79,9 @@ class ToolSpecsPinTest {
         return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
+    /** TEMPORARY (K12 probe, removed in the next commit): the full list's hash, read from the probe test's name. */
+    internal fun fullHashForProbe(): String = hash(full().specs)
+
     @Test fun fullToolListIsPinned() {
         val specs = full().specs
         assertEquals(FULL_NAMES, specs.map { it.name })
