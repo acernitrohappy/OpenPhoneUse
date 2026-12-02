@@ -18,7 +18,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  */
 class IdentityTest {
     private val app = listOf(File("."), File("app")).first { File(it, "src/main/res").isDirectory }
-    private val root = app.absoluteFile.let { if (File(it, "settings.gradle.kts").isFile) it else it.parentFile }
+    private val root = app.canonicalFile.let { if (File(it, "settings.gradle.kts").isFile) it else it.parentFile }
     private val res = File(app, "src/main/res")
 
     @Test fun applicationIdAndVersion() {
