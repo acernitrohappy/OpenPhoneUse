@@ -16,7 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * Runs the in-app speech recognizer without the system dialog and exposes what the mic UI draws as [state].
  * The recognised text goes to [onText] once per session. [VoiceEngines] picks the recognizer for each session's
  * language: a downloaded on-phone model ([SherpaSpeechToText]) when there is one, else Android's SpeechRecognizer
- * ([SystemSpeechToText]). Main thread only; call [destroy] when the UI goes.
+ * ([SystemSpeechToText]), except while Settings "Only local voice" is on: then never the system one, and without a
+ * model a session ends at once with [VoiceError.NEEDS_MODEL]. Main thread only; call [destroy] when the UI goes.
  */
 class VoiceRecognizer(
     private val context: Context,
@@ -31,30 +32,44 @@ class VoiceRecognizer(
 
     private val main = Handler(Looper.getMainLooper())
 
-    /** The recognizer of the last session and the choice it was made for. */
-    private var recognizer: Pair<VoiceEngines.Choice, SpeechToText>? = null
+    /** The system recognizer this device offers; [VoiceEngine.Dialog] when it has none. */
+    private val systemEngine: VoiceEngine by lazy { detectEngine(context) }
+
+    /** The recognizer of the last session; the system one is made only when "Only local voice" allows it. */
+    private val slot = RecognizerSlot(
+        engines,
+        systemAvailable = { systemEngine != VoiceEngine.Dialog },
+        local = { model, fallback -> SherpaSpeechToText(context, model, fallback = fallback, onBroken = engines::markBroken) },
+        system = { SystemSpeechToText(context, systemEngine) },
+    )
 
     /** Bumped by every start and cancel, so callbacks from an older session are ignored. */
     private var session = 0
 
-    /** The system recognizer this device offers; [VoiceEngine.Dialog] when it has none. */
-    private val systemEngine: VoiceEngine by lazy { detectEngine(context) }
-
     /**
      * Which recognizer this device offers: [VoiceEngine.Local] when an on-phone model is installed, else the
-     * system one; [VoiceEngine.Dialog] means the caller shows the system dialog.
+     * system one; [VoiceEngine.Dialog] means the caller shows the system dialog. Never the system one or the dialog
+     * while "Only local voice" is on: [start] then says [VoiceError.NEEDS_MODEL]. Read on every use, so a model
+     * downloaded or the setting changed meanwhile counts.
      */
-    val engine: VoiceEngine by lazy { if (engines.canListenLocally()) VoiceEngine.Local else systemEngine }
+    val engine: VoiceEngine
+        get() = engineFor(engines.canListenLocally(), engines.onlyLocal) { systemEngine }
+
+    /** "Only local voice" is on and no language has a usable model: nothing can listen. */
+    val needsModel: Boolean get() = engines.onlyLocal && !engines.canListenLocally()
 
     fun start(languageTag: String) {
-        val choice = engines.forListening(languageTag)
-        if (choice == VoiceEngines.Choice.System && systemEngine == VoiceEngine.Dialog) {
-            emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
-            return
-        }
         val id = ++session
         main.removeCallbacksAndMessages(null)
-        val r = recognizerFor(choice)
+        val r = when (val opened = slot.open(languageTag)) {
+            is RecognizerSlot.Opened.Ready -> opened.recognizer
+            // Shown (and read by TalkBack) in place of the mic, so the user knows what to download.
+            is RecognizerSlot.Opened.Failed -> return if (opened.error == VoiceError.NEEDS_MODEL) {
+                fail(opened.error)
+            } else {
+                emit(VoiceEvent.Failed(opened.error))
+            }
+        }
         emit(VoiceEvent.Start)
         if (!r.start(languageTag, Listener(id))) emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
     }
@@ -64,7 +79,7 @@ class VoiceRecognizer(
         if (!_state.value.listening) return
         emit(VoiceEvent.EndOfSpeech)
         awaitFinal()
-        recognizer?.second?.stop()
+        slot.current?.stop()
     }
 
     /** Some engines never return a final. Recover their last words if they stop responding. */
@@ -82,7 +97,7 @@ class VoiceRecognizer(
     fun cancel() {
         session++
         main.removeCallbacksAndMessages(null)
-        recognizer?.second?.cancel()
+        slot.current?.cancel()
         emit(VoiceEvent.Reset)
     }
 
@@ -109,23 +124,7 @@ class VoiceRecognizer(
         releaseRecognizer()
     }
 
-    private fun releaseRecognizer() {
-        recognizer?.second?.release()
-        recognizer = null
-    }
-
-    private fun recognizerFor(choice: VoiceEngines.Choice): SpeechToText {
-        recognizer?.let { (made, r) -> if (made == choice) return r }
-        releaseRecognizer()
-        val system = { SystemSpeechToText(context, systemEngine) }
-        val r = engines.create<SpeechToText>(
-            choice,
-            local = { model -> SherpaSpeechToText(context, model as SttModel, fallback = system, onBroken = engines::markBroken) },
-            system = system,
-        )
-        recognizer = choice to r
-        return r
-    }
+    private fun releaseRecognizer() = slot.release()
 
     private fun finish(results: List<String>, timedOut: Boolean = false) {
         val text = finalText(_state.value, results)
@@ -203,6 +202,13 @@ class VoiceRecognizer(
     companion object {
         private const val AUDIO_REPORT_INTERVAL_MS = 10_000L
 
+        /**
+         * The in-app mic's engine: [VoiceEngine.Local] when some language has a usable model or "Only local voice"
+         * is on (then [system] is not asked, so the system dialog is never opened), else [system].
+         */
+        fun engineFor(localModel: Boolean, onlyLocal: Boolean, system: () -> VoiceEngine): VoiceEngine =
+            if (localModel || onlyLocal) VoiceEngine.Local else system()
+
         /** How long to wait after speech ends before using the latest partial. */
         const val FINAL_WAIT_MS = 4_000L
 
@@ -215,5 +221,49 @@ class VoiceRecognizer(
                 runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
             return pickVoiceEngine(services, context.packageName, onDevice)
         }
+    }
+}
+
+/**
+ * The recognizer behind [VoiceRecognizer] for each session, kept while the choice stays the same. Asks [engines]
+ * which one may listen: without one ("Only local voice" on and no usable model) the session fails with
+ * [VoiceError.NEEDS_MODEL] and [system] is never called; the local engine then gets no system fallback either.
+ * Pure apart from the factories, so it is tested on the JVM with fakes.
+ */
+internal class RecognizerSlot(
+    private val engines: VoiceEngines,
+    private val systemAvailable: () -> Boolean,
+    private val local: (model: SttModel, fallback: (() -> SpeechToText)?) -> SpeechToText,
+    private val system: () -> SpeechToText,
+) {
+    sealed interface Opened {
+        data class Ready(val recognizer: SpeechToText) : Opened
+        data class Failed(val error: VoiceError) : Opened
+    }
+
+    private data class Made(val choice: VoiceEngines.Choice, val onlyLocal: Boolean, val recognizer: SpeechToText)
+
+    private var made: Made? = null
+
+    /** The recognizer of the last session, if any. */
+    val current: SpeechToText? get() = made?.recognizer
+
+    /** The recognizer for a session in [languageTag], or why there is none. */
+    fun open(languageTag: String): Opened {
+        val choice = engines.listening(languageTag) ?: return Opened.Failed(VoiceError.NEEDS_MODEL)
+        if (choice == VoiceEngines.Choice.System && !systemAvailable()) return Opened.Failed(VoiceError.UNAVAILABLE)
+        val onlyLocal = engines.onlyLocal
+        made?.let { if (it.choice == choice && it.onlyLocal == onlyLocal) return Opened.Ready(it.recognizer) }
+        release()
+        val fallback = if (onlyLocal) null else system
+        val r = engines.create(choice, local = { model -> local(model as SttModel, fallback) }, system = system)
+            ?: return Opened.Failed(VoiceError.NEEDS_MODEL)
+        made = Made(choice, onlyLocal, r)
+        return Opened.Ready(r)
+    }
+
+    fun release() {
+        made?.recognizer?.release()
+        made = null
     }
 }

@@ -8,6 +8,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.k2fsa.sherpa.onnx.GenerationConfig
+import com.k2fsa.sherpa.onnx.OfflineTts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,15 +19,18 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * [TextToSpeechEngine] on the phone: a sherpa-onnx voice ([TtsModel], Supertonic) makes the audio on a worker
  * thread and it is played as it comes; nothing leaves the phone and no audio is written anywhere. When the model
- * does not load, [onBroken] is told and this and later readings use [fallback]. [speaking] is true while heard.
+ * does not load, [onBroken] is told and this and later readings use [fallback]; without one (Settings "Only local
+ * voice", GOLOS K13) nothing is read and nothing else speaks. [speaking] is true while heard. [load] is replaced in
+ * JVM tests.
  */
 class SherpaTextToSpeech(
     private val model: TtsModel,
     private val speaking: MutableStateFlow<Boolean>,
-    private val fallback: () -> TextToSpeechEngine,
+    private val fallback: (() -> TextToSpeechEngine)?,
     private val onBroken: (LocalVoiceModel) -> Unit,
+    private val load: (TtsModel) -> OfflineTts = SherpaModels::tts,
 ) : TextToSpeechEngine {
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "sherpa-tts").apply { isDaemon = true } }
 
     /** Bumped by every reading and every stop; a reading that is no longer current stops at its next chunk. */
@@ -39,19 +43,23 @@ class SherpaTextToSpeech(
     private var failed = false
 
     override suspend fun canSpeak(locale: Locale): Boolean =
-        if (failed) fallback().canSpeak(locale) else locale.language in model.languages
+        if (failed) fallback?.invoke()?.canSpeak(locale) ?: false else locale.language in model.languages
 
     override fun speak(text: String, locale: Locale) {
-        if (failed) return fallback().speak(text, locale)
+        if (failed) {
+            fallback?.invoke()?.speak(text, locale)
+            return
+        }
         val id = begin()
         worker.execute {
             val said = say(id, text, locale)
-            if (said == null) main.post { fallback().speak(text, locale) }
+            val other = fallback
+            if (said == null && other != null) main.post { other().speak(text, locale) }
         }
     }
 
     override suspend fun speakAndWait(text: String, locale: Locale): Boolean {
-        if (failed) return fallback().speakAndWait(text, locale)
+        if (failed) return fallback?.invoke()?.speakAndWait(text, locale) ?: false
         val id = begin()
         val done = CompletableDeferred<Boolean?>()
         worker.execute { done.complete(say(id, text, locale)) }
@@ -61,8 +69,8 @@ class SherpaTextToSpeech(
             if (reading.get() == id) stop()
             throw e
         }
-        // The model did not load: the system voice says it instead.
-        return said ?: fallback().speakAndWait(text, locale)
+        // The model did not load: the system voice says it instead, unless only the local voice may speak.
+        return said ?: fallback?.invoke()?.speakAndWait(text, locale) ?: false
     }
 
     override fun stop() {
@@ -86,9 +94,9 @@ class SherpaTextToSpeech(
     private fun say(id: Int, text: String, locale: Locale): Boolean? {
         if (reading.get() != id) return false
         val tts = try {
-            SherpaModels.tts(model)
+            load(model)
         } catch (t: Throwable) {
-            Log.w(TAG, "local voice did not load; using the system voice", t)
+            warn("local voice did not load", t)
             failed = true
             onBroken(model)
             return null
@@ -113,7 +121,7 @@ class SherpaTextToSpeech(
             }
             return reading.get() == id && written > 0
         } catch (t: Throwable) {
-            Log.w(TAG, "local speech failed", t)
+            warn("local speech failed", t)
             return false
         } finally {
             runCatching { out.stop() }
@@ -145,9 +153,14 @@ class SherpaTextToSpeech(
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
         } catch (e: RuntimeException) {
-            Log.w(TAG, "audio output could not be opened", e)
+            warn("audio output could not be opened", e)
             null
         }
+    }
+
+    /** android.util.Log is a stub that throws in JVM tests; a log line must never end a reading. */
+    private fun warn(message: String, t: Throwable) {
+        runCatching { Log.w(TAG, message, t) }
     }
 
     private companion object {

@@ -28,7 +28,10 @@ enum class VoicePhase {
 
 /** Why listening ended without text, grouped the way the inline message words it. */
 enum class VoiceError {
-    NO_MATCH, NETWORK, BUSY, PERMISSION, LANGUAGE, AUDIO, UNAVAILABLE;
+    NO_MATCH, NETWORK, BUSY, PERMISSION, LANGUAGE, AUDIO, UNAVAILABLE,
+
+    /** Settings "Only local voice" is on and no usable voice model listens in this language (GOLOS K13). */
+    NEEDS_MODEL;
 
     /** The one-line inline message. */
     val message: String
@@ -40,6 +43,7 @@ enum class VoiceError {
             LANGUAGE -> tr("This language isn't available for voice input", "이 언어는 음성 인식을 쓸 수 없어요")
             AUDIO -> tr("Couldn't use the microphone", "마이크를 쓸 수 없어요")
             UNAVAILABLE -> tr("Voice input isn't available on this device", "이 기기에서 음성 입력을 쓸 수 없어요")
+            NEEDS_MODEL -> VoiceEngines.needsModelMessage()
         }
 }
 
@@ -152,7 +156,10 @@ sealed interface VoiceEngine {
     /** No usable in-app recognizer: the old system speech dialog. */
     data object Dialog : VoiceEngine
 
-    /** A downloaded on-phone model ([SherpaSpeechToText]); the system recognizer serves other languages. */
+    /**
+     * A downloaded on-phone model ([SherpaSpeechToText]); the system recognizer serves other languages. Also what
+     * the in-app mic uses while "Only local voice" is on without a model: it then says [VoiceError.NEEDS_MODEL].
+     */
     data object Local : VoiceEngine
 }
 

@@ -1,6 +1,7 @@
 package com.phoneuse.app
 
 import android.content.Context
+import com.phoneuse.voice.LocalVoiceModel
 import com.phoneuse.voice.SherpaTextToSpeech
 import com.phoneuse.voice.SystemTextToSpeech
 import com.phoneuse.voice.TextToSpeechEngine
@@ -14,7 +15,8 @@ import java.util.Locale
 /**
  * "소리 내어 읽기": replies read aloud, one at a time (a new one replaces the last). [VoiceEngines] picks the voice
  * for each language: the downloaded on-phone voice ([SherpaTextToSpeech]) when it speaks that language, else the
- * system text-to-speech ([SystemTextToSpeech]). Engines start on first use.
+ * system text-to-speech ([SystemTextToSpeech]). While Settings "Only local voice" is on the system voice is never
+ * started: without a local voice for the language nothing is read and [canSpeak] is false. Engines start on first use.
  */
 object ReadAloud {
     private val _speaking = MutableStateFlow(false)
@@ -22,28 +24,24 @@ object ReadAloud {
     /** True while a reply is being read; the chat's menu offers "읽기 멈추기" then. */
     val speaking: StateFlow<Boolean> = _speaking.asStateFlow()
 
-    private var system: SystemTextToSpeech? = null
-
-    /** The local voice and the choice it was made for. */
-    private var local: Pair<VoiceEngines.Choice, TextToSpeechEngine>? = null
+    private var voices: ReadAloudVoices? = null
 
     /** Reads [text] (Markdown marks dropped) in [language] (a BCP-47 tag; null = the device language). */
     fun speak(context: Context, text: String, language: String? = null) {
         val plain = plain(text)
         if (plain.isBlank()) return
         val locale = language?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()
-        engineFor(context, locale).speak(plain, locale)
+        voicesOf(context).speak(VoiceEngines.of(context), plain, locale)
     }
 
     @Synchronized
     fun stop() {
-        system?.stop()
-        local?.second?.stop()
+        voices?.stop()
         _speaking.value = false
     }
 
-    /** Whether [locale] can be spoken (starting the engine if needed). */
-    suspend fun canSpeak(context: Context, locale: Locale): Boolean = engineFor(context, locale, silenceOthers = false).canSpeak(locale)
+    /** Whether [locale] can be spoken (starting the engine if needed); false without a voice that may be used. */
+    suspend fun canSpeak(context: Context, locale: Locale): Boolean = voicesOf(context).canSpeak(VoiceEngines.of(context), locale)
 
     /**
      * Speaks [text] in [locale] and returns once it has been said: true, or false when it could not be (no engine,
@@ -53,37 +51,17 @@ object ReadAloud {
     suspend fun speakAndWait(context: Context, text: String, locale: Locale): Boolean {
         val plain = plain(text)
         if (plain.isBlank()) return false
-        return engineFor(context, locale).speakAndWait(plain, locale)
-    }
-
-    /** The voice for [locale]; the other one is silenced first so two readings never overlap. */
-    @Synchronized
-    private fun engineFor(context: Context, locale: Locale, silenceOthers: Boolean = true): TextToSpeechEngine {
-        val engines = VoiceEngines.of(context)
-        val choice = engines.forSpeaking(locale.toLanguageTag())
-        val engine = when (choice) {
-            VoiceEngines.Choice.System -> systemVoice(context)
-            is VoiceEngines.Choice.Local -> local?.takeIf { it.first == choice }?.second ?: engines.create<TextToSpeechEngine>(
-                choice,
-                local = { model ->
-                    SherpaTextToSpeech(model as TtsModel, _speaking, fallback = { systemVoice(context) }, onBroken = engines::markBroken)
-                },
-                system = { systemVoice(context) },
-            ).also { made ->
-                local?.second?.stop()
-                local = choice to made
-            }
-        }
-        if (silenceOthers) {
-            if (engine !== system) system?.stop()
-            local?.second?.takeIf { it !== engine }?.stop()
-        }
-        return engine
+        return voicesOf(context).speakAndWait(VoiceEngines.of(context), plain, locale)
     }
 
     @Synchronized
-    private fun systemVoice(context: Context): SystemTextToSpeech =
-        system ?: SystemTextToSpeech(context.applicationContext, _speaking).also { system = it }
+    private fun voicesOf(context: Context): ReadAloudVoices = voices ?: run {
+        val app = context.applicationContext
+        ReadAloudVoices(
+            system = { SystemTextToSpeech(app, _speaking) },
+            local = { model, fallback, onBroken -> SherpaTextToSpeech(model, _speaking, fallback = fallback, onBroken = onBroken) },
+        ).also { voices = it }
+    }
 
     /** The reply as it should sound: no Markdown marks, links read by their text. */
     fun plain(markdown: String): String =
@@ -94,4 +72,72 @@ object ReadAloud {
             .replace(Regex("""[*_`~|]"""), "")
             .replace(Regex("""[ \t]+"""), " ")
             .trim()
+}
+
+/**
+ * The voices behind [ReadAloud]: the system one and the local one, each made once by its factory and kept. Which
+ * one reads is [VoiceEngines.speaking]'s choice; with none (Settings "Only local voice" on and no local voice for
+ * the language) nothing reads and [system] is never called, and a local voice made then gets no system fallback.
+ * Pure apart from the factories, so it is tested on the JVM with fakes.
+ */
+internal class ReadAloudVoices(
+    private val system: () -> TextToSpeechEngine,
+    private val local: (
+        model: TtsModel,
+        fallback: (() -> TextToSpeechEngine)?,
+        onBroken: (LocalVoiceModel) -> Unit,
+    ) -> TextToSpeechEngine,
+) {
+    private var systemVoice: TextToSpeechEngine? = null
+
+    /** The local voice, the choice it was made for, and whether "Only local voice" was on then. */
+    private var localVoice: Triple<VoiceEngines.Choice, Boolean, TextToSpeechEngine>? = null
+
+    fun speak(engines: VoiceEngines, text: String, locale: Locale) {
+        engineFor(engines, locale)?.speak(text, locale)
+    }
+
+    suspend fun canSpeak(engines: VoiceEngines, locale: Locale): Boolean =
+        engineFor(engines, locale, silenceOthers = false)?.canSpeak(locale) ?: false
+
+    suspend fun speakAndWait(engines: VoiceEngines, text: String, locale: Locale): Boolean =
+        engineFor(engines, locale)?.speakAndWait(text, locale) ?: false
+
+    @Synchronized
+    fun stop() {
+        systemVoice?.stop()
+        localVoice?.third?.stop()
+    }
+
+    /** The voice for [locale], or null when none may be used; the other one is silenced first so two readings never overlap. */
+    @Synchronized
+    fun engineFor(engines: VoiceEngines, locale: Locale, silenceOthers: Boolean = true): TextToSpeechEngine? {
+        val engine = when (val choice = engines.speaking(locale.toLanguageTag())) {
+            null -> null
+            VoiceEngines.Choice.System -> engines.create<TextToSpeechEngine>(choice, local = { error("not a local choice") }, system = ::systemEngine)
+            is VoiceEngines.Choice.Local -> {
+                val onlyLocal = engines.onlyLocal
+                localVoice?.takeIf { it.first == choice && it.second == onlyLocal }?.third ?: engines.create<TextToSpeechEngine>(
+                    choice,
+                    local = { model ->
+                        local(model as TtsModel, if (onlyLocal) null else ::systemEngine, engines::markBroken)
+                    },
+                    system = ::systemEngine,
+                )?.also { made ->
+                    if (made !== systemVoice) {
+                        localVoice?.third?.stop()
+                        localVoice = Triple(choice, onlyLocal, made)
+                    }
+                }
+            }
+        }
+        if (silenceOthers) {
+            systemVoice?.takeIf { it !== engine }?.stop()
+            localVoice?.third?.takeIf { it !== engine }?.stop()
+        }
+        return engine
+    }
+
+    @Synchronized
+    private fun systemEngine(): TextToSpeechEngine = systemVoice ?: system().also { systemVoice = it }
 }
