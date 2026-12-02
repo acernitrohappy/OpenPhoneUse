@@ -294,9 +294,11 @@ fun SettingsScreen(
                 LockRow(tr("Confirm before payments and transfers", "결제 · 송금 전 확인"), first = true)
                 LockRow(tr("You enter passwords yourself", "비밀번호 입력은 직접"))
                 LockRow(tr("Confirm before deleting", "삭제 전 확인"))
+                // Sending is always confirmed (messages, mail, posts); the switch below covers phone changes only.
+                LockRow(tr("Confirm before sending messages and mail", "메시지 · 메일 보내기 전 확인"))
                 SwitchRow(
-                    tr("Confirm before sending messages", "메시지 보내기 전 확인"),
-                    tr("Asks before sending messages or mail, calling, posting, or changing alarms and wallpaper. A call, alarm or timer you asked for yourself, or a text you dictated word for word, goes ahead without asking. Off: still confirms in tasks that read SMS or outside content", "메시지·메일·전화·게시, 알람·배경화면을 바꾸기 전에 물어봐요. 직접 요청한 전화·알람·타이머와 내용까지 그대로 불러 준 문자는 묻지 않고 진행해요. 꺼도 문자(SMS)나 외부 내용을 읽은 작업에서는 확인해요"),
+                    tr("Confirm before changing alarms and wallpaper", "알람 · 배경화면 바꾸기 전 확인"),
+                    tr("Asks before changing alarms or the wallpaper. An alarm or timer you asked for yourself goes ahead without asking. Off: still confirms in tasks that read SMS or outside content. Sending always asks", "알람·배경화면을 바꾸기 전에 물어봐요. 직접 요청한 알람·타이머는 묻지 않고 진행해요. 꺼도 문자(SMS)나 외부 내용을 읽은 작업에서는 확인해요. 보내기는 항상 확인해요"),
                     confirmSend,
                 ) { v -> scope.launch { settings.setConfirmSend(v) } }
                 SwitchRow(

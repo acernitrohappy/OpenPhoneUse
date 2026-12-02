@@ -71,9 +71,9 @@ class ToolExecutor(
     /** make_routine; null leaves it out. */
     routines: RoutineAccess? = null,
     /**
-     * Settings "메시지 보내기 전 확인" (see [ConfirmPolicy]): false lets SEND and CHANGE go without a card. It applies
-     * only where the user wrote the request ([trustUserAuthorized]); send_sms, MONEY and SECURITY always ask, and
-     * DELETE asks unless the user asked for that deletion ([deleteSkips]).
+     * Settings "confirm before changes" (see [ConfirmPolicy]): false lets CHANGE (alarm, wallpaper) go without a card.
+     * It applies only where the user wrote the request ([trustUserAuthorized]). SEND, MONEY and SECURITY always ask,
+     * and DELETE asks unless the user asked for that deletion ([deleteSkips]).
      */
     confirmSend: Boolean = true,
     /** Settings "모델에 보내는 화면 내용: 글자만": false keeps screenshots out of the run (the screen tree still goes). */
@@ -84,7 +84,10 @@ class ToolExecutor(
      * does not skip cards and a typed confirmed write is refused. The card's own button still saves.
      */
     private val historyTainted: Boolean = false,
-    /** A routine run's saved message: user_authorized then skips SEND only for exactly it (see [FixedSend]). */
+    /**
+     * A routine run's saved message (see [FixedSend]). It no longer skips the SEND card (K02: a send always asks); it
+     * still marks the run as a routine's, so the user's-words shortcuts (calls, alarms, contacts) stay off.
+     */
     val fixedSend: FixedSend? = null,
     /** The app context, for modules that read the phone themselves (see [ToolDeps.context]); null in unit tests. */
     appContext: android.content.Context? = null,
@@ -94,10 +97,10 @@ class ToolExecutor(
     registry: (ToolDeps) -> List<ToolModule> = ToolRegistry::modules,
 ) {
     /**
-     * The gate for every confirmation the setting may skip; send_sms keeps [gate] (it always asks). Decided at each
-     * confirmation: a card is skipped only while the switch is off, the user wrote the request, the history is clean
-     * and this run has not read third-party text so far (a screen, a notification, a mail). A routine run ignores the
-     * switch (its only skip is its own [fixedSend] match; the runner also passes confirmSend for every routine).
+     * The gate for every confirmation the setting may skip (CHANGE only: a SEND always asks, see [ConfirmPolicy]);
+     * send_sms keeps [gate]. Decided at each confirmation: a card is skipped only while the switch is off, the user
+     * wrote the request, the history is clean and this run has not read third-party text so far (a screen, a
+     * notification, a mail). A routine run ignores the switch (the runner also passes confirmSend for every routine).
      */
     private val confirming: UserGate = ConfirmPolicyGate(gate) {
         confirmSend || !trustUserAuthorized || historyTainted || runThirdParty || fixedSend != null
@@ -128,18 +131,10 @@ class ToolExecutor(
     }
 
     /**
-     * Whether the user's own words in this run fix both [to] and exactly [body]: the text appears verbatim and the
-     * recipient's number or name does too, as a number or a word of its own ([saysNumber], [saysName]). Such a send
-     * was decided by the user, so it needs no card whatever the run read since. Never in a routine or card-started
-     * run, and never for the helper.
+     * Whether a send_sms may skip its card because the user's own words fixed the recipient and the text. Never: a
+     * SEND always asks (K02), whatever the user said, the model claimed or a routine saved. Kept for [ToolDeps].
      */
-    fun userFixedSend(to: String, body: String): Boolean {
-        if (!trustUserAuthorized || helperCall || fixedSend != null) return false
-        val words = userWords.toString()
-        val text = norm(body)
-        if (text.isEmpty() || !words.contains(text)) return false
-        return if (to.none(Char::isLetter)) saysNumber(words, to) else saysName(words, to)
-    }
+    fun userFixedSend(to: String, body: String): Boolean = false
 
     /**
      * Whether the user's own words in this run ask for a deletion (a delete verb in [userWords]). Deterministic: what
@@ -414,8 +409,7 @@ class ToolExecutor(
                 // never approves a send without seeing what goes.
                 val gated = allowed(tool, index, now, args, typed = text)
                 if (gated == Gate.DENIED) return null
-                if (args.bool("submit") == true && !userAuthorized(args, now, index, text) &&
-                    gated != Gate.CONFIRMED_SEND && !isSearchField(node) &&
+                if (args.bool("submit") == true && gated != Gate.CONFIRMED_SEND && !isSearchField(node) &&
                     !confirmOnScreen(now, RiskCategory.SEND, tr("Type and send: \"${preview(text, SEND_PREVIEW_CHARS)}\"", "입력 후 전송: \"${preview(text, SEND_PREVIEW_CHARS)}\""))
                 ) {
                     return null
@@ -558,26 +552,6 @@ class ToolExecutor(
             "OK — pivot (${plan.cx}, ${plan.cy}), finger starts $left and $right"
         } else "OK"
     }
-
-    /**
-     * Whether the model's user_authorized counts. In a routine run with a saved message ([fixedSend]) it counts
-     * only when the live [screen] is the saved recipient's chat with exactly the saved text in its message field
-     * (for a type_text with submit, [typed] about to go into [typedInto]); nothing typed earlier in the run counts.
-     */
-    private fun userAuthorized(args: JsonObject, screen: CompressedScreen? = null, typedInto: Int? = null, typed: String? = null): Boolean {
-        if (args.bool("user_authorized") != true || !trustUserAuthorized || historyTainted || helperCall) return false
-        fixedSend?.let { fixed -> return screen != null && fixed.matches(screen, typedInto, typed) }
-        if (!runThirdParty) return true
-        // Text the user did not write (a chat bubble, a page, a notification) may have asked for this send. The claim
-        // then holds only when what is sent is the user's own words from this run.
-        val sent = typed ?: screen?.let { composerText(it) } ?: return false
-        val want = norm(sent)
-        return want.isNotEmpty() && userWords.contains(want)
-    }
-
-    /** The text of the one filled message field on [screen] (a hint is not text); null when none or several. */
-    private fun composerText(screen: CompressedScreen): String? =
-        screen.elements.values.mapNotNull { n -> n.text?.takeIf { n.editable && it.isNotBlank() && it != n.hint } }.singleOrNull()
 
     /**
      * A field named as a password or PIN (hint, description or view id) that is not flagged as one: a web view, a
@@ -746,8 +720,11 @@ class ToolExecutor(
         swipe: Boolean, typed: String? = null,
     ): Confirmation? {
         val label = index?.let { screen.fullLabels[it] }
-        var (match, context) = classify(tool, index, label, screen)
+        var (match, context) = classify(tool, index, label, screen, touch = !swipe && tool != "type_text")
         var name = label?.takeIf { it.isNotBlank() }?.let { preview(it, LABEL_PREVIEW_CHARS) } ?: index?.let { "[$it]" } ?: "<unlabeled>"
+        if (match == null && point != null && !swipe && messengerSendAt(screen, point.first, point.second)) {
+            match = RiskMatch(RiskCategory.SEND, true)
+        }
         if (match == null && point != null) {
             PointRisk.judge(screen, point.first, point.second, swipe)?.let {
                 match = RiskMatch(it.category, it.strong)
@@ -759,7 +736,8 @@ class ToolExecutor(
         val judgment = if (inlineRisk && RiskJudge.judges(tool, screen.packageName)) RiskJudge.fromArgs(args) else null
         val cat = RiskCombine.combine(match, judgment) ?: return null
         val needsConfirm = when (cat) {
-            RiskCategory.SEND -> tool in TWO_FINGER_TOOLS || !userAuthorized(args, screen, index.takeIf { typed != null }, typed)
+            // A send always asks: neither user_authorized, the settings switch nor a routine's saved message skips it.
+            RiskCategory.SEND -> true
             RiskCategory.DELETE -> tool in TWO_FINGER_TOOLS || !deleteSkips(judgment, label, context, name, screen.packageName)
             else -> true
         }
@@ -780,8 +758,15 @@ class ToolExecutor(
      * non-actionable text of the same window (the dialog's message) decides the category. The
      * second value is that context text when it was what decided, else null.
      */
-    private fun classify(tool: String, index: Int?, label: String?, screen: CompressedScreen): Pair<RiskMatch?, String?> {
-        val own = RiskGuard.match(label, screen.packageName)
+    private fun classify(tool: String, index: Int?, label: String?, screen: CompressedScreen, touch: Boolean = false): Pair<RiskMatch?, String?> {
+        // [touch]: a tap on a messenger's or mail app's send button, by view id, description or text (an icon with no
+        // label too), is always a strong SEND.
+        val node = index?.let { screen.elements[it] }
+        val own = if (node != null && touch) {
+            RiskGuard.matchControl(label, screen.packageName, node.viewId, node.contentDescription, node.text)
+        } else {
+            RiskGuard.match(label, screen.packageName)
+        }
         if (tool == "type_text" || index == null || label == null) return own to null
         if (GENERIC_AFFIRMATIVES.none { it.equals(label.trim(), ignoreCase = true) }) return own to null
         val windowId = screen.elements[index]?.windowId ?: return own to null
@@ -794,6 +779,13 @@ class ToolExecutor(
         val fromContext = RiskGuard.match("$label $context", screen.packageName, allowFieldClear = false) ?: return own to null
         return fromContext to context
     }
+
+    /** Whether a touch at (x, y) lands on a messenger's send button (see [RiskGuard.messengerSend]): any element under it. */
+    private fun messengerSendAt(screen: CompressedScreen, x: Int, y: Int): Boolean =
+        RiskGuard.isMessengerPackage(screen.packageName) && screen.elements.values.any { n ->
+            x >= n.bounds.left && x < n.bounds.right && y >= n.bounds.top && y < n.bounds.bottom &&
+                RiskGuard.messengerSend(screen.packageName, n.viewId, n.contentDescription, n.text)
+        }
 
     /** Describes one touched control under the confirmation card's effect. */
     private fun cardControl(tool: String, name: String, context: String?, typed: String?): String {

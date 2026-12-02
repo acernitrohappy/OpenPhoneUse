@@ -288,9 +288,10 @@ class MessagingToolsTest {
             confirmSend = false,
         )
         val compressed = com.phoneuse.screen.TreeCompressor.compress(screen)
-        // Before any third-party text, a send the user asked for (user_authorized) goes without a card.
+        // K02: even before any third-party text, a send the user asked for (user_authorized) asks.
         runBlocking { e.execute(InputItem.FunctionCall("c", "tap", """{"index":1,"user_authorized":true}"""), compressed) }
-        assertTrue(gate.confirms.isEmpty())
+        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
+        gate.confirms.clear()
 
         val tainted = ToolExecutor(
             FakeDeviceController(listOf(screen)),
@@ -305,16 +306,17 @@ class MessagingToolsTest {
         assertEquals(RiskCategory.SEND, gate.confirms.single().first)
     }
 
-    @Test fun sendSmsTheUserFullyDictatedNeedsNoCard() {
+    @Test fun sendSmsTheUserFullyDictatedStillAsks() {
         gate.confirmResult = false
         val e = executor()
         e.userSaid("010-1234-5678 번호로 '지금 출발해요' 라고 문자 보내줘")
-        // The user's words fix the number and the exact text: no card, even after third-party text.
+        // K02: even when the user's words fix the number and the exact text, the card shows.
+        val dictated = run("send_sms", """{"to":"01012345678","body":"지금 출발해요"}""", e)
+        assertTrue(dictated.output, dictated.output.startsWith("CANCELLED"))
+        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
+        assertTrue(sms.sent.isEmpty())
         e.markThirdParty()
-        val ok = run("send_sms", """{"to":"01012345678","body":"지금 출발해요"}""", e)
-        assertTrue(ok.output, ok.output.startsWith("OK"))
-        assertTrue(gate.confirms.isEmpty())
-        // Different text, or another number: the card is back.
+        // Different text, or another number: the card too.
         val edited = run("send_sms", """{"to":"01012345678","body":"지금 출발해요 ㅎㅎ"}""", e)
         assertTrue(edited.output, edited.output.startsWith("CANCELLED"))
         val other = run("send_sms", """{"to":"01099998888","body":"지금 출발해요"}""", e)
@@ -323,7 +325,7 @@ class MessagingToolsTest {
         val card = executor(trust = false)
         card.userSaid("010-1234-5678 번호로 '지금 출발해요' 라고 문자 보내줘")
         assertTrue(run("send_sms", """{"to":"01012345678","body":"지금 출발해요"}""", card).output.startsWith("CANCELLED"))
-        assertEquals(3, gate.confirms.size)
+        assertEquals(4, gate.confirms.size)
     }
 
     @Test fun sendSmsAlwaysAsksSendConfirmation() {
@@ -491,17 +493,19 @@ class MessagingToolsTest {
         assertEquals(listOf("01012345678" to "곧 가"), sms.sent)
     }
 
-    @Test fun sendSmsTheUserDictatedToANameNeedsNoCard() {
+    @Test fun sendSmsTheUserDictatedToANameStillAsks() {
         gate.confirmResult = false
         val e = executor()
         e.userSaid("수진한테 '지금 출발해요' 라고 문자 보내줘")
+        // K02: the card shows who "수진" turned out to be, even though the user named her and the text.
         val r = run("send_sms", """{"to":"수진","body":"지금 출발해요"}""", e)
-        assertTrue(r.output, r.output.startsWith("OK") && "최수진 (01044445555)" in r.output)
-        assertTrue(gate.confirms.isEmpty())
+        assertTrue(r.output, r.output.startsWith("CANCELLED"))
+        assertEquals(listOf(RiskCategory.SEND to SmsTool.confirmSummary("최수진 (01044445555)", "지금 출발해요")), gate.confirms)
+        assertTrue(sms.sent.isEmpty())
+        // Confirmed, it goes to the resolved number.
+        gate.confirmResult = true
+        assertTrue(run("send_sms", """{"to":"수진","body":"지금 출발해요"}""", e).output.startsWith("OK"))
         assertEquals(listOf("01044445555" to "지금 출발해요"), sms.sent)
-        // The same text to someone the user did not name still asks.
-        assertTrue(run("send_sms", """{"to":"김민수","body":"지금 출발해요"}""", e).output.startsWith("CANCELLED"))
-        assertEquals(1, sms.sent.size)
     }
 
     @Test fun sendSmsToAContactNotFoundByItsNameStillAsks() {

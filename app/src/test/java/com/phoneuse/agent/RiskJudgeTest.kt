@@ -215,17 +215,17 @@ class RiskJudgeTest {
         assertEquals("CANCELLED by user", r.ex.execute(call("tap", """{"index":1}"""), screenOf(s)).output)
         assertEquals(RiskCategory.SEND, r.gate.confirms.single().first)
 
-        // ...and a declared send asks unless user_authorized is set, as before.
+        // ...and a declared send asks, with or without user_authorized (K02).
         val icon = snap(node(null, 100, desc = "➤"))
         val r2 = rig(icon)
         r2.gate.confirmResult = false
         assertEquals("CANCELLED by user", r2.ex.execute(call("tap", """{"index":1,"risk":"send","effect":"메시지 전송"}"""), screenOf(icon)).output)
         assertEquals(RiskCategory.SEND, r2.gate.confirms.single().first)
-        // On a fresh run (no third-party text read yet) user_authorized still skips it.
+        // On a fresh run (no third-party text read yet) user_authorized no longer skips it.
         val r3 = rig(icon)
         r3.gate.confirmResult = false
-        assertTrue(r3.ex.execute(call("tap", """{"index":1,"risk":"send","user_authorized":true}"""), screenOf(icon)).output.startsWith("OK"))
-        assertTrue(r3.gate.confirms.isEmpty())
+        assertEquals("CANCELLED by user", r3.ex.execute(call("tap", """{"index":1,"risk":"send","user_authorized":true}"""), screenOf(icon)).output)
+        assertEquals(RiskCategory.SEND, r3.gate.confirms.single().first)
     }
 
     @Test fun settingOffIsTheKeywordsAlone() = runTest {

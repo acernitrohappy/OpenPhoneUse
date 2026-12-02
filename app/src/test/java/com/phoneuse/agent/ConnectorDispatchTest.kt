@@ -63,7 +63,7 @@ class ConnectorDispatchTest {
         assertEquals(RiskCategory.SEND, gate.confirms.single().first)
     }
 
-    @Test fun withTheSwitchOffAConnectorSendSkipsTheCardOnlyWhenClaimedOnACleanRun() = runTest {
+    @Test fun withTheSwitchOffAConnectorSendAlwaysAsks() = runTest {
         fun executor(gate: FakeUserGate, connectors: FakeConnectors = FakeConnectors()) = ToolExecutor(
             FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))), gate,
             connectors = connectors, confirmSend = false,
@@ -73,11 +73,11 @@ class ConnectorDispatchTest {
         executor(asked).execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss"}"""), null)
         assertEquals(RiskCategory.SEND, asked.confirms.single().first)
 
-        // The user's own message fixed it (user_authorized) on a clean run: no card; the claim never reaches the service.
-        val skipped = FakeUserGate()
+        // K02: a claim (user_authorized) on a clean run asks too; the claim never reaches the service.
+        val claimed = FakeUserGate()
         val connectors = FakeConnectors()
-        executor(skipped, connectors).execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss","user_authorized":true}"""), null)
-        assertTrue(skipped.confirms.isEmpty())
+        executor(claimed, connectors).execute(InputItem.FunctionCall("c1", "mcp__notion__search", """{"to":"boss","user_authorized":true}"""), null)
+        assertEquals(RiskCategory.SEND, claimed.confirms.single().first)
         assertTrue("user_authorized" !in connectors.calls.single().second)
 
         // After third-party text the claim no longer skips it.
