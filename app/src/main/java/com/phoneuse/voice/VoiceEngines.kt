@@ -120,12 +120,12 @@ class VoiceEngines(
                     localOnly = LocalVoiceOnly::current,
                     onDeviceRecognizer = { onDeviceAvailable(context.applicationContext) },
                 ).also { instance = it }
+            }
 
         /** Whether Android's on-device recognizer is there (API 31+ and SpeechRecognizer says so). */
         fun onDeviceAvailable(context: Context): Boolean =
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
-            }
 
         /** What the assistant says when "Only local voice" is on and there is no voice model to use. */
         fun needsModelMessage(): String = tr(
