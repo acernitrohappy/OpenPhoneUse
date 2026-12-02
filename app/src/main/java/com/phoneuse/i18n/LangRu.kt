@@ -586,6 +586,7 @@ internal object LangRuData {
         m["Not downloaded"] = "Не скачана"
         m["Not downloaded: not enough free space"] = "Не скачано: не хватает свободного места"
         m["Not found"] = "Не найдено"
+        m["Not in what the tools answered:"] = "Не подтверждено — этого нет в ответах инструментов:"
         m["Not remembered: it contains a card number. Memories are plain text sent to the model, so card numbers are never kept"] = "Не запомнено: здесь номер карты. Память — это обычный текст, который отправляется модели, поэтому номера карт никогда не сохраняются"
         m["Not remembered: it contains a resident registration number. Memories are plain text sent to the model, so ID numbers are never kept"] = "Не запомнено: здесь номер документа. Память — это обычный текст, который отправляется модели, поэтому номера документов никогда не сохраняются"
         m["Not remembered: it looks like a password, PIN or verification code. Memories are plain text sent to the model, and the app never types passwords, so secrets are never kept"] = "Не запомнено: похоже на пароль, PIN-код или код подтверждения. Память — это обычный текст, который отправляется модели, а пароли приложение не вводит, поэтому секреты никогда не сохраняются"
@@ -640,10 +641,10 @@ internal object LangRuData {
         m["Open in maps app"] = "Открыть в картах"
         m["Open memory"] = "Открыть память"
         m["Open notification summary"] = "Открыть сводку уведомлений"
-        m["Open settings"] = "Открыть настройки"
     }
 
     private fun exact5(m: HashMap<String, String>) {
+        m["Open settings"] = "Открыть настройки"
         m["Open source"] = "Открыть источник"
         m["Open the music app"] = "Открыть музыку"
         m["Open the music app and play my playlist."] = "Открой музыкальное приложение и включи мой плейлист."
@@ -763,10 +764,10 @@ internal object LangRuData {
         m["Saturdays"] = "По субботам"
         m["Save"] = "Сохранить"
         m["Save as is"] = "Сохранить как есть"
-        m["Save as note"] = "Сохранить как заметку"
     }
 
     private fun exact6(m: HashMap<String, String>) {
+        m["Save as note"] = "Сохранить как заметку"
         m["Save contact → "] = "Сохранить контакт → "
         m["Save contacts"] = "Сохранение контактов"
         m["Save routine"] = "Сохранить рутину"
@@ -886,10 +887,10 @@ internal object LangRuData {
         m["Tap to read"] = "Нажмите, чтобы прочитать"
         m["Tap to speak"] = "Нажмите и говорите"
         m["Task results"] = "Результаты задач"
-        m["Tasks you start show up here, live."] = "Запущенные задачи появляются здесь в реальном времени."
     }
 
     private fun exact7(m: HashMap<String, String>) {
+        m["Tasks you start show up here, live."] = "Запущенные задачи появляются здесь в реальном времени."
         m["Tell me about you"] = "Расскажите о себе"
         m["Tell me how to get to this event's location and when I should leave."] = "Подскажи, как добраться до места этого события и когда выходить."
         m["Tell me if you want it different"] = "Скажите, если нужно иначе"
@@ -1009,10 +1010,10 @@ internal object LangRuData {
         m["To-do deadline"] = "Срок задачи"
         m["Today"] = "Сегодня"
         m["Today at a glance"] = "Сегодня коротко"
-        m["Today's analysis limit is reached"] = "Дневной лимит анализа исчерпан"
     }
 
     private fun exact8(m: HashMap<String, String>) {
+        m["Today's analysis limit is reached"] = "Дневной лимит анализа исчерпан"
         m["Today's notifications"] = "Уведомления за сегодня"
         m["Today's schedule"] = "Планы на сегодня"
         m["Today's summary"] = "Итоги дня"
@@ -1132,10 +1133,10 @@ internal object LangRuData {
         m["While in use"] = "Во время использования"
         m["While unlocked"] = "Без блокировки"
         m["Wi-Fi name (leave blank for any Wi-Fi)"] = "Имя Wi-Fi (пусто — любая сеть)"
-        m["Will be added in a later version."] = "Появится в следующей версии."
     }
 
     private fun exact9(m: HashMap<String, String>) {
+        m["Will be added in a later version."] = "Появится в следующей версии."
         m["With ‘Text only’, no screenshots are sent, just the text and structure of the screen. Screens made only of images get harder to handle."] = "В режиме «Только текст» скриншоты не отправляются — только текст и структура экрана. С экранами из одних картинок работать сложнее."
         m["Won't run because the accessibility service is off. Turn on OpenPhoneUse in Settings › Accessibility."] = "Не запустится: служба спец. возможностей отключена. Включите OpenPhoneUse в Настройки › Спец. возможности."
         m["Work"] = "Работа"

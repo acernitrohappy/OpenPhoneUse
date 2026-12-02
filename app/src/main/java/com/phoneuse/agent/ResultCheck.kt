@@ -48,7 +48,12 @@ class RunEvidence {
         for (n in names) if (!n.isNullOrBlank()) opened += n
     }
 
+    /** Calls of tools that do not touch the screen (their answers are the evidence of a claim without actions). */
+    var tools = 0
+        private set
+
     fun tool(name: String, output: String, ok: Boolean) {
+        tools++
         if (ok) {
             if (toolError == name) toolError = null
             outputs += output.take(OUTPUT_CHARS)
@@ -86,8 +91,15 @@ object ResultCheck {
     fun precheck(summary: String, success: Boolean, ev: RunEvidence): Precheck {
         if (!success) return Precheck(Verdict(TaskStatus.FAILED))
         if (ev.actions == 0) {
-            val failed = ev.toolError ?: return Precheck(Verdict(TaskStatus.COMPLETED))
-            return Precheck(Verdict(TaskStatus.PARTIAL, notConfirmed(tr("the tool $failed reported an error.", "$failed 도구가 오류를 알렸어요."), ev)))
+            ev.toolError?.let { failed ->
+                return Precheck(Verdict(TaskStatus.PARTIAL, notConfirmed(tr("the tool $failed reported an error.", "$failed 도구가 오류를 알렸어요."), ev)))
+            }
+            // An answer with no tool at all claims nothing on the phone. After tools, the claim's names and numbers
+            // must be in what they answered (K22 level B: a memory saved, reported as "the contact is saved").
+            val parts = if (ev.tools > 0) claimParts(summary) else emptyList()
+            val said = ev.outputs.joinToString("\n")
+            val missing = parts.filterNot { found(it, said) }
+            return if (missing.isEmpty()) Precheck(Verdict(TaskStatus.COMPLETED)) else Precheck(null, missing)
         }
         if (!ev.lastActionOk) {
             val what = ev.lastAction?.let { " ($it)" }.orEmpty()
@@ -109,6 +121,8 @@ object ResultCheck {
     fun afterModel(answer: String?, pre: Precheck, ev: RunEvidence): Verdict {
         if (answer != null && confirmed(answer)) return Verdict(TaskStatus.COMPLETED)
         val why = when {
+            pre.missing.isNotEmpty() && ev.actions == 0 ->
+                tr("Not in what the tools answered:", "도구의 답에 없어요:") + " " + pre.missing.joinToString(", ") { "«$it»" } + "."
             pre.missing.isNotEmpty() -> tr("Not seen on the screen:", "화면에서 보이지 않아요:") + " " + pre.missing.joinToString(", ") { "«$it»" } + "."
             else -> tr("The result could not be checked on the screen.", "화면에서 결과를 확인하지 못했어요.")
         }

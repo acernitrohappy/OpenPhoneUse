@@ -197,6 +197,19 @@ class ResultCheckTest {
         assertTrue(events.none { it is AgentEvent.Status })
     }
 
+    @Test fun aToolAnswerThatDoesNotCarryTheClaimIsNotASuccess() {
+        // K22 level B (qwen2.5:3b): remember saved a memory, the model said the contact "Тест Тестов" was saved.
+        val ev = RunEvidence().apply { tool("remember", "OK: 기억했어요 [1]. 채팅에 취소 버튼과 함께 보여요.", ok = true) }
+        val pre = ResultCheck.precheck("Контакт \"Тест Тестов +7 900 123-45-67\" сохранен.", success = true, ev)
+        assertTrue(pre.needsModel)
+        val v = ResultCheck.afterModel("NOT_CONFIRMED: only a memory was saved", pre, ev)
+        assertEquals(TaskStatus.PARTIAL, v.status)
+        // A tool that answers with what is claimed confirms it; an answer with no tool at all claims nothing.
+        val found = RunEvidence().apply { tool("sms_search", "5551234: Привет, ты где?", ok = true) }
+        assertEquals(TaskStatus.COMPLETED, ResultCheck.precheck("Последнее SMS от 5551234: «Привет, ты где?»", true, found).verdict?.status)
+        assertEquals(TaskStatus.COMPLETED, ResultCheck.precheck("Столица — «Париж».", true, RunEvidence()).verdict?.status)
+    }
+
     @Test fun theClaimsCheckablePartsAndHowTheyAreFound() {
         assertEquals(
             listOf("Тест Тестов", "Я дома", "+7 900 123-45-67", "5551234"),

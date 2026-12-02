@@ -628,6 +628,7 @@
  "Not downloaded: not enough free space": "Не скачано: не хватает свободного места",
  "Not enough free space: the model needs {0}, {1} is free.": "Не хватает места: модели нужно {0}, свободно {1}.",
  "Not found": "Не найдено",
+ "Not in what the tools answered:": "Не подтверждено — этого нет в ответах инструментов:",
  "Not remembered: it contains a card number. Memories are plain text sent to the model, so card numbers are never kept": "Не запомнено: здесь номер карты. Память — это обычный текст, который отправляется модели, поэтому номера карт никогда не сохраняются",
  "Not remembered: it contains a resident registration number. Memories are plain text sent to the model, so ID numbers are never kept": "Не запомнено: здесь номер документа. Память — это обычный текст, который отправляется модели, поэтому номера документов никогда не сохраняются",
  "Not remembered: it looks like a password, PIN or verification code. Memories are plain text sent to the model, and the app never types passwords, so secrets are never kept": "Не запомнено: похоже на пароль, PIN-код или код подтверждения. Память — это обычный текст, который отправляется модели, а пароли приложение не вводит, поэтому секреты никогда не сохраняются",
