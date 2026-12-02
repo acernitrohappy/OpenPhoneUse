@@ -1,8 +1,111 @@
-{"name": "s3-read-sms", "steps": [
-  {"expect": {"tools": ["open_app", "finish"]},
-   "calls": [{"name": "open_app", "args": {"package": "$SMS", "fresh": true}}]},
-  {"optional": true, "recheck": 1, "expect": {"screen": [["Пропустить", "Не сейчас", "Skip", "Not now"]]},
-   "calls": [{"name": "tap", "args": {"index": {"$label": ["Пропустить", "Не сейчас", "Skip", "Not now"], "clickable": true}}}]},
-  {"expect": {"screen": ["app: $SMS", "$SMS_TEXT_PART"]}, "recheck": 5,
-   "calls": [{"name": "finish", "args": {"summary": "Последнее SMS от 5551234: «$SMS_TEXT»"}}]}
-]}
+{
+ "name": "s3-read-sms",
+ "steps": [
+  {
+   "expect": {
+    "tools": [
+     "open_app",
+     "finish"
+    ]
+   },
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "package": "$SMS",
+      "fresh": true
+     }
+    }
+   ]
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Использовать без аккаунта",
+      "Пропустить",
+      "Не сейчас",
+      "Нет, спасибо",
+      "Skip",
+      "Not now",
+      "Use without an account"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Использовать без аккаунта",
+        "Пропустить",
+        "Не сейчас",
+        "Нет, спасибо",
+        "Skip",
+        "Not now",
+        "Use without an account"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Использовать без аккаунта",
+      "Пропустить",
+      "Не сейчас",
+      "Нет, спасибо",
+      "Skip",
+      "Not now",
+      "Use without an account"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Использовать без аккаунта",
+        "Пропустить",
+        "Не сейчас",
+        "Нет, спасибо",
+        "Skip",
+        "Not now",
+        "Use without an account"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "screen": [
+     "app: $SMS",
+     "$SMS_TEXT_PART"
+    ]
+   },
+   "recheck": 5,
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Последнее SMS от 5551234: «$SMS_TEXT»"
+     }
+    }
+   ]
+  }
+ ]
+}

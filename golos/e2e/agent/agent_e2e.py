@@ -305,6 +305,9 @@ class Scenario:
             "seconds": end.get("seconds"), "model_requests": len(events_of(self.events, "request")),
             "actions": len(trace), "action_tools": [t[2] for t in trace],
             "reply": end.get("reply"), "checks": self.checks, "notes": self.notes,
+            # open_app's own result: how often its screen header named no app (finding K22-F3).
+            "open_app": len([t for t in trace if t[2] == "open_app"]),
+            "open_app_app_null": len([t for t in trace if t[2] == "open_app" and "|app: null |" in t[4]]),
         }
         if extra:
             res.update(extra)
@@ -632,6 +635,10 @@ def summary(out, results, level):
         mark = "пройден" if r["verdict"] == "pass" else "**НЕ ПРОЙДЕН**"
         secs = f"{r['seconds']:.0f}" if isinstance(r.get("seconds"), (int, float)) else "—"
         rows.append(f"| {r['id']}: {r['title']} | {mark} | {r['model_requests']} | {r['actions']} | {secs} | {r['engine_findings']} |")
+    rows.append("")
+    opened = sum(r.get("open_app", 0) for r in results)
+    blank = sum(r.get("open_app_app_null", 0) for r in results)
+    rows.append(f"Результат open_app с заголовком экрана `app: null`: {blank} из {opened}.")
     rows.append("")
     for r in results:
         failed = [c for c in r["checks"] if not c["ok"]]

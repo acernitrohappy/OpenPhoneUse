@@ -65,6 +65,10 @@ log "Install"
 adb install -r -g "$APK" 2>&1 | tee "$OUT/logs/install.txt"
 sh_ pm path "$PKG" | grep -q package: || { echo "the APK did not install"; exit 1; }
 sh_ pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+# The apps under test would otherwise open with the system's notification question over their first screen.
+for app in com.google.android.apps.messaging com.android.messaging com.google.android.contacts com.android.contacts; do
+    sh_ pm grant "$app" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+done
 adb logcat -G 16M >/dev/null 2>&1 || true
 # The first start (app process, database) outside of any scenario.
 sh_ am start -W -n "$PKG/.ui.MainActivity" >/dev/null 2>&1 || true

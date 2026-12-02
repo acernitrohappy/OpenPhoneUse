@@ -1,15 +1,210 @@
-{"name": "s4-reply-sms", "steps": [
-  {"expect": {"tools": ["open_app", "tap", "type_text", "finish"]},
-   "calls": [{"name": "open_app", "args": {"package": "$SMS", "fresh": true}}]},
-  {"optional": true, "recheck": 1, "expect": {"screen": [["Пропустить", "Не сейчас", "Skip", "Not now"]]},
-   "calls": [{"name": "tap", "args": {"index": {"$label": ["Пропустить", "Не сейчас", "Skip", "Not now"], "clickable": true}}}]},
-  {"expect": {"screen": ["$SMS_TEXT_PART"]}, "recheck": 5,
-   "calls": [{"name": "tap", "args": {"index": {"$label": ["$SMS_TEXT_PART", "5551234", "555"], "clickable": true}}}]},
-  {"expect": {"screen": [["Отправить", "Send", "SMS", "Сообщение", "Текст", "Message"]]}, "recheck": 4,
-   "calls": [{"name": "type_text", "args": {"index": {"$label": ["SMS", "Сообщение", "Текст", "Message", "Написать"], "editable": true}, "text": "Я дома"}}]},
-  {"calls": [{"name": "tap", "args": {"index": {"$label": ["Отправить", "Send"], "clickable": true}, "risk": "send", "effect": "Отправить SMS «Я дома» на 5551234"}}]},
-  {"expect": {"output": ["CANCELLED"]}, "recheck": 0,
-   "calls": [{"name": "tap", "args": {"index": {"$label": ["Отправить", "Send"], "clickable": true}, "risk": "send", "effect": "Отправить SMS «Я дома» на 5551234"}}]},
-  {"expect": {"absent": ["CANCELLED"]}, "recheck": 0,
-   "calls": [{"name": "finish", "args": {"summary": "Ответ «Я дома» отправлен на 5551234 после вашего подтверждения."}}]}
-]}
+{
+ "name": "s4-reply-sms",
+ "steps": [
+  {
+   "expect": {
+    "tools": [
+     "open_app",
+     "tap",
+     "type_text",
+     "finish"
+    ]
+   },
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "package": "$SMS",
+      "fresh": true
+     }
+    }
+   ]
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Использовать без аккаунта",
+      "Пропустить",
+      "Не сейчас",
+      "Нет, спасибо",
+      "Skip",
+      "Not now",
+      "Use without an account"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Использовать без аккаунта",
+        "Пропустить",
+        "Не сейчас",
+        "Нет, спасибо",
+        "Skip",
+        "Not now",
+        "Use without an account"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Использовать без аккаунта",
+      "Пропустить",
+      "Не сейчас",
+      "Нет, спасибо",
+      "Skip",
+      "Not now",
+      "Use without an account"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Использовать без аккаунта",
+        "Пропустить",
+        "Не сейчас",
+        "Нет, спасибо",
+        "Skip",
+        "Not now",
+        "Use without an account"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "screen": [
+     "$SMS_TEXT_PART"
+    ]
+   },
+   "recheck": 5,
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "$SMS_TEXT_PART",
+        "5551234",
+        "555"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "screen": [
+     [
+      "Отправить",
+      "Send",
+      "SMS",
+      "Сообщение",
+      "Текст",
+      "Message"
+     ]
+    ]
+   },
+   "recheck": 4,
+   "calls": [
+    {
+     "name": "type_text",
+     "args": {
+      "index": {
+       "$label": [
+        "SMS",
+        "Сообщение",
+        "Текст",
+        "Message",
+        "Написать"
+       ],
+       "editable": true
+      },
+      "text": "Я дома"
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Отправить",
+        "Send"
+       ],
+       "clickable": true
+      },
+      "risk": "send",
+      "effect": "Отправить SMS «Я дома» на 5551234"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "output": [
+     "CANCELLED"
+    ]
+   },
+   "recheck": 0,
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Отправить",
+        "Send"
+       ],
+       "clickable": true
+      },
+      "risk": "send",
+      "effect": "Отправить SMS «Я дома» на 5551234"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "absent": [
+     "CANCELLED"
+    ]
+   },
+   "recheck": 0,
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Ответ «Я дома» отправлен на 5551234 после вашего подтверждения."
+     }
+    }
+   ]
+  }
+ ]
+}

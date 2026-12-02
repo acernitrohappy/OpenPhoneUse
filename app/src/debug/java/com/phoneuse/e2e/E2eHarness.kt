@@ -32,6 +32,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
+import kotlinx.serialization.json.Json
+import okhttp3.Interceptor
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.util.concurrent.TimeUnit
 
 /*
@@ -85,6 +89,7 @@ object E2eHarness {
                 val http = AppGraph.http.newBuilder()
                     .readTimeout(BRIDGE_TIMEOUT_MIN, TimeUnit.MINUTES)
                     .callTimeout(BRIDGE_TIMEOUT_MIN, TimeUnit.MINUTES)
+                    .apply { if (intent.getStringExtra("strip_effort") != "false") addInterceptor(Interceptor { stripEffort(it) }) }
                     .build()
                 useAsLocal { TimedClient(ChatCompletionsClient(ModelProviders.compatibleEndpoint(base), "", options(model), http)) { write(app, it) } }
                 write(app, buildJsonObject { put("ev", "loaded"); put("script", "bridge"); put("model", model) })
@@ -110,6 +115,26 @@ object E2eHarness {
     }
 
     private fun options(model: String) = ModelOptions(model, fast = false, effort = "low")
+
+    /**
+     * Drops reasoning_effort from a chat request: Ollama refuses it for a model without thinking ("does not support
+     * thinking", HTTP 400), and ChatCompletionsClient only retries without it when the error names reasoning_effort
+     * (finding K22-F4). Test bridge only; the app's own provider is unchanged.
+     */
+    private fun stripEffort(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val body = request.body ?: return chain.proceed(request)
+        val buffer = okio.Buffer()
+        body.writeTo(buffer)
+        val json = try {
+            Json.parseToJsonElement(buffer.readUtf8()) as? JsonObject
+        } catch (e: Exception) {
+            null
+        } ?: return chain.proceed(request)
+        if ("reasoning_effort" !in json) return chain.proceed(request)
+        val stripped = JsonObject(json - "reasoning_effort").toString().toRequestBody(body.contentType())
+        return chain.proceed(request.newBuilder().post(stripped).build())
+    }
 
     private suspend fun run(app: Context, task: String) {
         val runner = AppGraph.runner
