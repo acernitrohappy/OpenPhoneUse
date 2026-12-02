@@ -7,7 +7,13 @@ package com.phoneuse.agent
  * [ToolDeps.context], which is null in unit tests, e.g. `d.context?.let { DeviceInfoModule(BatteryProvider.of(it)) }`.
  */
 internal object ToolRegistry {
-    fun modules(d: ToolDeps): List<ToolModule> {
+    fun modules(d: ToolDeps): List<ToolModule> = modules(d, null)
+
+    /**
+     * [modelIsLocal] tells daily_digest whether this run's model is the on-phone one; null reads the provider chosen
+     * in Settings at each call (see [com.phoneuse.digest.ModelLocality]).
+     */
+    fun modules(d: ToolDeps, modelIsLocal: (suspend () -> Boolean)?): List<ToolModule> {
         val phone = PhoneModule(
             d.phone, d.device, d.confirming, d.runTainted, d.historyTainted,
             asks = d.gate, userAskedCall = d.userAskedCall, userAskedAlarm = d.userAskedAlarm, userAskedTimer = d.userAskedTimer,
@@ -25,6 +31,10 @@ internal object ToolRegistry {
             PlanModule(),
             ControlsModule(d.phone?.controls),
             PeopleModule(d.phone?.callLog, d.phone?.contactAdder, d.gate, d.userGaveContact),
+            // The evening report reads the phone's message journal, and only for the local model.
+            d.context?.let { c ->
+                com.phoneuse.digest.DigestModule.forPhone(c, modelIsLocal ?: com.phoneuse.digest.ModelLocality.SETTINGS)
+            },
             ConnectorModule(d.connectors, d.confirming),
         )
     }
