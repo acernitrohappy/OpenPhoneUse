@@ -1,19 +1,46 @@
-# GOLOS e2e (K19) 02: Settings defaults on a clean install.
-#  - "Разрешить облачную модель" (K08) is off;
+# GOLOS e2e (K19, K21) 02: Settings defaults of 0.2.1 on a clean install (K20 changed two of them):
 #  - "Голосовое подтверждение" is on;
-#  - "Только локальный голос" (K13) is there and off;
+#  - "Только локальный голос" (K13) is ON (K20, audit finding 5);
+#  - "Разрешить облачную модель" (K08) is off;
+#  - "Искать места в интернете" in "Помощь заранее" is OFF (K20, audit finding 6);
 #  - "Локальная модель (на телефоне)" and the model manager ("Скачать модель", K11) open.
+# Not checked here, because a flow cannot lock the emulator and speak: voice "да" on a locked phone confirms nothing
+# (K20, finding 12) - that is the unit test voice/VoiceConfirmLockTest.
 # A switch is a toggleable node (ui/theme/Controls.kt PuSwitch); in the uiautomator tree its name, the row's title,
 # sits on a node inside it. "checked: false" would also match plain text nodes, so "off" is checked as: no checked
-# node with that name inside. run_emulator.sh checks the same switches once more on the raw dump (check_switches.py).
+# node with that name inside. run_emulator.sh checks the same switches once more on the raw dumps (check_switches.py
+# --defaults 0.2.1).
 appId: com.phoneuse
-name: "02 Настройки - значения по умолчанию, локальная модель и менеджер моделей"
+name: "02 Настройки - значения по умолчанию 0.2.1, локальная модель и менеджер моделей"
 ---
 - runFlow: ../common/start.yaml
 - runFlow: ../common/open-settings.yaml
 - takeScreenshot: 02-settings-top
 
-# Display and voice: voice confirmation on, only local voice off.
+# "Помощь заранее": background place lookups are off.
+- scrollUntilVisible:
+    element: "Подсказывает до того, как вы спросите.*"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn: "Подсказывает до того, как вы спросите.*"
+- scrollUntilVisible:
+    element: "Искать места в интернете"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+# The switch's name is "<title> <state>" (NudgeSettingsScreen.SwitchLine).
+- assertNotVisible:
+    checked: true
+    containsDescendants:
+      - "Искать места в интернете.*"
+- takeScreenshot: 02-nudges
+- tapOn: "Назад"
+- extendedWaitUntil:
+    visible: "Модель по умолчанию|Подсказывает до того, как вы спросите.*"
+    timeout: 10000
+
+# Display and voice: voice confirmation on, only local voice on.
 - scrollUntilVisible:
     element: "Только локальный голос"
     direction: DOWN
@@ -23,8 +50,7 @@ name: "02 Настройки - значения по умолчанию, лок�
     checked: true
     containsDescendants:
       - "Голосовое подтверждение"
-- assertVisible: "Только локальный голос"
-- assertNotVisible:
+- assertVisible:
     checked: true
     containsDescendants:
       - "Только локальный голос"

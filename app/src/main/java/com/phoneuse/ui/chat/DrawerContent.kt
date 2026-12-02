@@ -51,6 +51,9 @@ import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
 import java.time.ZoneId
 
+/** The conversation list's title: the app's name as GOLOS shows it ("ГОЛОС" in Russian; GOLOS K21). */
+val DRAWER_TITLE get() = tr("GOLOS", "GOLOS")
+
 /**
  * The Drawer board: app name + 새 대화, conversations grouped by day, settings with the sign-in line.
  * Long-press a conversation to delete it.
@@ -80,7 +83,7 @@ fun DrawerContent(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("OpenPhoneUse", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, color = c.text)
+            Text(DRAWER_TITLE, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp, color = c.text)
             val pill = RoundedCornerShape(20.dp)
             Row(
                 Modifier

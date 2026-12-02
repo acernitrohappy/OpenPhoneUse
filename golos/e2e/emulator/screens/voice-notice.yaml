@@ -1,0 +1,7 @@
+# GOLOS e2e (K21): navigation only. run_emulator.sh takes a uiautomator dump of the screen this flow ends on
+# and checks it with check_a11y.py (and check_switches.py).
+appId: com.phoneuse
+name: "Экран - предложение голосовых моделей при первом запуске"
+# The dialog stays open for the dump and is never answered: the next flow starts with clearState.
+---
+- runFlow: ../common/start-clean.yaml

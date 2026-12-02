@@ -1,14 +1,16 @@
 name: GOLOS emulator
 
-# End-to-end checks of the GOLOS debug build on an Android emulator (GOLOS K19): Maestro flows in golos/e2e/flows
-# (first launch in Russian, settings defaults, model manager, cloud refusal), the installed app's permissions, and
-# the accessibility of the main screens (uiautomator dumps, golos/e2e/check_a11y.py). No model, no SIM, no account,
-# no secrets: the APK is the runner's own debug build. Runs by hand and on the K19 branch only; GOLOS build
-# (golos-build.yml) stays the build of record.
+# End-to-end checks of the GOLOS debug build on an Android emulator (GOLOS K19, K21): the destructive Maestro flows in
+# golos/e2e/emulator (first launch in Russian, settings defaults of 0.2.1, model manager, cloud refusal; they clear
+# the app's data, so golos/e2e/emulator/require_emulator.sh refuses any device but an emulator), the installed app's
+# permissions, the accessibility of the main screens (uiautomator dumps, golos/e2e/check_a11y.py), and the safe
+# phone suite golos/e2e/phone run against the same emulator. No model, no SIM, no account, no secrets: the APK is the
+# runner's own debug build. Runs by hand and on the test branches only; GOLOS build (golos-build.yml) stays the build
+# of record.
 
 on:
   push:
-    branches: ['golos/k19-testy']
+    branches: ['golos/k19-testy', 'golos/k21-dostupnost-testy']
   workflow_dispatch:
 
 concurrency:
@@ -76,7 +78,7 @@ jobs:
           "$RUNNER_TEMP/maestro-cli/maestro/bin/maestro" --version
 
       - name: Flow syntax
-        run: maestro check-syntax golos/e2e/common/*.yaml golos/e2e/flows/*.yaml golos/e2e/screens/*.yaml
+        run: maestro check-syntax golos/e2e/emulator/common/*.yaml golos/e2e/emulator/flows/*.yaml golos/e2e/emulator/screens/*.yaml
 
       - name: Enable KVM
         run: |
@@ -97,7 +99,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           disable-spellchecker: true
-          script: bash golos/e2e/run_emulator.sh out/GOLOS-debug.apk e2e-out
+          script: bash golos/e2e/emulator/run_emulator.sh out/GOLOS-debug.apk e2e-out
 
       - name: Summary
         if: always()
@@ -108,7 +110,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: GOLOS-e2e-${{ github.run_number }}
-          # golos/e2e too: the same flows and scripts for the phone run (golos/e2e/PHONE-TEST.md).
+          # golos/e2e too: the safe phone suite for the owner's phone (golos/e2e/PHONE-TEST.md).
           path: |
             e2e-out/
             out/GOLOS-debug.apk.sha256
@@ -133,6 +135,12 @@ jobs:
       - name: 'Check: accessibility of the main screens'
         if: always()
         run: python3 -I golos/e2e/verdict.py e2e-out a11y
+      - name: 'Check: safe phone suite on the emulator'
+        if: always()
+        run: python3 -I golos/e2e/verdict.py e2e-out phone
+      - name: 'Check: the phone suite changed no app settings'
+        if: always()
+        run: python3 -I golos/e2e/verdict.py e2e-out phone-state
       - name: 'Check: no app crash'
         if: always()
         run: python3 -I golos/e2e/verdict.py e2e-out crashes

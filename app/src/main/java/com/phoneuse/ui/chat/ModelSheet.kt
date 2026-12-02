@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,6 +62,7 @@ import com.phoneuse.ui.theme.PuRadio
 import com.phoneuse.ui.theme.PuSwitch
 import com.phoneuse.ui.theme.Segmented
 import com.phoneuse.ui.theme.pu
+import kotlinx.coroutines.launch
 
 val EFFORT_OPTIONS get() = listOf(ReasoningEffort.LOW to tr("Low", "낮음"), ReasoningEffort.MEDIUM to tr("Medium", "보통"), ReasoningEffort.HIGH to tr("High", "높음"))
 
@@ -97,19 +101,39 @@ fun ModelSheet(
     auto: Boolean = false,
     onAuto: (() -> Unit)? = null,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         containerColor = pu.surface,
         scrimColor = pu.scrim,
-        dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 10.dp).size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(pu.inputBorder))
-        },
+        // GOLOS K21 (K19 finding N1): the sheet's own drag handle wrapper is a tappable node without a name for
+        // TalkBack. The handle is drawn here instead, as a named button that closes the sheet; dragging the sheet
+        // down still works on the whole sheet.
+        dragHandle = null,
     ) {
-        ModelSettingsContent(model, fast, effort, onModel, onFast, onEffort, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 28.dp), choices, auto, onAuto)
+        Column {
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(48.dp, 24.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button) { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } }
+                    .semantics { contentDescription = MODEL_SHEET_HANDLE_LABEL },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(36.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(pu.inputBorder))
+            }
+            ModelSettingsContent(model, fast, effort, onModel, onFast, onEffort, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 28.dp), choices, auto, onAuto)
+        }
     }
 }
+
+/** TalkBack names of the model sheet's handle and of its model id field (GOLOS K21, K19 findings N1 and N3). */
+val MODEL_SHEET_HANDLE_LABEL get() = tr("Close the model list", "모델 목록 닫기")
+val MODEL_ID_FIELD_LABEL get() = tr("Model ID", "모델 ID")
 
 @Composable
 fun ModelSettingsContent(
@@ -247,7 +271,7 @@ fun ModelSettingsContent(
                 ) {
                     if (customText.isEmpty()) {
                         val example = choices.defaultModel.ifBlank { null }
-                        Text(if (example != null) tr("Model ID (e.g. $example)", "모델 ID (예: $example)") else tr("Model ID", "모델 ID"), fontSize = 14.sp, color = c.textSub)
+                        Text(if (example != null) tr("Model ID (e.g. $example)", "모델 ID (예: $example)") else MODEL_ID_FIELD_LABEL, fontSize = 14.sp, color = c.textSub)
                     }
                     BasicTextField(
                         customText,
@@ -257,7 +281,8 @@ fun ModelSettingsContent(
                         cursorBrush = SolidColor(c.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { save() }),
-                        modifier = Modifier.fillMaxWidth(),
+                        // The hint above is a separate Text, gone once typing starts: the field names itself.
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = MODEL_ID_FIELD_LABEL },
                     )
                 }
                 PuButton(tr("Save", "저장"), save, height = 44.dp, radius = 12.dp, enabled = customText.isNotBlank(), kind = ButtonKind.PRIMARY, fontSize = 14)

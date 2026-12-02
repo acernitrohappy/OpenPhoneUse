@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -196,6 +198,9 @@ fun RoutinesScreen(
     }
 }
 
+/** TalkBack name of the field where a routine is written as a sentence (GOLOS K21). */
+val ROUTINE_SENTENCE_LABEL get() = tr("New routine in your own words", "새 루틴을 말로 적기")
+
 @Composable
 private fun SentenceBox(value: String, onChange: (String) -> Unit, onMake: () -> Unit) {
     val c = pu
@@ -218,7 +223,11 @@ private fun SentenceBox(value: String, onChange: (String) -> Unit, onMake: () ->
                 singleLine = true,
                 textStyle = androidx.compose.ui.text.TextStyle(fontFamily = com.phoneuse.ui.theme.PlexSans, fontSize = 15.5.sp, color = c.text),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                // GOLOS K21 (K19 finding N2): the hint is a separate Text, gone once typing starts; the field names itself.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp)
+                    .semantics { contentDescription = ROUTINE_SENTENCE_LABEL },
             )
         }
         Box(

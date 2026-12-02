@@ -1,4 +1,4 @@
-# GOLOS e2e (K19) 04: a task on a cloud provider while "Разрешить облачную модель" is off is refused with the
+# GOLOS e2e (K19, K21) 04: a task on a cloud provider while "Разрешить облачную модель" is off is refused with the
 # privacy text (privacy/PrivacyPolicy.CLOUD_OFF), before anything is sent to a model (app/AgentRunner.kt).
 # The provider is "Другое" (OpenAI-compatible) with the Ollama preset at http://localhost:11434/v1/ and a made-up
 # model id: no account, no key, nothing listens there, and the app counts such a server as cloud
@@ -34,12 +34,8 @@ name: "04 Облако выключено - задача на облачном �
 - extendedWaitUntil:
     visible: "Сохранить"
     timeout: 10000
-# The model id field has no name and its hint is not in the accessibility tree (a K19 finding, see OTCHET-K19), so it
-# is found by position: under the sheet's title "Модель", left of "Сохранить", above "Глубина рассуждений".
-- tapOn:
-    below: "Модель"
-    leftOf: "Сохранить"
-    above: "Глубина рассуждений"
+# The model id field by its name for TalkBack (ui/chat/ModelSheet.kt MODEL_ID_FIELD_LABEL, K21; K19 finding N3).
+- tapOn: "ID модели"
 - inputText: "golos-e2e-model"
 - tapOn: "Сохранить"
 - runFlow:
