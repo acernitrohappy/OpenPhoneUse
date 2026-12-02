@@ -141,6 +141,11 @@ class BankAppPolicyTest {
 
     private fun call(name: String, args: String) = InputItem.FunctionCall("c1", name, args)
 
+    /** The chat until the bank app is launched, the bank's screen after. */
+    private fun launchingBank() = FakeDeviceController(listOf(chatScreen)).also { dev ->
+        dev.snapshotHook = { if (dev.calls.any { it.startsWith("launchApp(") }) bankScreen else it }
+    }
+
     /** Nothing of the bank's screen reached the result: no text, no element, no picture. */
     private fun assertWithheld(result: ToolResult) {
         assertTrue(result.output, BankAppPolicy.userMessage() in result.output)
@@ -198,7 +203,7 @@ class BankAppPolicyTest {
     }
 
     @Test fun openingABankOnRequestWorksAndThenItsScreenIsWithheld() = runTest {
-        val dev = FakeDeviceController(listOf(chatScreen, bankScreen))
+        val dev = launchingBank()
         val executor = ToolExecutor(dev, FakeUserGate())
         val result = executor.execute(call("open_app", """{"package":"ru.sberbankmobile"}"""), TreeCompressor.compress(chatScreen))
         assertTrue(dev.calls.toString(), "launchApp(ru.sberbankmobile)" in dev.calls)
@@ -211,7 +216,7 @@ class BankAppPolicyTest {
 
     @Test fun aBatchStopsWhenItReachesABank() = runTest {
         // Open the bank, then tap in it: the open runs, the tap does not.
-        val dev = FakeDeviceController(listOf(chatScreen, bankScreen))
+        val dev = launchingBank()
         val current = TreeCompressor.compress(chatScreen)
         val result = ToolExecutor(dev, FakeUserGate()).execute(
             call("batch", """{"actions":[{"tool":"open_app","args":{"package":"ru.sberbankmobile"}},{"tool":"tap","args":{"x":540,"y":1100}}]}"""),
