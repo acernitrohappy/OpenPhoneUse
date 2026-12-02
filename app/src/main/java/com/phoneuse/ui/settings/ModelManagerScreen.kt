@@ -1,0 +1,406 @@
+package com.phoneuse.ui.settings
+
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.phoneuse.i18n.tr
+import com.phoneuse.model.manager.CatalogModel
+import com.phoneuse.model.manager.DeviceProfile
+import com.phoneuse.model.manager.FitWarning
+import com.phoneuse.model.manager.ModelCatalog
+import com.phoneuse.model.manager.ModelDownloader
+import com.phoneuse.model.manager.ModelManager
+import com.phoneuse.model.manager.ModelPurpose
+import com.phoneuse.model.manager.ModelStatus
+import com.phoneuse.model.manager.ProgressSteps
+import com.phoneuse.model.manager.WorkSnapshot
+import com.phoneuse.ui.chat.DeleteDialog
+import com.phoneuse.ui.theme.ButtonKind
+import com.phoneuse.ui.theme.IconBtn
+import com.phoneuse.ui.theme.PuButton
+import com.phoneuse.ui.theme.PuIcons
+import com.phoneuse.ui.theme.PuSwitch
+import com.phoneuse.ui.theme.pu
+import kotlinx.coroutines.launch
+
+/**
+ * Settings → local model → "Download a model": the catalog with what suits this phone, and for each model its size,
+ * status and Download / Cancel / Delete. Nothing is downloaded without the user's yes in a dialog that names the
+ * size and the source. A finished LLM is connected as the local model by the download job itself.
+ * For TalkBack: each button names its model, and the status line is a polite live region that changes only on a
+ * new phase or every 10 %, so progress is read out without flooding.
+ */
+@Composable
+fun ModelManagerScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val c = pu
+    val context = LocalContext.current
+    val profile = remember { DeviceProfile.read(context) }
+    val recommendation = remember(profile) { profile.recommend() }
+    var asking by remember { mutableStateOf<CatalogModel?>(null) }
+    var deleting by remember { mutableStateOf<Pair<CatalogModel, WorkSnapshot?>?>(null) }
+    var tick by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    Column(modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
+            Text(
+                tr("Download a model", "모델 다운로드"),
+                Modifier.weight(1f).semantics { heading() },
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.width(44.dp))
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                tr(
+                    "The app downloads the model from Hugging Face, checks the file and connects it. Only the file's address is sent: nothing about you or this phone. Wi-Fi only unless you allow mobile data.",
+                    "앱이 Hugging Face에서 모델을 내려받아 파일을 확인하고 연결해요. 파일 주소만 보내고 나나 휴대폰에 대한 정보는 보내지 않아요. 모바일 데이터를 허용하지 않으면 Wi-Fi에서만 받아요.",
+                ),
+                fontSize = 13.sp, lineHeight = 19.5.sp, color = c.textSub,
+            )
+            PhoneCard(profile, recommendation.model, recommendation.warnings)
+
+            for ((purpose, section) in listOf(
+                ModelPurpose.LLM to tr("Language model", "언어 모델"),
+                ModelPurpose.SPEECH_TO_TEXT to tr("Speech recognition", "음성 인식"),
+                ModelPurpose.TEXT_TO_SPEECH to tr("Voice", "음성"),
+            )) {
+                Text(section, Modifier.padding(top = 6.dp).semantics { heading() }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text2)
+                for (model in ModelCatalog.all.filter { it.purpose == purpose }) {
+                    ModelCard(
+                        model, profile,
+                        recommended = model == recommendation.model,
+                        tick = tick,
+                        onDownload = { asking = model },
+                        onCancel = { ModelManager.cancel(context, model); tick++ },
+                        onDelete = { work -> deleting = model to work },
+                    )
+                }
+            }
+        }
+    }
+
+    asking?.let { model ->
+        DownloadDialog(
+            model, profile,
+            onDownload = { wifiOnly ->
+                asking = null
+                ModelManager.start(context, model, wifiOnly)
+                tick++
+            },
+            onDismiss = { asking = null },
+        )
+    }
+    deleting?.let { (model, work) ->
+        DeleteDialog(
+            title = tr("Delete ${model.title}?", "${model.title}을(를) 삭제할까요?"),
+            body = if (model.purpose == ModelPurpose.LLM && ModelManager.isReady(context, model)) {
+                tr(
+                    "The local model stops working until you download or choose one again.",
+                    "모델을 다시 내려받거나 고를 때까지 로컬 모델을 쓸 수 없어요.",
+                )
+            } else {
+                tr("What was downloaded so far is removed.", "지금까지 내려받은 내용을 지워요.")
+            },
+            confirm = tr("Delete", "삭제"),
+            onConfirm = {
+                deleting = null
+                scope.launch {
+                    ModelManager.delete(context, model, work)
+                    tick++
+                }
+            },
+            onDismiss = { deleting = null },
+        )
+    }
+}
+
+@Composable
+private fun PhoneCard(profile: DeviceProfile, recommended: CatalogModel?, warnings: List<FitWarning>) {
+    val c = pu
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().background(c.surface, shape).border(1.dp, c.line, shape).padding(14.dp).semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(tr("This phone", "이 휴대폰"), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text)
+        Text(
+            tr(
+                "Memory ${profile.ramGb} GB · ${gb(profile.freeBytes)} free · ${profile.abis.firstOrNull().orEmpty()} · Android ${Build.VERSION.RELEASE}",
+                "메모리 ${profile.ramGb}GB · 여유 공간 ${gb(profile.freeBytes)} · ${profile.abis.firstOrNull().orEmpty()} · Android ${Build.VERSION.RELEASE}",
+            ),
+            fontSize = 13.sp, color = c.textSub,
+        )
+        recommended?.let {
+            Text(tr("Recommended: ${it.title}", "추천: ${it.title}"), fontSize = 14.sp, color = c.text)
+        }
+        recommended?.let { m -> for (w in warnings) Text(warningText(w, m, profile), fontSize = 13.sp, lineHeight = 19.sp, color = c.danger) }
+    }
+}
+
+@Composable
+private fun ModelCard(
+    model: CatalogModel,
+    profile: DeviceProfile,
+    recommended: Boolean,
+    tick: Int,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: (WorkSnapshot?) -> Unit,
+) {
+    val c = pu
+    val context = LocalContext.current
+    val workFlow = remember(model.id) { ModelManager.work(context, model) }
+    val work by workFlow.collectAsState(initial = null)
+    val status = remember(work, tick) { ModelManager.status(context, model, work) }
+    val warnings = remember(profile) { profile.fit(model).warnings }
+
+    // The spoken line: changes on a new phase, and while running only at every 10 %.
+    val steps = remember(model.id) { ProgressSteps(10) }
+    var spoken by remember(model.id) { mutableStateOf(statusText(model, status, null)) }
+    LaunchedEffect(status) {
+        val running = (status as? ModelStatus.Downloading)?.percent ?: (status as? ModelStatus.Verifying)?.percent
+        if (running == null) {
+            steps.reset()
+            spoken = statusText(model, status, null)
+        } else {
+            steps.next(running)?.let { spoken = statusText(model, status, it) }
+        }
+    }
+
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().background(c.surface, shape).border(1.dp, if (recommended) c.primary else c.line, shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(model.title, Modifier.semantics { heading() }, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text)
+            if (recommended) Text(tr("Recommended for this phone", "이 휴대폰에 추천"), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = c.primary)
+            Text(details(model), fontSize = 13.sp, color = c.textSub)
+            note(model)?.let { Text(it, fontSize = 13.sp, color = c.textSub) }
+            if (model.downloadable) for (w in warnings) Text(warningText(w, model, profile), fontSize = 13.sp, lineHeight = 19.sp, color = c.danger)
+        }
+        Text(
+            spoken,
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            fontSize = 13.5.sp, lineHeight = 19.sp,
+            color = if (status is ModelStatus.Failed) c.danger else c.text2,
+        )
+        val fraction = when (status) {
+            is ModelStatus.Downloading -> status.percent / 100f
+            is ModelStatus.Verifying -> status.percent / 100f
+            is ModelStatus.Waiting -> status.percent / 100f
+            else -> null
+        }
+        if (fraction != null) {
+            // Visual only: the live status line above says the same in 10 % steps.
+            Box(Modifier.fillMaxWidth().height(6.dp).background(c.line, RoundedCornerShape(3.dp)).clearAndSetSemantics {}) {
+                Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().background(c.primary, RoundedCornerShape(3.dp)))
+            }
+        }
+        val size = model.sizeBytes?.let { gb(it) }.orEmpty()
+        when (status) {
+            ModelStatus.Unavailable -> Unit
+            is ModelStatus.NotDownloaded, is ModelStatus.Failed -> {
+                val label = if (status is ModelStatus.Failed) tr("Try again", "다시 시도") else tr("Download", "다운로드")
+                PuButton(
+                    label, onDownload,
+                    Modifier.fillMaxWidth().semantics { contentDescription = "$label ${model.title}, $size" },
+                    kind = if (recommended) ButtonKind.PRIMARY else ButtonKind.OUTLINE,
+                )
+                val part = (status as? ModelStatus.NotDownloaded)?.partPercent ?: (status as? ModelStatus.Failed)?.partPercent ?: 0
+                if (part > 0 || status is ModelStatus.Failed) {
+                    DeleteButton(model, tr("Delete the downloaded part", "내려받은 부분 삭제")) { onDelete(work) }
+                }
+            }
+            is ModelStatus.Waiting, is ModelStatus.Downloading, is ModelStatus.Verifying -> {
+                val label = tr("Cancel download", "다운로드 취소")
+                PuButton(
+                    label, onCancel,
+                    Modifier.fillMaxWidth().semantics { contentDescription = tr("Cancel downloading ${model.title}", "${model.title} 다운로드 취소") },
+                    kind = ButtonKind.OUTLINE,
+                )
+            }
+            ModelStatus.Ready -> DeleteButton(model, tr("Delete", "삭제")) { onDelete(work) }
+        }
+    }
+}
+
+@Composable
+private fun DeleteButton(model: CatalogModel, label: String, onClick: () -> Unit) {
+    PuButton(
+        label, onClick,
+        Modifier.fillMaxWidth().semantics { contentDescription = "$label: ${model.title}" },
+        kind = ButtonKind.DANGER,
+    )
+}
+
+/** The consent dialog: size, source, license, what is sent, Wi-Fi only unless mobile data is allowed. */
+@Composable
+private fun DownloadDialog(model: CatalogModel, profile: DeviceProfile, onDownload: (wifiOnly: Boolean) -> Unit, onDismiss: () -> Unit) {
+    val c = pu
+    var mobile by remember { mutableStateOf(false) }
+    val warnings = remember(profile) { profile.fit(model).warnings }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        shape = RoundedCornerShape(22.dp),
+        title = { Text(tr("Download ${model.title}?", "${model.title}을(를) 내려받을까요?"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tr("Size: ${gb(model.sizeBytes ?: 0)}", "크기: ${gb(model.sizeBytes ?: 0)}"), fontSize = 14.5.sp, color = c.text2)
+                Text(tr("Source: Hugging Face, ${repoOf(model)}", "출처: Hugging Face, ${repoOf(model)}"), fontSize = 14.5.sp, color = c.text2)
+                model.license?.let { Text(tr("License: $it", "라이선스: $it"), fontSize = 14.5.sp, color = c.text2) }
+                Text(
+                    tr(
+                        "Only the file's address is sent: nothing about you or this phone. After downloading, the file is checked (SHA-256); a damaged file is deleted.",
+                        "파일 주소만 보내고 나나 휴대폰에 대한 정보는 보내지 않아요. 내려받은 뒤 파일을 확인(SHA-256)하고, 손상된 파일은 지워요.",
+                    ),
+                    fontSize = 14.sp, lineHeight = 20.sp, color = c.text2,
+                )
+                if (model.purpose == ModelPurpose.LLM) {
+                    Text(
+                        tr("When ready it becomes the local model, replacing the current one.", "준비되면 지금 모델 대신 로컬 모델로 연결돼요."),
+                        fontSize = 14.sp, lineHeight = 20.sp, color = c.text2,
+                    )
+                }
+                for (w in warnings) Text(warningText(w, model, profile), fontSize = 14.sp, lineHeight = 20.sp, color = c.danger)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(tr("Allow mobile data", "모바일 데이터 허용"), fontSize = 15.sp, color = c.text)
+                        Text(tr("Off: waits for Wi-Fi", "꺼짐: Wi-Fi를 기다려요"), fontSize = 12.sp, color = c.textSub)
+                    }
+                    PuSwitch(mobile, { mobile = it }, tr("Allow mobile data", "모바일 데이터 허용"))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onDownload(!mobile) }) { Text(tr("Download", "다운로드"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
+        },
+    )
+}
+
+/** The status line; [step] is the 10 % step to say while running (null: the current value). */
+private fun statusText(model: CatalogModel, status: ModelStatus, step: Int?): String = when (status) {
+    ModelStatus.Unavailable -> tr("Not available yet: the file details are not filled in", "아직 받을 수 없어요: 파일 정보가 없어요")
+    is ModelStatus.NotDownloaded ->
+        if (status.partPercent > 0) tr("Paused at ${status.partPercent}%", "${status.partPercent}%에서 멈춤") else tr("Not downloaded", "내려받지 않음")
+    is ModelStatus.Waiting -> {
+        val wait = if (status.wifiOnly) tr("Waiting for Wi-Fi", "Wi-Fi를 기다리는 중") else tr("Waiting for the network", "네트워크를 기다리는 중")
+        if (status.percent > 0) wait + tr(", ${status.percent}% downloaded", ", ${status.percent}% 받음") else wait
+    }
+    is ModelStatus.Downloading -> tr("Downloading ${model.title}: ${step ?: status.percent}%", "${model.title} 내려받는 중: ${step ?: status.percent}%")
+    is ModelStatus.Verifying -> tr("Checking the file: ${step ?: status.percent}%", "파일 확인 중: ${step ?: status.percent}%")
+    ModelStatus.Ready ->
+        if (model.purpose == ModelPurpose.LLM) tr("Ready: connected as the local model", "준비됨: 로컬 모델로 연결됨") else tr("Ready", "준비됨")
+    is ModelStatus.Failed -> failureText(status.code)
+}
+
+private fun failureText(code: String): String = when (code) {
+    ModelDownloader.NO_SPACE -> tr("Not downloaded: not enough free space", "내려받지 못했어요: 여유 공간이 부족해요")
+    ModelDownloader.CHECKSUM -> tr("The file was damaged and has been deleted. Try again.", "파일이 손상되어 지웠어요. 다시 시도해 주세요.")
+    ModelDownloader.WRONG_SIZE -> tr("The file on the server is not the expected one; nothing was connected.", "서버의 파일이 예상과 달라요. 연결하지 않았어요.")
+    ModelDownloader.BAD_SOURCE -> tr("The download went to an unexpected address and was stopped.", "예상하지 못한 주소로 이동해서 다운로드를 멈췄어요.")
+    ModelDownloader.HTTP -> tr("The server refused the download. Try again later.", "서버가 다운로드를 거부했어요. 나중에 다시 시도해 주세요.")
+    ModelDownloader.NETWORK -> tr("No connection. Try again later.", "연결이 없어요. 나중에 다시 시도해 주세요.")
+    ModelDownloader.NOT_DOWNLOADABLE -> tr("This model cannot be downloaded yet.", "이 모델은 아직 내려받을 수 없어요.")
+    else -> tr("The download failed.", "다운로드에 실패했어요.")
+}
+
+private fun warningText(w: FitWarning, model: CatalogModel, profile: DeviceProfile): String = when (w) {
+    FitWarning.LOW_MEMORY -> tr(
+        "This phone has ${profile.ramGb} GB of memory; the model is meant for ${model.minRamGb} GB or more. It may work slowly or not start.",
+        "이 휴대폰의 메모리는 ${profile.ramGb}GB이고 모델은 ${model.minRamGb}GB 이상용이에요. 느리거나 실행되지 않을 수 있어요.",
+    )
+    FitWarning.NOT_ENOUGH_SPACE -> tr(
+        "Not enough free space: the model needs ${gb((model.sizeBytes ?: 0) + DeviceProfile.SPARE_BYTES)}, ${gb(profile.freeBytes)} is free.",
+        "여유 공간이 부족해요: 모델에 ${gb((model.sizeBytes ?: 0) + DeviceProfile.SPARE_BYTES)} 필요하고 ${gb(profile.freeBytes)} 남아 있어요.",
+    )
+    FitWarning.UNSUPPORTED_ABI -> tr(
+        "The model engine may not support this phone's processor (${profile.abis.firstOrNull().orEmpty()}).",
+        "모델 엔진이 이 휴대폰의 프로세서(${profile.abis.firstOrNull().orEmpty()})를 지원하지 않을 수 있어요.",
+    )
+    FitWarning.OLD_ANDROID -> tr("This Android version is too old for the model.", "이 Android 버전은 모델에 너무 오래됐어요.")
+}
+
+private fun details(model: CatalogModel): String {
+    val parts = mutableListOf<String>()
+    model.sizeBytes?.let { parts += gb(it) }
+    parts += model.languages.joinToString(", ") { languageName(it) }
+    model.license?.let { parts += it }
+    return parts.joinToString(" · ")
+}
+
+private fun note(model: CatalogModel): String? = when (model.id) {
+    ModelCatalog.GEMMA4_E2B.id -> tr("Faster. For phones with 8 GB of memory or more.", "더 빨라요. 메모리 8GB 이상인 휴대폰용이에요.")
+    ModelCatalog.GEMMA4_E4B.id -> tr("Smarter but slower. For phones with 12 GB of memory or more.", "더 똑똑하지만 느려요. 메모리 12GB 이상인 휴대폰용이에요.")
+    else -> if (!model.downloadable) tr("Will be added in a later version.", "다음 버전에서 추가돼요.") else null
+}
+
+private fun languageName(code: String): String = when (code) {
+    ModelCatalog.ANY_LANGUAGE -> tr("Many languages, including Russian", "러시아어를 포함한 여러 언어")
+    "ru" -> tr("Russian", "러시아어")
+    "en" -> tr("English", "영어")
+    "ko" -> tr("Korean", "한국어")
+    else -> code
+}
+
+/** "litert-community/gemma-4-E2B-it-litert-lm" from the model's address. */
+private fun repoOf(model: CatalogModel): String =
+    model.url.orEmpty().substringAfter(".co/", "").substringBefore("/resolve/").ifEmpty { model.url.orEmpty() }
+
+private fun gb(bytes: Long): String = "%.2f GB".format(bytes / 1_000_000_000.0)
