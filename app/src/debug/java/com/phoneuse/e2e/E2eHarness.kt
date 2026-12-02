@@ -114,15 +114,18 @@ object E2eHarness {
     private suspend fun run(app: Context, task: String) {
         val runner = AppGraph.runner
         val startedAt = System.currentTimeMillis()
+        val before = runner.activeConversation.value
         val ok = withContextMain { runner.send(null, task, Source.APP) }
         write(app, buildJsonObject { put("ev", "run_start"); put("started", ok); put("task", task) })
         if (!ok) return
         // The rest outlives the broadcast: wait for the run to end, then journal its stored reply.
         scope.launch {
             withTimeoutOrNull(START_WAIT_MS) { runner.running.first { it } }
-            val conversation = runner.activeConversation.value
+            // The run picks its (new) conversation once its provider is chosen, a moment after it started.
+            var conversation = withTimeoutOrNull(START_WAIT_MS) { runner.activeConversation.first { it != null && it != before } }
             runner.running.first { !it }
             val end = System.currentTimeMillis()
+            if (conversation == null) conversation = AppGraph.chats.conversations().first().maxByOrNull { it.updatedAt }?.id
             var reply: String? = null
             var steps: List<String> = emptyList()
             // The reply is written as the run ends; give the write a moment.

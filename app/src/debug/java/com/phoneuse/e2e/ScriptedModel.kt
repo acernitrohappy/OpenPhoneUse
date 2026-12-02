@@ -117,6 +117,11 @@ class ScriptedModelClient(
     private var requests = 0
     private var ended = false
 
+    // The calls of the last turn, and whether it was a recheck: the engine may drop a turn (the screen changed while
+    // it was "deciding", see AgentLoop's speculation) and ask again, and a dropped turn does not count as sent.
+    private var lastCalls: Set<String> = emptySet()
+    private var lastWasRecheck = false
+
     override suspend fun next(
         instructions: String,
         input: List<InputItem>,
@@ -130,6 +135,11 @@ class ScriptedModelClient(
             return ModelTurn("", emptyList(), null)
         }
         val request = ++requests
+        if (lastCalls.isNotEmpty() && input.none { it is InputItem.FunctionCall && it.callId in lastCalls }) {
+            if (lastWasRecheck) rechecks = (rechecks - 1).coerceAtLeast(0) else sent = (sent - 1).coerceAtLeast(0)
+            journal(event("dropped") { put("request", request); put("step", index) })
+        }
+        lastCalls = emptySet()
         val output = lastOutput(input)
         val screen = lastScreen(input)
         journal(
@@ -162,7 +172,7 @@ class ScriptedModelClient(
                     if (rechecks < step.recheck && "wait" in names) {
                         rechecks++
                         journal(event("recheck") { put("step", index); put("why", problem.take(300)) })
-                        return turn(request, null, listOf("wait" to buildJsonObject { put("ms", RECHECK_MS) }))
+                        return turn(request, null, listOf("wait" to buildJsonObject { put("ms", RECHECK_MS) })).also { lastWasRecheck = true }
                     }
                     if (step.optional) {
                         journal(event("skip") { put("step", index); put("why", problem.take(300)) })
@@ -191,7 +201,7 @@ class ScriptedModelClient(
                 sleep(step.delayMs)
             }
             sent++
-            return turn(request, step.text, calls)
+            return turn(request, step.text, calls).also { lastWasRecheck = false }
         }
     }
 
@@ -203,6 +213,7 @@ class ScriptedModelClient(
 
     private fun turn(request: Int, text: String?, calls: List<Pair<String, JsonObject>>): ModelTurn {
         val items = calls.mapIndexed { i, (name, args) -> InputItem.FunctionCall("k22-$request-$i", name, args.toString()) }
+        lastCalls = items.map { it.callId }.toSet()
         journal(
             event("turn") {
                 put("request", request)

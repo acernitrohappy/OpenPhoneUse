@@ -253,12 +253,32 @@ class Scenario:
                 f.write(json.dumps(e, ensure_ascii=False) + "\n")
         with open(os.path.join(self.dir, "logcat.txt"), "w", encoding="utf-8") as f:
             f.write(self.logcat)
+        self.print_journal()
         try:
             png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=30).stdout
             with open(os.path.join(self.dir, "screen.png"), "wb") as f:
                 f.write(png)
         except (subprocess.TimeoutExpired, OSError):
             pass
+
+    def print_journal(self, limit=40):
+        """The journal, short, in the run's log (the artifact has it whole)."""
+        print(f"   journal ({len(self.events)} events):", flush=True)
+        for e in self.events[-limit:]:
+            ev = e.get("ev")
+            if ev == "request":
+                head = (e.get("output") or "").replace("\n", " | ")[:240]
+                print(f"     request {e.get('request')} step {e.get('step')}: {head}", flush=True)
+            elif ev == "turn":
+                calls = ", ".join(f"{c.get('name')} {str(c.get('args'))[:120]}" for c in e.get("calls") or [])
+                print(f"     turn {e.get('request')} step {e.get('step')}: {calls} {str(e.get('text') or '')[:120]} {e.get('ms', '')}", flush=True)
+            elif ev == "run_end":
+                print(f"     run_end {e.get('seconds')} s conversation {e.get('conversation')}: {str(e.get('reply'))[:300]!r}", flush=True)
+            else:
+                rest = {k: (str(v)[:200]) for k, v in e.items() if k not in ("ev", "t", "script", "screen")}
+                print(f"     {ev}: {rest}", flush=True)
+        for t in trace_calls(self.logcat)[-15:]:
+            print(f"     PU_TRACE step={t[1]} {t[2]} {t[3][:100]} -> {t[4][:160]}", flush=True)
 
     def mismatches(self):
         return events_of(self.events, "mismatch")
@@ -306,8 +326,9 @@ def script(name, values):
 
     def sub(x):
         if isinstance(x, str):
-            for k, v in values.items():
-                x = x.replace("$" + k, v)
+            # Longest name first: $SMS_TEXT_PART before $SMS_TEXT before $SMS.
+            for k in sorted(values, key=len, reverse=True):
+                x = x.replace("$" + k, values[k])
             return x
         if isinstance(x, list):
             return [sub(i) for i in x]
