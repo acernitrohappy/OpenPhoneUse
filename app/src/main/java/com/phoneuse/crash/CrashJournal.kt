@@ -218,10 +218,10 @@ class CrashJournal(
 
         /** Model and firmware: ColorOS builds differ by their display id (Build.DISPLAY). */
         private fun deviceLine(): String {
-            val v = android.os.Build.VERSION
-            return "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (${android.os.Build.DEVICE}); " +
-                "firmware ${android.os.Build.DISPLAY}; Android ${v.RELEASE} (API ${v.SDK_INT}), patch ${v.SECURITY_PATCH}, " +
-                "build ${v.INCREMENTAL}"
+            val b = android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " (" + android.os.Build.DEVICE + ")"
+            return "$b; firmware ${android.os.Build.DISPLAY}; Android ${android.os.Build.VERSION.RELEASE} " +
+                "(API ${android.os.Build.VERSION.SDK_INT}), patch ${android.os.Build.VERSION.SECURITY_PATCH}, " +
+                "build ${android.os.Build.VERSION.INCREMENTAL}"
         }
     }
 }
