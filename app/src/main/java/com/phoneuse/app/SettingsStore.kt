@@ -214,7 +214,8 @@ class SettingsStore internal constructor(
      * (voice/VoiceEngines), never by the system's recognizer or voice, which on many phones send audio to a server.
      * Without a local model there is then no voice input, and the app says to download one. Off by default.
      */
-    val localVoiceOnly: Flow<Boolean> = store.data.map { it[LOCAL_VOICE_ONLY] ?: false }
+    /** Settings "Only local voice": on until the user turns it off (K20, audit finding 5). */
+    val localVoiceOnly: Flow<Boolean> = store.data.map { it[LOCAL_VOICE_ONLY] ?: LOCAL_VOICE_ONLY_DEFAULT }
 
     /**
      * Settings "App language": the language chosen in the app, or null to follow the device. Android 13+ keeps the
@@ -362,6 +363,13 @@ class SettingsStore internal constructor(
     /** Whether the one-time notice about notification analysis was shown. */
     val understandNoticeShown: Flow<Boolean> = store.data.map { it[UNDERSTAND_NOTICE] ?: false }
 
+    /** The one-time offer to download the voice models was answered (K20, see voice/VoiceModelsNotice). */
+    val voiceModelsNoticeShown: Flow<Boolean> = store.data.map { it[VOICE_MODELS_NOTICE] ?: false }
+
+    suspend fun markVoiceModelsNoticeShown() {
+        store.edit { it[VOICE_MODELS_NOTICE] = true }
+    }
+
     suspend fun markUnderstandNoticeShown() {
         store.edit { it[UNDERSTAND_NOTICE] = true }
     }
@@ -479,6 +487,8 @@ class SettingsStore internal constructor(
     companion object {
         const val DEFAULT_MODEL = "gpt-6.1-terra"
         const val DEFAULT_FAST_MODE = true
+        /** "Only local voice" until the user turns it off (K20, audit finding 5). */
+        const val LOCAL_VOICE_ONLY_DEFAULT = true
         /** Dictation follows the device language until the user picks one. */
         val DEFAULT_VOICE_LANGUAGE: VoiceLanguage = VoiceLanguage.SYSTEM
         /** The lighter preset routines use when "루틴은 가벼운 모델로" is on. */
@@ -527,6 +537,7 @@ class SettingsStore internal constructor(
         private val RISK_JUDGE = booleanPreferencesKey("risk_judge")
         private val UNDERSTAND_NOTIFICATIONS = booleanPreferencesKey("understand_notifications")
         private val UNDERSTAND_NOTICE = booleanPreferencesKey("understand_notice_shown")
+        private val VOICE_MODELS_NOTICE = booleanPreferencesKey("voice_models_notice_shown")
         private val ASSIST_ACTION = stringPreferencesKey("assist_action")
         private val CONTROL_SPEED = stringPreferencesKey("control_speed")
         private val SUMMARY_MINUTE = intPreferencesKey("summary_minute")

@@ -17,16 +17,16 @@ object CloudPrivacyText {
 
     val SUBTITLE: String
         get() = tr(
-            "Off: tasks run only on the local model. On: a task sends your request and the screen to the provider's servers, and notifications, messages, contacts, calendar, files or memory only after you confirm. Background features stay on the phone either way",
-            "끄면 작업은 로컬 모델에서만 실행돼요. 켜면 작업이 요청과 화면을 제공사 서버로 보내고, 알림·메시지·연락처·캘린더·파일·기억은 확인을 받은 뒤에만 보내요. 백그라운드 기능은 어느 쪽이든 휴대폰에서만 돌아가요",
+            "Off: tasks run only on the local model. On: a task sends your request to the provider's servers; the screen of each app only after you confirm it for that app, and never the screens of messengers, text messages, phone, contacts, gallery, mail, banking apps or the notification shade; notifications, messages, contacts, calendar, files or memory only after you confirm. Background features stay on the phone either way",
+            "끄면 작업은 로컬 모델에서만 실행돼요. 켜면 작업이 요청을 제공사 서버로 보내요. 앱 화면은 앱마다 확인을 받은 뒤에만 보내고, 메신저·문자·전화·연락처·갤러리·메일·금융 앱과 알림창 화면은 보내지 않아요. 알림·메시지·연락처·캘린더·파일·기억은 확인을 받은 뒤에만 보내요. 백그라운드 기능은 어느 쪽이든 휴대폰에서만 돌아가요",
         )
 
     val WARNING_TITLE: String get() = tr("Allow the cloud model?", "클라우드 모델을 허용할까요?")
 
     val WARNING: String
         get() = tr(
-            "Your requests and what is on the screen while a task runs will go to the servers of the model provider (OpenAI, Anthropic, Google, xAI or the server you set), and so will notifications, messages, contacts, calendar, files and memory each time you confirm it on a card. The provider's own rules apply to what it gets. Background features (notification analysis, the widget brief, side-button suggestions, the weather line, routines started by notifications) still run only on the local model.",
-            "작업하는 동안의 요청과 화면 내용이 모델 제공사(OpenAI, Anthropic, Google, xAI 또는 설정한 서버)의 서버로 가요. 알림·메시지·연락처·캘린더·파일·기억도 카드에서 확인할 때마다 보내져요. 보낸 내용에는 제공사의 정책이 적용돼요. 백그라운드 기능(알림 분석, 위젯 브리핑, 측면 버튼 제안, 날씨, 알림으로 시작되는 루틴)은 계속 로컬 모델에서만 실행돼요.",
+            "Your requests while a task runs will go to the servers of the model provider (OpenAI, Anthropic, Google, xAI or the server you set), and so will the screen of each app you allow on its card, and notifications, messages, contacts, calendar, files and memory each time you confirm it on a card. The screens of messengers, text messages, phone, contacts, gallery, mail, banking apps and the notification shade are never sent. The provider's own rules apply to what it gets. Background features (notification analysis, the widget brief, side-button suggestions, the weather line, routines started by notifications) still run only on the local model.",
+            "작업하는 동안의 요청이 모델 제공사(OpenAI, Anthropic, Google, xAI 또는 설정한 서버)의 서버로 가요. 카드에서 허용한 앱의 화면과, 카드에서 확인할 때마다 알림·메시지·연락처·캘린더·파일·기억도 보내져요. 메신저·문자·전화·연락처·갤러리·메일·금융 앱과 알림창 화면은 보내지 않아요. 보낸 내용에는 제공사의 정책이 적용돼요. 백그라운드 기능(알림 분석, 위젯 브리핑, 측면 버튼 제안, 날씨, 알림으로 시작되는 루틴)은 계속 로컬 모델에서만 실행돼요.",
         )
 
     val ALLOW: String get() = tr("Allow the cloud", "클라우드 허용")

@@ -14,7 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** K12: Settings "Only local voice" is off until the user turns it on, and is saved. */
+/** K12: Settings "Only local voice" is saved. K20 (audit finding 5): it is on until the user turns it off (was off). */
 class LocalVoiceOnlySettingTest {
     private class MemoryPrefs : DataStore<Preferences> {
         private val state = MutableStateFlow(emptyPreferences())
@@ -29,12 +29,23 @@ class LocalVoiceOnlySettingTest {
         override fun open(sealed: String): String? = sealed
     }
 
-    @Test fun offByDefaultAndSaved() = runBlocking {
+    @Test fun onByDefaultAndSaved() = runBlocking {
         val settings = SettingsStore(MemoryPrefs(), box)
-        assertFalse(settings.localVoiceOnly.first())
-        settings.setLocalVoiceOnly(true)
         assertTrue(settings.localVoiceOnly.first())
         settings.setLocalVoiceOnly(false)
         assertFalse(settings.localVoiceOnly.first())
+        settings.setLocalVoiceOnly(true)
+        assertTrue(settings.localVoiceOnly.first())
+    }
+
+    @Test fun theVoiceModelsAreOfferedOnceWhileThereAreNone() = runBlocking {
+        val settings = SettingsStore(MemoryPrefs(), box)
+        assertFalse(settings.voiceModelsNoticeShown.first())
+        assertTrue(com.phoneuse.voice.VoiceModelsNotice.show(settings.localVoiceOnly.first(), hasLocalRecognizer = false, shown = false))
+        assertFalse(com.phoneuse.voice.VoiceModelsNotice.show(true, hasLocalRecognizer = true, shown = false))
+        assertFalse(com.phoneuse.voice.VoiceModelsNotice.show(false, hasLocalRecognizer = false, shown = false))
+        settings.markVoiceModelsNoticeShown()
+        assertTrue(settings.voiceModelsNoticeShown.first())
+        assertFalse(com.phoneuse.voice.VoiceModelsNotice.show(true, hasLocalRecognizer = false, shown = settings.voiceModelsNoticeShown.first()))
     }
 }

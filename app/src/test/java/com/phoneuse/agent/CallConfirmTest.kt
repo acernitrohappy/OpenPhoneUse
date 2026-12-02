@@ -67,14 +67,15 @@ class CallConfirmTest {
         assertTrue(ex.call("Мама").output.startsWith("CANCELLED"))
         assertTrue(dialled.isEmpty())
         val expected = CallTool.confirmSummary(Recipient.Found("+359888123456", "Мама", "Мама"))
-        assertEquals(listOf(RiskCategory.SEND to expected), gate.confirms)
+        // K20: a call is its own category, CALL (button only, never inline in a notification).
+        assertEquals(listOf(RiskCategory.CALL to expected), gate.confirms)
         // What the card shows and what the voice says: the contact and the number.
-        val card = confirmCopy(RiskCategory.SEND, expected)
+        val card = confirmCopy(RiskCategory.CALL, expected)
         assertEquals("Позвонить: Мама?", card.question)
         assertEquals(listOf("+359888123456"), card.details)
         assertEquals(
-            "Позвонить. Кому: Мама (+3 5 9 8 8 8 1 2 3 4 5 6). Подтверждаете? Скажите да, нет или стоп.",
-            ConfirmSpeech.prompt(RiskCategory.SEND, expected, SpeechLang.RU),
+            "Позвонить. Кому: Мама (+3 5 9 8 8 8 1 2 3 4 5 6). Это подтверждается только кнопкой на экране. Чтобы отменить, скажите нет или стоп.",
+            ConfirmSpeech.prompt(RiskCategory.CALL, expected, SpeechLang.RU),
         )
         // "Да" places it, to that number.
         gate.confirmResult = true
@@ -91,7 +92,7 @@ class CallConfirmTest {
         assertTrue(ex.userAskedCall(listOf("Mom"), "+359888123456"))
         gate.confirmResult = false
         assertTrue(ex.call("Mom").output.startsWith("CANCELLED"))
-        assertEquals(listOf(RiskCategory.SEND to CallTool.confirmSummary(Recipient.Found("+359888123456", "Mom", "Mom"))), gate.confirms)
+        assertEquals(listOf(RiskCategory.CALL to CallTool.confirmSummary(Recipient.Found("+359888123456", "Mom", "Mom"))), gate.confirms)
         assertTrue(dialled.isEmpty())
     }
 
@@ -99,7 +100,7 @@ class CallConfirmTest {
         val ex = said("Позвони на +359 888 123 456")
         gate.confirmResult = false
         assertTrue(ex.call("+359888123456").output.startsWith("CANCELLED"))
-        assertEquals(listOf(RiskCategory.SEND to CallTool.confirmSummary(Recipient.Found("+359888123456"))), gate.confirms)
+        assertEquals(listOf(RiskCategory.CALL to CallTool.confirmSummary(Recipient.Found("+359888123456"))), gate.confirms)
         assertTrue(dialled.isEmpty())
     }
 
@@ -118,7 +119,7 @@ class CallConfirmTest {
         // Once the user has picked one, the call by its number gets the card like any other.
         gate.confirmResult = false
         assertTrue(ex.call("+359888222222").output.startsWith("CANCELLED"))
-        assertEquals(listOf(RiskCategory.SEND to CallTool.confirmSummary(Recipient.Found("+359888222222"))), gate.confirms)
+        assertEquals(listOf(RiskCategory.CALL to CallTool.confirmSummary(Recipient.Found("+359888222222"))), gate.confirms)
         assertTrue(dialled.isEmpty())
     }
 

@@ -52,6 +52,7 @@ fun RiskCategory.look(c: PuColors): CategoryLook = when (this) {
     RiskCategory.DELETE -> CategoryLook(PuIcons.Trash, c.danger, c.dangerSoft, c.dangerBorder, true)
     RiskCategory.SEND -> CategoryLook(PuIcons.Plane, c.accentText, c.accentSoft, c.accentBorder, false)
     RiskCategory.CHANGE -> CategoryLook(PuIcons.Gear, c.accentText, c.accentSoft, c.accentBorder, false)
+    RiskCategory.CALL -> CategoryLook(PuIcons.Phone, c.secure, c.secureSoft, c.secureBorder, false)
 }
 
 /** The floating card shell: white, 22dp corners, soft shadow. */

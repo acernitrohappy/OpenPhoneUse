@@ -11,7 +11,8 @@ data class ResolvedPlace(val lat: Double, val lng: Double, val from: String, val
 
 /**
  * "회사 도착하면…": a place name becomes coordinates from the user's PLACE memories first (coordinates written in
- * the memory, or its address geocoded), else from a geocode of the name itself.
+ * the memory, or the address in it geocoded; the memory's whole text never goes to the map search, K20), else from a
+ * geocode of the name itself.
  */
 class PlaceResolver(private val places: PlaceSearch?, private val memories: MemoryStore?) {
     suspend fun resolve(name: String): ResolvedPlace? {
@@ -23,16 +24,18 @@ class PlaceResolver(private val places: PlaceSearch?, private val memories: Memo
             null
         }
         if (memory != null) {
-            val address = address(memory.text, name)
+            // Without the name as written, address() would give the memory's whole text: then there is no address.
+            val address = if (memory.text.contains(name)) address(memory.text, name) else null
             COORDS.find(memory.text)?.let { m ->
                 val lat = m.groupValues[1].toDouble()
                 val lng = m.groupValues[2].toDouble()
                 if (lat in -90.0..90.0 && lng in -180.0..180.0) return ResolvedPlace(lat, lng, FROM_MEMORY, address)
             }
+            // K20 (audit finding 6): only the address part goes to the map search, never the memory's own text
+            // ("Дом: ул. Ленина, 5, код домофона 12"); a memory without an address is looked up by the name alone.
             val search = places ?: return null
-            for (q in listOfNotNull(address, memory.text).distinct()) {
-                val hit = search(search, q) ?: continue
-                return ResolvedPlace(hit.lat, hit.lng, FROM_MEMORY, address ?: hit.address)
+            if (address != null) {
+                search(search, address)?.let { hit -> return ResolvedPlace(hit.lat, hit.lng, FROM_MEMORY, address) }
             }
         }
         val search = places ?: return null

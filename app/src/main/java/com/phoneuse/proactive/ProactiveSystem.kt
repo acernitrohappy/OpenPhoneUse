@@ -295,6 +295,8 @@ class ProactiveSystem private constructor(private val app: Context) {
      */
     private suspend fun estimate(events: List<UpcomingEvent>) {
         if (events.isEmpty()) return
+        // K20: an event's place goes to the map server only with "Look up places on the internet" on.
+        if (!BackgroundGeo.travel(prefs.backgroundGeocode)) return
         val location = AndroidLocationSource(app)
         if (!location.hasPermission() || !location.isEnabled()) return
         val here = safe { withTimeoutOrNull(LOCATION_TIMEOUT_MS) { location.current() } } ?: return
@@ -329,15 +331,19 @@ class ProactiveSystem private constructor(private val app: Context) {
         if (!settings.webSearch.first()) return null
         val location = AndroidLocationSource(app)
         if (!location.hasPermission() || !location.isEnabled()) return null
-        val here = withTimeoutOrNull(LOCATION_TIMEOUT_MS) { location.current() } ?: return null
-        // About a kilometre is plenty for the city and district, which is all that is used.
-        // Korean on purpose: the area only feeds the weather model call, and BriefingText.area cuts Korean 구/군/시/도 suffixes.
-        val area = BriefingText.area(AndroidPhone.geocoder(AppGraph.http).reverse(BriefingText.coarse(here.lat), BriefingText.coarse(here.lng), lang = "ko"))
-            ?: return null
-        val backend = AppGraph.runner.automaticBackend() ?: return null
         val options = ModelOptions(settings.routineModel.first(), settings.fastMode.first(), "low", webSearch = true)
-        // K08: only the on-phone model; the district and the date never go to a cloud provider.
-        val model = com.phoneuse.privacy.BackgroundModels.weather(backend, options, AppGraph.http) ?: return null
+        // K08: only the on-phone model; the district and the date never go to a cloud provider. K20: the setting and
+        // that model come first, so the area is not looked up for nothing (BackgroundGeo).
+        val (model, area) = BackgroundGeo.weather(
+            prefs.backgroundGeocode,
+            model = { com.phoneuse.privacy.BackgroundModels.weather(AppGraph.runner.automaticBackend(), options, AppGraph.http) },
+            area = {
+                val here = withTimeoutOrNull(LOCATION_TIMEOUT_MS) { location.current() }
+                // About a kilometre is plenty for the city and district, which is all that is used. Korean on purpose:
+                // the area only feeds the weather model call, and BriefingText.area cuts Korean 구/군/시/도 suffixes.
+                here?.let { BriefingText.area(AndroidPhone.geocoder(AppGraph.http).reverse(BriefingText.coarse(it.lat), BriefingText.coarse(it.lng), lang = "ko")) }
+            },
+        ) ?: return null
         // No function tools: the answer can only be text, and it is only shown.
         val turn = model.next(BriefingText.WEATHER_INSTRUCTIONS, listOf(InputItem.UserText(BriefingText.weatherAsk(area, now.toLocalDate()))), emptyList())
         AppGraph.usage.record(RequestKind.ROUTINE)

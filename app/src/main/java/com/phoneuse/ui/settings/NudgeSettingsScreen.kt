@@ -138,6 +138,21 @@ fun NudgeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     ) { on -> changed { system.prefs.setEnabled(kind, on) } }
                 }
             }
+            // K20 (audit finding 6): background map lookups only after the user turns them on.
+            var geocode by remember { mutableStateOf(system.prefs.backgroundGeocode) }
+            Group {
+                SwitchLine(
+                    tr("Look up places on the internet", "인터넷에서 장소 찾기"),
+                    tr(
+                        "For leave times and the briefing's weather, an event's place or your area goes to OpenStreetMap (Nominatim). Off: nothing is looked up in the background.",
+                        "출발 시간과 브리핑 날씨를 위해 일정 장소나 지역을 OpenStreetMap(Nominatim)으로 보내요. 끄면 백그라운드에서 아무것도 찾지 않아요.",
+                    ),
+                    geocode,
+                ) { on ->
+                    geocode = on
+                    changed { system.prefs.backgroundGeocode = on }
+                }
+            }
             Text(tr("Do not disturb", "방해하지 않기"), Modifier.padding(start = 4.dp, top = 6.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.textSub)
             Group {
                 ValueLine(tr("Quiet hours", "조용한 시간"), quietLabel(quiet), first = true) { dialog = NudgeDialog.QUIET }
@@ -242,6 +257,23 @@ private fun KindRow(
             )
         }
         PuSwitch(checked, onChange, "${kind.label} ${if (checked) tr("on", "켜짐") else tr("off", "꺼짐")}")
+    }
+}
+
+@Composable
+private fun SwitchLine(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val c = pu
+    Divider(true)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = c.text)
+            Text(sub, Modifier.padding(top = 2.dp), fontSize = 12.sp, lineHeight = 17.sp, color = c.textSub)
+        }
+        PuSwitch(checked, onChange, "$title ${if (checked) tr("on", "켜짐") else tr("off", "꺼짐")}")
     }
 }
 

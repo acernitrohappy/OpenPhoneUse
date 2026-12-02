@@ -2,12 +2,10 @@ package com.phoneuse.voice
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.speech.RecognitionService
-import android.speech.SpeechRecognizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +38,8 @@ class VoiceRecognizer(
         engines,
         systemAvailable = { systemEngine != VoiceEngine.Dialog },
         local = { model, fallback -> SherpaSpeechToText(context, model, fallback = fallback, onBroken = engines::markBroken) },
-        system = { SystemSpeechToText(context, systemEngine) },
+        // While "Only local voice" is on, the one system recognizer allowed is the on-device one (K20).
+        system = { SystemSpeechToText(context, if (engines.onlyLocal) VoiceEngine.OnDevice else systemEngine) },
     )
 
     /** Bumped by every start and cancel, so callbacks from an older session are ignored. */
@@ -56,7 +55,7 @@ class VoiceRecognizer(
         get() = engineFor(engines.canListenLocally(), engines.onlyLocal) { systemEngine }
 
     /** "Only local voice" is on and no language has a usable model: nothing can listen. */
-    val needsModel: Boolean get() = engines.onlyLocal && !engines.canListenLocally()
+    val needsModel: Boolean get() = engines.onlyLocal && !engines.canListenLocally() && !engines.onDeviceListening
 
     fun start(languageTag: String) {
         val id = ++session
@@ -217,9 +216,7 @@ class VoiceRecognizer(
                 context.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
                     .mapNotNull { it.serviceInfo?.let { s -> s.packageName to s.name } }
             }.getOrDefault(emptyList())
-            val onDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
-            return pickVoiceEngine(services, context.packageName, onDevice)
+            return pickVoiceEngine(services, context.packageName, VoiceEngines.onDeviceAvailable(context))
         }
     }
 }

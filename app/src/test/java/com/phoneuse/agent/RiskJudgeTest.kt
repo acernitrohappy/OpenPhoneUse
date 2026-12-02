@@ -36,11 +36,37 @@ class RiskJudgeTest {
         assertEquals(RiskCategory.MONEY, RiskCombine.combine(strongMoney, ai(RiskCategory.SEND)))
     }
 
-    @Test fun weakKeywordIsClearedByTheJudge() {
-        assertNull(RiskCombine.combine(weakMoney, ai(null)))
-        assertNull(RiskCombine.combine(RiskMatch(RiskCategory.SEND, false), ai(RiskCategory.CHANGE)))
+    // K20 (audit finding 2): a judgment without risk is no opinion; only an explicit "none" clears, and only a weak SEND.
+    private fun none() = RiskJudge.Judgment(null, null, none = true)
+
+    @Test fun weakKeywordStandsWithoutAnExplicitNone() {
+        // Before K20 a missing risk cleared these: "Пополнить", "Оформить подписку" went without a card.
+        assertEquals(RiskCategory.MONEY, RiskCombine.combine(weakMoney, ai(null)))
+        assertEquals(RiskCategory.SEND, RiskCombine.combine(RiskMatch(RiskCategory.SEND, false), ai(null)))
+        assertEquals(RiskCategory.SEND, RiskCombine.combine(RiskMatch(RiskCategory.SEND, false), ai(RiskCategory.CHANGE)))
         assertEquals(RiskCategory.MONEY, RiskCombine.combine(weakMoney, ai(RiskCategory.SEND)))
         assertEquals(RiskCategory.SECURITY, RiskCombine.combine(RiskMatch(RiskCategory.SEND, false), ai(RiskCategory.SECURITY)))
+    }
+
+    @Test fun explicitNoneClearsOnlyAWeakSend() {
+        assertNull(RiskCombine.combine(RiskMatch(RiskCategory.SEND, false), none()))
+        // Never a weak MONEY, SECURITY or DELETE, and never a strong match or a call.
+        assertEquals(RiskCategory.MONEY, RiskCombine.combine(weakMoney, none()))
+        assertEquals(RiskCategory.SECURITY, RiskCombine.combine(RiskMatch(RiskCategory.SECURITY, false), none()))
+        assertEquals(RiskCategory.DELETE, RiskCombine.combine(RiskMatch(RiskCategory.DELETE, false), none()))
+        assertEquals(RiskCategory.SEND, RiskCombine.combine(RiskMatch(RiskCategory.SEND, true), none()))
+        assertEquals(RiskCategory.CALL, RiskCombine.combine(RiskMatch(RiskCategory.CALL, true), none()))
+        assertTrue(RiskJudge.fromArgs(args("""{"index":1,"risk":"none"}""")).none)
+        assertFalse(RiskJudge.fromArgs(args("""{"index":1}""")).none)
+    }
+
+    @Test fun weakMoneyWordsAskWithoutARiskArgument() {
+        // The audit's list: tap with no risk argument at all, inline risk on.
+        for (label in listOf("Пополнить", "Оформить подписку", "Заказать", "Оформить заказ", "Checkout", "Subscribe now", "Start free trial")) {
+            assertEquals(label, RiskCategory.MONEY, RiskCombine.combine(RiskGuard.match(label, "com.app"), RiskJudge.fromArgs(args("""{"index":1}"""))))
+        }
+        assertEquals(RiskCategory.SEND, RiskCombine.combine(RiskGuard.match("Переслать", "com.app"), RiskJudge.fromArgs(args("""{"index":1}"""))))
+        assertEquals(RiskCategory.SECURITY, RiskCombine.combine(RiskGuard.match("Разрешить доступ", "com.app"), RiskJudge.fromArgs(args("""{"index":1}"""))))
     }
 
     @Test fun judgeAddsRiskWhereTheKeywordsSawNone() {
@@ -170,12 +196,21 @@ class RiskJudgeTest {
         assertEquals(RiskCategory.MONEY, r.gate.confirms.single().first)
     }
 
-    @Test fun weakKeywordWithNoDeclarationTapsWithoutACard() = runTest {
-        val s = snap(node("Orders", 100))
+    @Test fun weakKeywordWithNoDeclarationAsks() = runTest {
+        // K20: was "taps without a card"; a missing risk is no longer read as harmless.
+        val s = snap(node("Пополнить", 100))
         val r = rig(s)
-        assertTrue(r.ex.execute(call("tap", """{"index":1}"""), screenOf(s)).output.startsWith("OK"))
+        r.gate.confirmResult = false
+        assertEquals("CANCELLED by user", r.ex.execute(call("tap", """{"index":1}"""), screenOf(s)).output)
+        assertEquals(RiskCategory.MONEY, r.gate.confirms.single().first)
+        assertTrue(r.dev.calls.none { it.startsWith("tap") })
+    }
+
+    @Test fun weakSendWithAnExplicitNoneTapsWithoutACard() = runTest {
+        val s = snap(node("등록", 100))
+        val r = rig(s)
+        assertTrue(r.ex.execute(call("tap", """{"index":1,"risk":"none"}"""), screenOf(s)).output.startsWith("OK"))
         assertTrue(r.gate.confirms.isEmpty())
-        assertTrue(r.dev.calls.any { it.startsWith("tap") })
     }
 
     @Test fun declaredMoneyOnAnUnknownLanguageButtonAddsACardWithItsEffect() = runTest {
@@ -272,16 +307,16 @@ class RiskJudgeTest {
     private suspend fun Pair<Rig, CompressedScreen>.tap(fromHelper: Boolean = false): String =
         first.ex.execute(call("tap", first.tapArgs), second, fromHelper = fromHelper).output
 
-    @Test fun requestedSingleRecoverableDeleteTapsWithoutACard() = runTest {
+    @Test fun requestedSingleRecoverableDeleteStillAsks() = runTest {
+        // K20 (audit finding 16): was "taps without a card"; a deletion always goes through its card.
         val r = deleteRig()
-        assertTrue(r.tap().startsWith("OK"))
-        assertTrue(r.first.gate.confirms.isEmpty())
-        assertTrue(r.first.dev.calls.any { it.startsWith("tap") })
-        // Other verbs and languages count too.
-        for (said in listOf("알람 중에 6시 15분 거 지워줘", "remove 운동하기 from my todo list", "운동하기 없애줘", "운동하기 빼 줘", "運動を削除して", "Delete the 7am alarm")) {
+        assertEquals("CANCELLED by user", r.tap())
+        assertEquals(RiskCategory.DELETE, r.first.gate.confirms.single().first)
+        assertTrue(r.first.dev.calls.none { it.startsWith("tap") })
+        for (said in listOf("알람 중에 6시 15분 거 지워줘", "remove 운동하기 from my todo list", "Удали задачу 운동하기", "Delete the 7am alarm")) {
             val e = deleteRig(said = said)
-            assertTrue(said, e.tap().startsWith("OK"))
-            assertTrue(said, e.first.gate.confirms.isEmpty())
+            assertEquals(said, "CANCELLED by user", e.tap())
+            assertEquals(said, RiskCategory.DELETE, e.first.gate.confirms.single().first)
         }
     }
 
@@ -321,8 +356,8 @@ class RiskJudgeTest {
             assertEquals(said, "CANCELLED by user", r.tap())
             assertEquals(said, RiskCategory.DELETE, r.first.gate.confirms.single().first)
         }
-        // A word like "다" inside another word is not "all".
-        assertTrue(deleteRig(said = "다음 주 회의 알람 지워줘").tap().startsWith("OK"))
+        // K20: a single delete asks too (it used to go through here).
+        assertEquals("CANCELLED by user", deleteRig(said = "다음 주 회의 알람 지워줘").tap())
     }
 
     @Test fun noDeleteDeclarationKeepsTheKeywordCard() = runTest {

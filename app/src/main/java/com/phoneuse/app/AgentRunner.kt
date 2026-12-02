@@ -15,6 +15,7 @@ import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.ToolRegistry
 import com.phoneuse.privacy.CloudModel
 import com.phoneuse.privacy.ModelSwitch
+import com.phoneuse.privacy.CloudScreenGuard
 import com.phoneuse.privacy.PrivacyGuard
 import com.phoneuse.privacy.PrivacyPolicy
 import com.phoneuse.BuildConfig
@@ -523,20 +524,24 @@ class AgentRunner(
                     true
                 },
             )
+            // The card, also read out and answered by voice (Settings "Voice confirmation"). Nobody may be
+            // watching a routine: its voice needs the screen on or headphones, and it gives up after a while. A spoken
+            // "yes" counts only on an unlocked phone and never for a payment, security step, deletion or call (K20).
+            val runGate = RunGates.build(
+                RoutingUserGate(overlay.gate, chatGate) { overlay.active },
+                source,
+                voice = AndroidConfirmVoice(context),
+                voiceSetting = { settings.voiceConfirm.first() },
+                someoneCanHear = listening::someoneCanHear,
+                onStop = { stop() },
+                locked = listening::locked,
+            )
+            val cloudModel = if (onPhone) null else CloudModel("${ModelProviders.label(backend.mode)} (${options.model})") { settings.cloudAllowed.first() }
             val loop = AgentLoop(
                 model,
                 ToolExecutor(
                     LiveDeviceController,
-                    // The card, also read out and answered by voice (Settings "Voice confirmation"). Nobody may be
-                    // watching a routine: its voice needs the screen on or headphones, and it gives up after a while.
-                    RunGates.build(
-                        RoutingUserGate(overlay.gate, chatGate) { overlay.active },
-                        source,
-                        voice = AndroidConfirmVoice(context),
-                        voiceSetting = { settings.voiceConfirm.first() },
-                        someoneCanHear = listening::someoneCanHear,
-                        onStop = { stop() },
-                    ),
+                    runGate,
                     if (Environment.isExternalStorageManager()) {
                         FileTools(Environment.getExternalStorageDirectory(), AndroidExifReader())
                     } else {
@@ -557,14 +562,13 @@ class AgentRunner(
                     screenshots = settings.screenContent.first() == ScreenContent.ALL,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
+                    // K20 (audit finding 4): on a cloud model each app's screen asks first, and the most private
+                    // apps' screens (messengers, SMS, phone, contacts, gallery, mail, banks, the shade) never go.
+                    screenPrivacy = cloudModel?.let { CloudScreenGuard(it, runGate) },
                     // daily_digest checks this run's own model; on a cloud model every personal-data tool asks first
                     // (or refuses while the cloud is not allowed).
                     registry = { d ->
-                        PrivacyGuard.apply(
-                            ToolRegistry.modules(d, runIsLocal),
-                            if (onPhone) null else CloudModel("${ModelProviders.label(backend.mode)} (${options.model})") { settings.cloudAllowed.first() },
-                            d.gate,
-                        )
+                        PrivacyGuard.apply(ToolRegistry.modules(d, runIsLocal), cloudModel, d.gate)
                     },
                 ).also {
                     // A suggestion's prompt came from screen text, so the run is third-party from its first step;

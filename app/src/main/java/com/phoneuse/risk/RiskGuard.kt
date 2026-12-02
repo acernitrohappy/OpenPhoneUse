@@ -1,7 +1,10 @@
 package com.phoneuse.risk
 
-/** [CHANGE] is a change to the phone the user asked for (an alarm, the wallpaper); never from RiskGuard.classify. */
-enum class RiskCategory { MONEY, SECURITY, DELETE, SEND, CHANGE }
+/**
+ * [CHANGE] is a change to the phone the user asked for (an alarm, the wallpaper); never from RiskGuard.classify.
+ * [CALL] places a phone or internet call (GOLOS K20): always a strong match, confirmed only on a card with the number.
+ */
+enum class RiskCategory { MONEY, SECURITY, DELETE, SEND, CHANGE, CALL }
 
 /**
  * A keyword match and how sure it is. A [strong] match (high-precision words: 결제, 송금, 삭제, 비밀번호, a price-only
@@ -408,8 +411,110 @@ object RiskGuard {
         allowFieldClear: Boolean = true,
     ): RiskMatch? {
         val own = match(label, packageName, allowFieldClear)
+        if (own?.category != RiskCategory.MONEY && own?.category != RiskCategory.SECURITY &&
+            callControl(packageName, viewId, contentDescription, text)
+        ) {
+            return RiskMatch(RiskCategory.CALL, true)
+        }
         if (!messengerSend(packageName, viewId, contentDescription, text)) return own
         return if (own != null && own.category != RiskCategory.SEND) RiskMatch(own.category, true) else RiskMatch(RiskCategory.SEND, true)
+    }
+
+    // ---- calls (GOLOS K20, audit finding 1) --------------------------------------------------------
+
+    /**
+     * Words that start a call button's label, in the owner's languages (ru, uk, bg, es, en) and the older ones. The
+     * rest of the label may only be who is called ("Позвонить Маме", "Call +359 888 123 456"), never a list or a
+     * setting ([callNoise]: "Call log", "Вызов: настройки").
+     */
+    private val callHeads = listOf(
+        // en
+        "call", "voice call", "video call", "audio call", "start call", "start a call", "start voice call", "start video call",
+        "place call", "place a call", "call back", "free call", "make a call",
+        // ru
+        "вызов", "вызвать", "позвонить", "аудиозвонок", "видеозвонок", "голосовой вызов", "голосовой звонок", "видеовызов",
+        "аудиовызов", "перезвонить", "бесплатный звонок", "начать звонок",
+        // uk
+        "виклик", "викликати", "зателефонувати", "подзвонити", "аудіодзвінок", "відеодзвінок", "голосовий виклик",
+        "голосовий дзвінок", "відеовиклик", "передзвонити", "безкоштовний дзвінок",
+        // bg
+        "обади се", "обаждане на", "позвъни", "гласово обаждане", "видеообаждане", "видео обаждане", "аудио обаждане",
+        "безплатно обаждане",
+        // es
+        "llamar", "llamada de voz", "videollamada", "llamada de video", "llamada de vídeo", "devolver llamada",
+        "iniciar llamada", "volver a llamar",
+        // ko, ja, zh
+        "전화 걸기", "전화걸기", "전화하기", "통화하기", "음성 통화", "음성통화", "영상 통화", "영상통화", "발신",
+        "発信", "音声通話", "ビデオ通話", "電話をかける", "拨打", "撥打", "呼叫", "语音通话", "語音通話", "视频通话", "視訊通話", "視頻通話",
+    )
+
+    /** Call words that are a call button only as the whole label ("Dial", "Звонок"), never "Marcar como leído". */
+    private val callWholeLabels = setOf(
+        "dial", "redial", "call now", "звонок", "набрать", "набрать номер", "дзвінок", "набрати", "обаждане", "повикване",
+        "набери", "llamada", "marcar", "rellamar", "通話",
+    )
+
+    /** What follows a call word in a label that is a list, a log or a setting, not a call ("Call history", "Вызовы: журнал"). */
+    private val callNoise = Regex(
+        listOf(
+            "log", "histor", "setting", "detail", "info", "record", "forward", "waiting", "barr", "block", "list", "pad", "screen",
+            "журнал", "истори", "настро", "переадрес", "запис", "ожидан", "блок", "сведен", "информ", "заверш", "пропущ",
+            "історі", "налашт", "очікув", "інформ", "дневник", "пренасоч", "чакащ",
+            "historial", "registro", "ajuste", "configur", "desv", "espera", "grabaci", "bloque", "perdid", "finaliz",
+        ).joinToString("|"),
+    )
+
+    /** A handset glyph used as an icon's whole label or its start ("📞", "☎ Call"). */
+    private val handset = Regex("""^\s*[📞☎✆📲]""")
+
+    /** A call button's whole label is short; a longer text only mentions calling. */
+    private const val CALL_LABEL_CHARS = 48
+
+    private val callHeadPatterns = callHeads.map { Regex("""^""" + Regex.escape(plain(it)) + """(?![\p{L}])(.*)$""") }
+
+    /** Whether [label] (any case) is the label of a control that places a call. */
+    fun isCallLabel(label: String?): Boolean {
+        val t = plain(label?.trim()?.lowercase()?.replace(Regex("\\s+"), " ") ?: return false)
+        if (t.isEmpty() || t.length > CALL_LABEL_CHARS) return false
+        if (handset.containsMatchIn(t)) return true
+        if (t.trimEnd('.', '!', ':') in callWholeLabels) return true
+        return callHeadPatterns.any { p ->
+            p.find(t)?.let { m -> !callNoise.containsMatchIn(m.groupValues[1]) } == true
+        }
+    }
+
+    /** Dialers, in-call screens and contacts apps (Samsung, Google, AOSP). */
+    private val dialerPackages = setOf(
+        "com.samsung.android.dialer", "com.google.android.dialer", "com.android.dialer",
+        "com.samsung.android.incallui", "com.android.incallui", "com.google.android.incallui",
+        "com.samsung.android.app.contacts", "com.google.android.contacts", "com.android.contacts",
+    )
+
+    /** Apps whose buttons place internet (VoIP) calls: the messengers and the call apps. */
+    private val voipPackages = setOf(
+        "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.messenger.beta",
+        "org.thunderdog.challegram", "com.viber.voip", "org.thoughtcrime.securesms", "com.facebook.orca", "com.skype.raider",
+        "com.google.android.apps.tachyon", "com.microsoft.teams", "us.zoom.videomeetings",
+    )
+
+    /** Whether [packageName] is a dialer, contacts app or VoIP app, where a call control is also known by its view id. */
+    fun isCallPackage(packageName: String?): Boolean = packageName?.lowercase().let { it in dialerPackages || it in voipPackages }
+
+    /** View id parts of a call control ("dialButton", "menu_voice_call", "dialpad_voice_call_button"). */
+    private val callIdParts = setOf("call", "dial", "voicecall", "videocall", "audiocall", "calling")
+
+    /** Id parts that make a call-named control a list, a log or hanging up, not a call. */
+    private val callIdNoise = setOf("log", "logs", "history", "settings", "list", "details", "info", "tab", "recent", "recents", "end", "hangup", "decline", "reject", "mute", "record")
+
+    /**
+     * Whether this control places a call: its label ([isCallLabel]) in any app, or, in a dialer, contacts or VoIP app
+     * ([isCallPackage]), its view id or content description. Independent of the AI judge.
+     */
+    fun callControl(packageName: String?, viewId: String?, contentDescription: String?, text: String?): Boolean {
+        if (listOfNotNull(contentDescription, text).any(::isCallLabel)) return true
+        if (!isCallPackage(packageName) || viewId == null) return false
+        val parts = viewId.substringAfterLast('/').replace(camelBreak, "_").lowercase().split(idSeparator)
+        return parts.any { it in callIdParts } && parts.none { it in callIdNoise }
     }
 
     /** A store or pay app: an unlabeled control there may be the pay button. */
@@ -437,6 +542,8 @@ object RiskGuard {
         val pkg = packageName?.lowercase()
         if (pkg?.contains("packageinstaller") == true) return RiskMatch(RiskCategory.SECURITY, true)
         val text = label?.lowercase() ?: return null
+        // A call button ("Вызов", "Позвонить", "Call", "Llamar", a handset glyph) always asks, with the number (K20).
+        if (isCallLabel(text)) return RiskMatch(RiskCategory.CALL, true)
         val pay = pkg in payPackages
         val moneyText = text.replace(purchaseInfo, " ").replace(orderNoise, " ").replace(orderNoiseOther, " ")
         val protection = pkg != null && (grantPackage(pkg) || pkg == "com.android.vending")

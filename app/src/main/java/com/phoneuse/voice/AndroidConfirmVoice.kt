@@ -86,7 +86,7 @@ class AndroidConfirmVoice(
          * unless Settings "Only local voice" is on; then the system one is not even looked for.
          */
         fun canHear(engines: VoiceEngines, languageTag: String, systemRecognizer: () -> Boolean): Boolean =
-            engines.canListenLocally(languageTag) || (!engines.onlyLocal && systemRecognizer())
+            engines.canListenLocally(languageTag) || (engines.systemListeningAllowed() && systemRecognizer())
 
         /**
          * What a listen that ended in [error] heard: nothing (null, which the confirmation counts as not understood),

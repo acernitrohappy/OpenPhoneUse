@@ -40,4 +40,5 @@ fun RiskCategory.koreanName(): String = when (this) {
     RiskCategory.DELETE -> tr("Delete", "삭제")
     RiskCategory.SEND -> tr("Send", "전송")
     RiskCategory.CHANGE -> tr("Change", "변경")
+    RiskCategory.CALL -> tr("Call", "전화 걸기")
 }

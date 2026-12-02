@@ -78,6 +78,15 @@ internal object PointRisk {
             n.bounds.contains(x, y) && RiskGuard.messengerSend(screen.packageName, n.viewId, n.contentDescription, n.text)
         }
 
+    /**
+     * Whether a touch at (x, y) lands on a call button (see [RiskGuard.callControl]): any element under it, labeled or
+     * not (a dialer's handset button known only by its view id). A strong CALL (K20, audit finding 1).
+     */
+    fun callAt(screen: CompressedScreen, x: Int, y: Int): Boolean =
+        screen.elements.values.any { n ->
+            n.bounds.contains(x, y) && RiskGuard.callControl(screen.packageName, n.viewId, n.contentDescription, n.text)
+        }
+
     private fun sharesRowWithFilledField(screen: CompressedScreen, self: Int?, target: Bounds, radius: Double): Boolean =
         screen.elements.entries.any { (i, n) ->
             i != self && n.editable && !n.password && !n.text.isNullOrBlank() &&
@@ -88,7 +97,7 @@ internal object PointRisk {
         }
 
     val UNKNOWN: String get() = tr("Unknown button", "알 수 없는 버튼")
-    private val ALWAYS = setOf(RiskCategory.MONEY, RiskCategory.SECURITY, RiskCategory.DELETE)
+    private val ALWAYS = setOf(RiskCategory.MONEY, RiskCategory.SECURITY, RiskCategory.DELETE, RiskCategory.CALL)
 
     private fun Bounds.contains(x: Int, y: Int) = x >= left && x < right && y >= top && y < bottom
 

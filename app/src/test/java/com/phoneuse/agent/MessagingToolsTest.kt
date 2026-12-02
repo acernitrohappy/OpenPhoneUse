@@ -420,22 +420,18 @@ class MessagingToolsTest {
         }
     }
 
-    @Test fun dismissTheUserAskedForSkipsTheCardForAFew() {
+    @Test fun dismissTheUserAskedForStillAsks() {
+        // K20 (audit finding 16): was "skips the card for a few"; clearing notifications always asks.
         gate.confirmResult = false
-        // The user's own words ask to clear: a few keys go without a card.
         ex.userSaid("알림 지워줘")
-        val ok = run("dismiss_notifications", """{"keys":["k3","k1"]}""")
-        assertTrue(ok.output, ok.output.startsWith("OK"))
-        assertTrue(gate.confirms.isEmpty())
-        assertEquals(listOf(listOf("k3", "k1")), notifications.dismissed)
-        // More than five still asks.
-        val many = run("dismiss_notifications", """{"keys":["k1","k2","k3","k4","k5","k6"]}""")
-        assertTrue(many.output, many.output.startsWith("CANCELLED"))
+        val few = run("dismiss_notifications", """{"keys":["k3","k1"]}""")
+        assertTrue(few.output, few.output.startsWith("CANCELLED"))
         assertEquals(RiskCategory.DELETE, gate.confirms.single().first)
-        // A card-started run never counts as the user's words.
-        val card = executor(trust = false).apply { userSaid("알림 지워줘") }
-        assertTrue(run("dismiss_notifications", """{"keys":["k2"]}""", card).output.startsWith("CANCELLED"))
+        assertTrue(notifications.dismissed.isEmpty())
+        ex.userSaid("Удали уведомление")
+        assertTrue(run("dismiss_notifications", """{"keys":["k2"]}""").output.startsWith("CANCELLED"))
         assertEquals(2, gate.confirms.size)
+        assertTrue(notifications.dismissed.isEmpty())
     }
 
     @Test fun dismissWithoutADeleteRequestAsks() {

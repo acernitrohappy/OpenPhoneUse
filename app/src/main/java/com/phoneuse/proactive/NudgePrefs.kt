@@ -23,6 +23,18 @@ class NudgePrefs(context: Context) {
 
     fun setMaxPerDay(n: Int) = edit { putInt(MAX_PER_DAY, n.coerceIn(1, 20)) }
 
+    /**
+     * "Look up places on the internet" (K20, audit finding 6): background map lookups (OpenStreetMap Nominatim) for
+     * leave times and the briefing's weather. Off until the user turns it on: each lookup sends an event's place or
+     * the phone's area to a server.
+     */
+    var backgroundGeocode: Boolean
+        get() = prefs.getBoolean(BACKGROUND_GEOCODE, BACKGROUND_GEOCODE_DEFAULT)
+        set(v) {
+            prefs.edit().putBoolean(BACKGROUND_GEOCODE, v).apply()
+            _settings.value = read()
+        }
+
     /** The one-time card about "항상 허용" location (leave times and the briefing's weather need it) was closed. */
     var locationHintSeen: Boolean
         get() = prefs.getBoolean(LOCATION_HINT_SEEN, false)
@@ -44,6 +56,8 @@ class NudgePrefs(context: Context) {
         const val BRIEFING_AT = "briefing_at"
         const val MAX_PER_DAY = "max_per_day"
         const val LOCATION_HINT_SEEN = "location_hint_seen"
+        const val BACKGROUND_GEOCODE = "background_geocode"
+        const val BACKGROUND_GEOCODE_DEFAULT = false
 
         private fun onKey(kind: NudgeKind) = "on_" + kind.name.lowercase()
     }

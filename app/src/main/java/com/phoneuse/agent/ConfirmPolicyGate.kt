@@ -4,10 +4,8 @@ import com.phoneuse.risk.RiskCategory
 
 /**
  * The confirmations the Settings switch "confirm before changes" can switch off: CHANGE only (alarm, wallpaper).
- * SEND (messages, mail, posts), MONEY, SECURITY and DELETE always ask here, whatever the switch, the model's
- * user_authorized or a routine's saved message; the one exception is upstream: ToolExecutor lets a DELETE through
- * without reaching the gate when the user's own words asked for it and the AI judge calls it that single
- * recoverable item (see ToolExecutor.deleteSkips).
+ * SEND (messages, mail, posts), MONEY, SECURITY, DELETE and CALL always ask here, whatever the switch, the model's
+ * user_authorized or a routine's saved message (K20: a deletion the user asked for no longer skips its card upstream).
  */
 object ConfirmPolicy {
     val SWITCHABLE: Set<RiskCategory> = setOf(RiskCategory.CHANGE)
