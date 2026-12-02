@@ -1,25 +1,22 @@
 package com.phoneuse.voice
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.speech.RecognitionListener
 import android.speech.RecognitionService
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Runs Android's SpeechRecognizer without the system dialog and exposes what the mic UI draws as [state].
- * The recognised text goes to [onText] once per session. Main thread only; call [destroy] when the UI goes.
+ * Runs the in-app speech recognizer without the system dialog and exposes what the mic UI draws as [state].
+ * The recognised text goes to [onText] once per session. [VoiceEngines] picks the recognizer for each session's
+ * language: a downloaded on-phone model ([SherpaSpeechToText]) when there is one, else Android's SpeechRecognizer
+ * ([SystemSpeechToText]). Main thread only; call [destroy] when the UI goes.
  */
 class VoiceRecognizer(
     private val context: Context,
@@ -27,48 +24,39 @@ class VoiceRecognizer(
     private val onPartial: (String) -> Unit,
     private val onInterrupted: (String) -> Unit,
     private val onAudioActivity: () -> Unit,
+    private val engines: VoiceEngines = VoiceEngines.of(context),
 ) {
     private val _state = MutableStateFlow(VoiceState())
     val state: StateFlow<VoiceState> = _state.asStateFlow()
 
     private val main = Handler(Looper.getMainLooper())
-    private var recognizer: SpeechRecognizer? = null
-    private var recognizerEngine: VoiceEngine? = null
+
+    /** The recognizer of the last session and the choice it was made for. */
+    private var recognizer: Pair<VoiceEngines.Choice, SpeechToText>? = null
 
     /** Bumped by every start and cancel, so callbacks from an older session are ignored. */
     private var session = 0
 
-    /** Which recognizer this device offers; [VoiceEngine.Dialog] means the caller shows the system dialog. */
-    val engine: VoiceEngine by lazy { detectEngine(context) }
+    /** The system recognizer this device offers; [VoiceEngine.Dialog] when it has none. */
+    private val systemEngine: VoiceEngine by lazy { detectEngine(context) }
+
+    /**
+     * Which recognizer this device offers: [VoiceEngine.Local] when an on-phone model is installed, else the
+     * system one; [VoiceEngine.Dialog] means the caller shows the system dialog.
+     */
+    val engine: VoiceEngine by lazy { if (engines.canListenLocally()) VoiceEngine.Local else systemEngine }
 
     fun start(languageTag: String) {
-        val engine = engine
-        if (engine == VoiceEngine.Dialog) {
+        val choice = engines.forListening(languageTag)
+        if (choice == VoiceEngines.Choice.System && systemEngine == VoiceEngine.Dialog) {
             emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
             return
         }
         val id = ++session
         main.removeCallbacksAndMessages(null)
-        val r = recognizerFor(engine) ?: run {
-            emit(VoiceEvent.Start)
-            emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
-            return
-        }
+        val r = recognizerFor(choice)
         emit(VoiceEvent.Start)
-        r.setRecognitionListener(Listener(id))
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
-            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        try {
-            r.startListening(intent)
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "speech recognition could not start", e)
-            emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
-        }
+        if (!r.start(languageTag, Listener(id))) emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
     }
 
     /** Done: stop listening and keep what was said (the final text follows shortly). */
@@ -76,7 +64,7 @@ class VoiceRecognizer(
         if (!_state.value.listening) return
         emit(VoiceEvent.EndOfSpeech)
         awaitFinal()
-        runCatching { recognizer?.stopListening() }
+        recognizer?.second?.stop()
     }
 
     /** Some engines never return a final. Recover their last words if they stop responding. */
@@ -94,7 +82,7 @@ class VoiceRecognizer(
     fun cancel() {
         session++
         main.removeCallbacksAndMessages(null)
-        runCatching { recognizer?.cancel() }
+        recognizer?.second?.cancel()
         emit(VoiceEvent.Reset)
     }
 
@@ -122,25 +110,21 @@ class VoiceRecognizer(
     }
 
     private fun releaseRecognizer() {
-        recognizer?.let { runCatching { it.destroy() } }
+        recognizer?.second?.release()
         recognizer = null
     }
 
-    private fun recognizerFor(engine: VoiceEngine): SpeechRecognizer? {
-        recognizer?.let { if (recognizerEngine == engine) return it }
+    private fun recognizerFor(choice: VoiceEngines.Choice): SpeechToText {
+        recognizer?.let { (made, r) -> if (made == choice) return r }
         releaseRecognizer()
-        recognizer = try {
-            when (engine) {
-                is VoiceEngine.Service -> SpeechRecognizer.createSpeechRecognizer(context, ComponentName(engine.packageName, engine.className))
-                VoiceEngine.OnDevice -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else null
-                VoiceEngine.Dialog -> null
-            }
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "speech recognizer could not be created", e)
-            null
-        }
-        recognizerEngine = engine
-        return recognizer
+        val system = { SystemSpeechToText(context, systemEngine) }
+        val r = engines.create<SpeechToText>(
+            choice,
+            local = { model -> SherpaSpeechToText(context, model as SttModel, fallback = system, onBroken = engines::markBroken) },
+            system = system,
+        )
+        recognizer = choice to r
+        return r
     }
 
     private fun finish(results: List<String>, timedOut: Boolean = false) {
@@ -161,7 +145,7 @@ class VoiceRecognizer(
         _state.value = _state.value.reduce(event)
     }
 
-    private inner class Listener(private val id: Int) : RecognitionListener {
+    private inner class Listener(private val id: Int) : SpeechToText.Listener {
         private var nextAudioReport = 0L
 
         private fun reportAudioActivity() {
@@ -176,52 +160,47 @@ class VoiceRecognizer(
             if (id == session) block()
         }
 
-        override fun onReadyForSpeech(params: Bundle?) = current { emit(VoiceEvent.Ready) }
+        override fun onReady() = current { emit(VoiceEvent.Ready) }
         override fun onBeginningOfSpeech() = current {
             emit(VoiceEvent.Ready)
             reportAudioActivity()
         }
-        override fun onRmsChanged(rmsdB: Float) = current {
-            emit(VoiceEvent.Rms(rmsdB))
-            if (_state.value.listening && rmsdB >= 2f) reportAudioActivity()
+        override fun onLevel(rmsDb: Float) = current {
+            emit(VoiceEvent.Rms(rmsDb))
+            if (_state.value.listening && rmsDb >= 2f) reportAudioActivity()
         }
-        override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEndOfSpeech() = current {
             if (_state.value.listening) {
                 emit(VoiceEvent.EndOfSpeech)
                 awaitFinal()
             }
         }
-        override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
-        override fun onPartialResults(partialResults: Bundle?) = current {
+        override fun onPartial(text: String?) = current {
             val previous = _state.value.partial
-            texts(partialResults).firstOrNull()?.let { emit(VoiceEvent.Partial(it)) }
+            text?.let { emit(VoiceEvent.Partial(it)) }
             val heard = _state.value.partial
-            if (heard != previous && heard.isNotBlank()) onPartial(heard)
+            // The constructor's callback, not this listener's method of the same name.
+            if (heard != previous && heard.isNotBlank()) this@VoiceRecognizer.onPartial(heard)
         }
 
-        override fun onResults(results: Bundle?) = current { finish(texts(results)) }
+        override fun onResults(results: List<String>) = current { finish(results) }
 
-        override fun onError(error: Int) = current {
+        override fun onError(error: VoiceError) = current {
             // A manual stop that ends in "no match" still has whatever was heard.
-            if (_state.value.partial.isNotBlank() && voiceErrorOf(error) == VoiceError.NO_MATCH) {
+            if (_state.value.partial.isNotBlank() && error == VoiceError.NO_MATCH) {
                 finish(emptyList())
             } else {
                 val heard = _state.value.partial
                 session++
                 main.removeCallbacksAndMessages(null)
-                emit(VoiceEvent.Failed(voiceErrorOf(error)))
+                emit(VoiceEvent.Failed(error))
                 if (heard.isNotBlank()) onInterrupted(heard)
             }
         }
-
-        private fun texts(bundle: Bundle?): List<String> =
-            bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
     }
 
     companion object {
-        private const val TAG = "VoiceRecognizer"
         private const val AUDIO_REPORT_INTERVAL_MS = 10_000L
 
         /** How long to wait after speech ends before using the latest partial. */

@@ -1,0 +1,161 @@
+package com.phoneuse.voice
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import com.k2fsa.sherpa.onnx.GenerationConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * [TextToSpeechEngine] on the phone: a sherpa-onnx voice ([TtsModel], Supertonic) makes the audio on a worker
+ * thread and it is played as it comes; nothing leaves the phone and no audio is written anywhere. When the model
+ * does not load, [onBroken] is told and this and later readings use [fallback]. [speaking] is true while heard.
+ */
+class SherpaTextToSpeech(
+    private val model: TtsModel,
+    private val speaking: MutableStateFlow<Boolean>,
+    private val fallback: () -> TextToSpeechEngine,
+    private val onBroken: (LocalVoiceModel) -> Unit,
+) : TextToSpeechEngine {
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "sherpa-tts").apply { isDaemon = true } }
+
+    /** Bumped by every reading and every stop; a reading that is no longer current stops at its next chunk. */
+    private val reading = AtomicInteger()
+
+    @Volatile
+    private var track: AudioTrack? = null
+
+    @Volatile
+    private var failed = false
+
+    override suspend fun canSpeak(locale: Locale): Boolean =
+        if (failed) fallback().canSpeak(locale) else locale.language in model.languages
+
+    override fun speak(text: String, locale: Locale) {
+        if (failed) return fallback().speak(text, locale)
+        val id = begin()
+        worker.execute {
+            val said = say(id, text, locale)
+            if (said == null) main.post { fallback().speak(text, locale) }
+        }
+    }
+
+    override suspend fun speakAndWait(text: String, locale: Locale): Boolean {
+        if (failed) return fallback().speakAndWait(text, locale)
+        val id = begin()
+        val done = CompletableDeferred<Boolean?>()
+        worker.execute { done.complete(say(id, text, locale)) }
+        val said = try {
+            done.await()
+        } catch (e: CancellationException) {
+            if (reading.get() == id) stop()
+            throw e
+        }
+        // The model did not load: the system voice says it instead.
+        return said ?: fallback().speakAndWait(text, locale)
+    }
+
+    override fun stop() {
+        reading.incrementAndGet()
+        silence()
+        speaking.value = false
+    }
+
+    /** A new reading replaces the one being heard. */
+    private fun begin(): Int {
+        val id = reading.incrementAndGet()
+        silence()
+        return id
+    }
+
+    private fun silence() {
+        track?.let { runCatching { it.pause(); it.flush() } }
+    }
+
+    /** Makes and plays [text]; true once heard to the end, false when stopped or failed, null when the model did not load. */
+    private fun say(id: Int, text: String, locale: Locale): Boolean? {
+        if (reading.get() != id) return false
+        val tts = try {
+            SherpaModels.tts(model)
+        } catch (t: Throwable) {
+            Log.w(TAG, "local voice did not load; using the system voice", t)
+            failed = true
+            onBroken(model)
+            return null
+        }
+        val out = openTrack(tts.sampleRate()) ?: return false
+        track = out
+        var written = 0L
+        try {
+            out.play()
+            speaking.value = true
+            val config = GenerationConfig(sid = VOICE, speed = 1.0f, extra = mapOf("lang" to locale.language))
+            tts.generateWithConfigAndCallback(text, config) { samples ->
+                if (reading.get() != id) return@generateWithConfigAndCallback 0
+                out.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                written += samples.size
+                if (reading.get() == id) 1 else 0
+            }
+            // Let the last of it play out.
+            val deadline = SystemClock.elapsedRealtime() + written * 1000 / tts.sampleRate() + DRAIN_SLACK_MS
+            while (reading.get() == id && out.playbackHeadPosition < written && SystemClock.elapsedRealtime() < deadline) {
+                Thread.sleep(DRAIN_POLL_MS)
+            }
+            return reading.get() == id && written > 0
+        } catch (t: Throwable) {
+            Log.w(TAG, "local speech failed", t)
+            return false
+        } finally {
+            runCatching { out.stop() }
+            out.release()
+            if (track === out) track = null
+            if (reading.get() == id) speaking.value = false
+        }
+    }
+
+    private fun openTrack(sampleRate: Int): AudioTrack? {
+        val min = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+        if (min <= 0) return null
+        return try {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(maxOf(min, sampleRate / 2 * 4))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "audio output could not be opened", e)
+            null
+        }
+    }
+
+    private companion object {
+        const val TAG = "SherpaTextToSpeech"
+
+        /** The voice style in voice.bin (Supertonic 3 has 10). */
+        const val VOICE = 0
+        const val DRAIN_POLL_MS = 20L
+        const val DRAIN_SLACK_MS = 2_000L
+    }
+}

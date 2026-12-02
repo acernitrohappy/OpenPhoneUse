@@ -22,6 +22,11 @@ anthropic = "3.8.0"
 aboutlibraries = "15.3.0"
 # On-device LLM engine (Google AI Edge, Apache 2.0), from Google Maven. Pinned: no latest.release.
 litertlm = "0.20.0"
+# On-device speech recognition and speech (k2-fsa/sherpa-onnx, Apache 2.0). Not on Maven Central or Google Maven:
+# app/build.gradle.kts downloads sherpa-onnx-<version>.aar from the GitHub release and checks this SHA-256
+# (the digest GitHub shows for that release asset). Change both together.
+sherpaOnnx = "2.0.3"
+sherpaOnnxAarSha256 = "4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }

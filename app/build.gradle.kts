@@ -1,4 +1,11 @@
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     alias(libs.plugins.android.application)
@@ -43,7 +50,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "sherpa-onnx-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -63,12 +70,114 @@ android {
     // Compressed dex keeps the download small enough to attach to an email (about 75MB uncompressed).
     packaging {
         dex { useLegacyPackaging = true }
+        // sherpa-onnx (voice/Sherpa*) ships four ABIs and three native libraries. Only its JNI library and
+        // onnxruntime are loaded, and only on arm64 phones; elsewhere voice falls back to the system engines.
+        jniLibs {
+            excludes += listOf(
+                "**/libsherpa-onnx-c-api.so",
+                "**/libsherpa-onnx-cxx-api.so",
+                "**/armeabi-v7a/libsherpa-onnx-jni.so",
+                "**/armeabi-v7a/libonnxruntime.so",
+                "**/x86/libsherpa-onnx-jni.so",
+                "**/x86/libonnxruntime.so",
+                "**/x86_64/libsherpa-onnx-jni.so",
+                "**/x86_64/libonnxruntime.so",
+            )
+        }
     }
     buildFeatures {
         compose = true
         buildConfig = true
     }
 }
+
+/**
+ * Downloads [url] to [output] once and checks it against [sha256]; a file that does not match fails the build and
+ * is not kept. A file already there is checked again whenever the task runs.
+ */
+abstract class VerifiedDownload : DefaultTask() {
+    @get:Input abstract val url: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:OutputFile abstract val output: RegularFileProperty
+
+    @TaskAction
+    fun download() {
+        val target = output.get().asFile
+        val want = sha256.get().lowercase()
+        if (target.isFile && sha256Of(target) == want) return
+        target.parentFile.mkdirs()
+        val part = File(target.parentFile, "${target.name}.${System.nanoTime()}.part")
+        var lastError: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                val connection = URI(url.get()).toURL().openConnection() as HttpURLConnection
+                connection.connectTimeout = 30_000
+                connection.readTimeout = 120_000
+                connection.instanceFollowRedirects = true
+                try {
+                    if (connection.responseCode != 200) throw GradleException("HTTP ${connection.responseCode} for ${url.get()}")
+                    connection.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+                } finally {
+                    connection.disconnect()
+                }
+                lastError = null
+                break
+            } catch (e: Exception) {
+                lastError = e
+                part.delete()
+                logger.warn("Download attempt $attempt of ${url.get()} failed: ${e.message}")
+                Thread.sleep(5_000L * attempt)
+            }
+        }
+        lastError?.let { throw GradleException("Could not download ${url.get()}", it) }
+        val got = sha256Of(part)
+        if (got != want) {
+            part.delete()
+            throw GradleException("SHA-256 mismatch for ${url.get()}: expected $want, got $got")
+        }
+        Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        logger.lifecycle("Downloaded ${target.name} (${target.length()} bytes, sha256 $got)")
+    }
+
+    private fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+// sherpa-onnx (k2-fsa, Apache 2.0): on-device speech recognition and speech for voice/ (GOLOS K10). It is published
+// only as an AAR on the project's GitHub releases, so the build fetches that file and checks its SHA-256 (pinned in
+// gradle/libs.versions.toml). Nothing unchecked is used, and no binary is kept in the repository.
+val sherpaOnnxVersion = libs.versions.sherpaOnnx.get()
+val sherpaOnnxAar = tasks.register<VerifiedDownload>("sherpaOnnxAar") {
+    url.set("https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaOnnxVersion/sherpa-onnx-$sherpaOnnxVersion.aar")
+    sha256.set(libs.versions.sherpaOnnxAarSha256.get())
+    output.set(File(gradle.gradleUserHomeDir, "caches/golos/sherpa-onnx/sherpa-onnx-$sherpaOnnxVersion.aar"))
+}
+
+// The debug APK's size and native libraries, printed after each debug build (the build log keeps the numbers).
+val golosApkReport = tasks.register("golosApkReport") {
+    val apkDir = layout.buildDirectory.dir("outputs/apk/debug")
+    doLast {
+        apkDir.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().forEach { apk ->
+            println("GOLOS APK ${apk.name}: ${apk.length()} bytes")
+            ZipFile(apk).use { zip ->
+                zip.entries().asSequence().filter { it.name.endsWith(".so") }.sortedBy { it.name }.forEach {
+                    println("GOLOS APK   ${it.name}: ${it.size} bytes, stored ${it.compressedSize}")
+                }
+            }
+        }
+    }
+}
+tasks.configureEach { if (name == "assembleDebug") finalizedBy(golosApkReport) }
 
 dependencies {
     implementation(platform(libs.compose.bom))
@@ -99,6 +208,8 @@ dependencies {
     implementation(libs.kotlin.reflect)
     // The local model provider (model/local): LiteRT-LM runs a .litertlm model (Gemma 4 E2B) on the phone, no network.
     implementation(libs.litertlm.android)
+    // Local speech recognition and text-to-speech (voice/Sherpa*); models are downloaded at run time, not bundled.
+    implementation(files(sherpaOnnxAar.flatMap { it.output }))
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
