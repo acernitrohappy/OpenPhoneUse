@@ -180,7 +180,8 @@ class VoiceRecognizer(
             val previous = _state.value.partial
             text?.let { emit(VoiceEvent.Partial(it)) }
             val heard = _state.value.partial
-            if (heard != previous && heard.isNotBlank()) onPartial(heard)
+            // The constructor's callback, not this listener's method of the same name.
+            if (heard != previous && heard.isNotBlank()) this@VoiceRecognizer.onPartial(heard)
         }
 
         override fun onResults(results: List<String>) = current { finish(results) }

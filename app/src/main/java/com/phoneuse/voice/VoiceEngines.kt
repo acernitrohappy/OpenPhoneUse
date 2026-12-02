@@ -21,7 +21,7 @@ class VoiceEngines(private val root: File) {
 
     /** The recognizer for [languageTag]: the local model for its language when usable, else the system one. */
     fun forListening(languageTag: String): Choice =
-        LocalVoiceModels.stt(root, languageTag)?.let(::localUnlessBroken) ?: Choice.System
+        LocalVoiceModels.stt(root, languageTag)?.let { localUnlessBroken(it) } ?: Choice.System
 
     /** The voice for [languageTag]: the local voice when it is usable and speaks that language, else the system one. */
     fun forSpeaking(languageTag: String): Choice {
