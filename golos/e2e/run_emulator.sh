@@ -213,5 +213,9 @@ else
     status crashes pass "no FATAL EXCEPTION of $PKG in logcat"
 fi
 ls -la "$OUT/video" "$OUT/dumps" | head -60
+# upload-artifact refuses names with " : < > | * ? (Maestro names folders after flows and commands).
+find "$OUT" -depth -name '*[":<>|*?]*' | while IFS= read -r path; do
+    mv -- "$path" "$(dirname "$path")/$(basename "$path" | tr '":<>|*?' '_______')"
+done
 endlog
 exit 0

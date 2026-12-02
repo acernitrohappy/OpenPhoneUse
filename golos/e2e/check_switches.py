@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """GOLOS e2e (K19): a settings switch has the expected state in uiautomator dumps.
 
-A switch is a node with checkable="true" whose content-desc (or text) is the switch's name, as PuSwitch
-(ui/theme/Controls.kt) reports it. Each expectation is NAME=on or NAME=off; the first dump that has the switch
+A switch is a node with checkable="true" named NAME: its own content-desc or text, or (as Compose reports PuSwitch,
+ui/theme/Controls.kt, in a uiautomator dump) the content-desc of a plain node inside it. Each expectation is NAME=on or NAME=off; the first dump that has the switch
 decides. Exit 1 when a switch is missing from every dump or has the other state.
 
 Usage:
   check_switches.py --expect "Голосовое подтверждение=on" --expect "Разрешить облачную модель=off" DUMP.xml ...
 """
 import argparse
+import os
 import sys
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from check_a11y import child_label, own_label  # noqa: E402
 
 
 def find_switch(path, name):
@@ -18,7 +22,8 @@ def find_switch(path, name):
     for node in ET.parse(path).getroot().iter("node"):
         if node.get("checkable") != "true":
             continue
-        if name in ((node.get("content-desc") or "").strip(), (node.get("text") or "").strip()):
+        if name in ((node.get("content-desc") or "").strip(), (node.get("text") or "").strip()) or \
+                (not own_label(node) and child_label(node) == name):
             return "on" if node.get("checked") == "true" else "off"
     return None
 

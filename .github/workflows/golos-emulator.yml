@@ -108,10 +108,12 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: GOLOS-e2e-${{ github.run_number }}
+          # golos/e2e too: the same flows and scripts for the phone run (golos/e2e/PHONE-TEST.md).
           path: |
             e2e-out/
             out/GOLOS-debug.apk.sha256
             out/BUILD-INFO.txt
+            golos/e2e/
           if-no-files-found: warn
           retention-days: 30
 

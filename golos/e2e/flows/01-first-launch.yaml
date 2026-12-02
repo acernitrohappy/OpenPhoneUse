@@ -1,6 +1,6 @@
 # GOLOS e2e (K19) 01: first launch - the app opens on the home screen, in Russian (device locale ru-RU).
 appId: com.phoneuse
-name: "01 Первый запуск: приложение открывается, интерфейс на русском"
+name: "01 Первый запуск - приложение открывается, интерфейс на русском"
 ---
 - runFlow: ../common/start.yaml
 - takeScreenshot: 01-home

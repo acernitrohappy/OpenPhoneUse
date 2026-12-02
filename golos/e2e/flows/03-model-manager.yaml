@@ -3,14 +3,11 @@
 # Sizes come from model/manager/ModelCatalog.kt through ModelManagerScreen.gb(): "2,59 GB" in Russian (a decimal
 # comma, the default locale), "24 MB" under a gigabyte. The patterns take a comma or a point.
 appId: com.phoneuse
-name: "03 Менеджер моделей: модели и размеры, лицензия Supertonic, отмена загрузки"
+name: "03 Менеджер моделей - модели и размеры, лицензия Supertonic, отмена загрузки"
 ---
 - runFlow: ../common/start.yaml
 - runFlow: ../common/open-settings.yaml
-- tapOn: "Gemma 4 под этот телефон, с Hugging Face"
-- extendedWaitUntil:
-    visible: "Языковая модель"
-    timeout: 10000
+- runFlow: ../common/open-model-manager.yaml
 - takeScreenshot: 03-manager-top
 
 # Language models.

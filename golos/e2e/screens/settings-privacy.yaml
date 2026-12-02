@@ -1,7 +1,7 @@
 # GOLOS e2e (K19): navigation only. run_emulator.sh takes a uiautomator dump of the screen this flow ends on
 # and checks it with check_a11y.py (and check_switches.py).
 appId: com.phoneuse
-name: "Экран: настройки, конфиденциальность"
+name: "Экран - настройки, конфиденциальность"
 ---
 - runFlow: ../common/start.yaml
 - runFlow: ../common/open-settings.yaml

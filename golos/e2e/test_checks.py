@@ -24,6 +24,10 @@ DUMP = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
   <node index="3" text="" class="android.view.View" package="com.phoneuse" content-desc="Голосовое подтверждение" clickable="true" long-clickable="false" checkable="true" checked="true" enabled="true" bounds="[900,400][1000,450]" />
   <node index="4" text="" class="android.view.View" package="com.phoneuse" content-desc="Разрешить облачную модель" clickable="true" long-clickable="false" checkable="true" checked="false" enabled="true" bounds="[900,500][1000,550]" />
   <node index="5" text="Разрешить облачную модель" class="android.widget.TextView" package="com.phoneuse" content-desc="" clickable="false" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[10,500][800,550]" />
+  <node index="7" text="" class="android.view.View" package="com.phoneuse" content-desc="" clickable="true" long-clickable="false" checkable="true" checked="false" enabled="true" bounds="[900,600][1000,650]">
+   <node index="0" text="" class="android.view.View" package="com.phoneuse" content-desc="Только локальный голос" clickable="false" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[910,610][990,640]" />
+  </node>
+  <node index="8" text="" class="android.view.View" package="com.phoneuse" content-desc="" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[42,2331][1038,2400]" />
   <node index="6" text="" class="android.widget.ImageView" package="com.android.systemui" content-desc="" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,0][10,10]" />
  </node>
 </hierarchy>
@@ -55,14 +59,14 @@ class A11yTest(unittest.TestCase):
         _, results = check_a11y.check_dump(path, "com.phoneuse")
         statuses = [r["status"] for r in results]
         # Назад: own; row: from its text; outer row with only a nested button: missing; the nested button and the
-        # two switches: own.
-        self.assertEqual(statuses, ["ok", "children", "missing", "ok", "ok", "ok"])
+        # two switches: own; a switch named by the node inside it; a row cut by the screen's bottom edge.
+        self.assertEqual(statuses, ["ok", "children", "missing", "ok", "ok", "ok", "children", "clipped"])
         self.assertEqual(results[1]["label"], "Скачать модель")
 
     def test_other_packages_ignored_and_exit_code(self):
         path = write(DUMP, ".xml")
         self.assertEqual(check_a11y.main([path]), 1)  # the outer row without a name
-        self.assertEqual(len(check_a11y.check_dump(path, "")[1]), 7)  # with the system UI node
+        self.assertEqual(len(check_a11y.check_dump(path, "")[1]), 9)  # with the system UI node
 
     def test_clean_dump_passes(self):
         clean = DUMP.replace('content-desc="" clickable="true" long-clickable="false" checkable="false" checked="false" enabled="true" bounds="[0,250]',
@@ -76,10 +80,11 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual(check_switches.find_switch(path, "Голосовое подтверждение"), "on")
         # The plain text node with the same words is not a switch.
         self.assertEqual(check_switches.find_switch(path, "Разрешить облачную модель"), "off")
-        self.assertIsNone(check_switches.find_switch(path, "Только локальный голос"))
+        self.assertEqual(check_switches.find_switch(path, "Только локальный голос"), "off")
+        self.assertIsNone(check_switches.find_switch(path, "Читать ответы вслух"))
         self.assertEqual(check_switches.main(["--expect", "Голосовое подтверждение=on", "--expect", "Разрешить облачную модель=off", path]), 0)
         self.assertEqual(check_switches.main(["--expect", "Разрешить облачную модель=on", path]), 1)
-        self.assertEqual(check_switches.main(["--expect", "Только локальный голос=off", path]), 1)
+        self.assertEqual(check_switches.main(["--expect", "Читать ответы вслух=off", path]), 1)
 
 
 class PermissionsTest(unittest.TestCase):

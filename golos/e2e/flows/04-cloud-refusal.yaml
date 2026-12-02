@@ -4,7 +4,7 @@
 # model id: no account, no key, nothing listens there, and the app counts such a server as cloud
 # (PrivacyPolicy.isLocal). The model list request to localhost simply fails; no outside address is involved.
 appId: com.phoneuse
-name: "04 Облако выключено: задача на облачном поставщике получает отказ про приватность"
+name: "04 Облако выключено - задача на облачном поставщике получает отказ про приватность"
 ---
 - runFlow: ../common/start.yaml
 - runFlow: ../common/open-settings.yaml

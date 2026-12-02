@@ -9,6 +9,10 @@ Text children as separate nodes under it; TalkBack focuses the row and reads the
 `clickable` merging means). A tappable node inside another tappable node gets its own focus, so its text does not
 name the outer one. Nodes named only through their children are listed in the report as a note, not a failure.
 
+A dump holds only what is on screen: a row cut by the edge of its scrolling list (or of the screen) may have its text
+outside the dump. Such a node without a name is listed as "clipped" (look at it on the next scroll position), not
+as a failure.
+
 Usage:
   check_a11y.py [--package com.phoneuse] [--report out.md] [--json out.json] DUMP.xml [DUMP.xml ...]
 
@@ -17,6 +21,7 @@ The screen name in the report is the dump's file name without .xml. Only the sta
 import argparse
 import json
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -63,10 +68,38 @@ def describe(node):
     return f"{cls}{' #' + rid if rid else ''} {node.get('bounds', '')}"
 
 
+def bounds(node):
+    """(left, top, right, bottom) or None."""
+    m = re.match(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
+    return tuple(int(v) for v in m.groups()) if m else None
+
+
+def clipped(node, parents):
+    """Whether [node] touches the top or bottom edge of its nearest scrolling ancestor, or of the screen."""
+    b = bounds(node)
+    if b is None:
+        return False
+    edges = []
+    p = parents.get(node)
+    while p is not None:
+        if is_true(p, "scrollable") and bounds(p):
+            edges.append(bounds(p))
+            break
+        p = parents.get(p)
+    root = [n for n in parents if parents.get(n) is None]
+    edges += [bounds(r) for r in root if bounds(r)]
+    return any(b[1] <= e[1] + 1 or b[3] >= e[3] - 1 for e in edges)
+
+
 def check_dump(path, package):
     """(screen, results) for one dump; results: list of dicts with status 'ok' | 'children' | 'missing'."""
     screen = os.path.splitext(os.path.basename(path))[0]
     root = ET.parse(path).getroot()
+    parents = {}
+    for parent in root.iter():
+        for child in parent:
+            if child.tag == "node":
+                parents[child] = parent if parent.tag == "node" else None
     results = []
     for node in root.iter("node"):
         if package and node.get("package") != package:
@@ -75,7 +108,7 @@ def check_dump(path, package):
             continue
         own = own_label(node)
         inner = "" if own else child_label(node)
-        status = "ok" if own else ("children" if inner else "missing")
+        status = "ok" if own else ("children" if inner else ("clipped" if clipped(node, parents) else "missing"))
         results.append({
             "screen": screen,
             "status": status,
@@ -107,9 +140,11 @@ def main(argv=None):
 
     missing = [r for r in all_results if r["status"] == "missing"]
     children = [r for r in all_results if r["status"] == "children"]
+    cut = [r for r in all_results if r["status"] == "clipped"]
     lines = ["# Доступность: подписи нажимаемых элементов", ""]
     lines.append(f"Экранов: {len(screens)}, нажимаемых элементов: {len(all_results)}, "
-                 f"без подписи: **{len(missing)}**, подпись только от вложенного текста: {len(children)}.")
+                 f"без подписи: **{len(missing)}**, подпись только от вложенного текста: {len(children)}, "
+                 f"обрезаны краем списка: {len(cut)}.")
     if unreadable:
         lines.append("")
         lines.append(f"Не прочитаны дампы ({len(unreadable)}): " + "; ".join(unreadable))
@@ -123,6 +158,10 @@ def main(argv=None):
         lines += ["", "## Без подписи (TalkBack не назовёт элемент)", "", "| Экран | Узел | Включён |", "|---|---|---|"]
         for r in missing:
             lines.append(f"| {r['screen']} | `{r['node']}` | {'да' if r['enabled'] else 'нет'} |")
+    if cut:
+        lines += ["", "## Обрезаны краем списка (текст за краем экрана, не ошибка)", "", "| Экран | Узел |", "|---|---|"]
+        for r in cut:
+            lines.append(f"| {r['screen']} | `{r['node']}` |")
     if children:
         lines += ["", "## Подпись только от вложенного текста (норма для Compose, для сведения)", "",
                   "| Экран | Узел | Что прочитает TalkBack |", "|---|---|---|"]

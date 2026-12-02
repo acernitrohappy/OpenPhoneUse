@@ -1,0 +1,16 @@
+# GOLOS e2e (K19): from Settings to "Локальная модель (на телефоне)" (K07).
+# The row sits under "Модель по умолчанию"; the account card above has a choice with the same words, which would
+# switch the provider, so the row is picked by its position.
+appId: com.phoneuse
+---
+- scrollUntilVisible:
+    element: "Gemma 4 под этот телефон, с Hugging Face"
+    direction: DOWN
+    timeout: 20000
+    centerElement: true
+- tapOn:
+    text: "Локальная модель \\(на телефоне\\)"
+    below: "Модель по умолчанию"
+- extendedWaitUntil:
+    visible: "Модели пока нет"
+    timeout: 10000

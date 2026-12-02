@@ -1,11 +1,8 @@
 # GOLOS e2e (K19): navigation only. run_emulator.sh takes a uiautomator dump of the screen this flow ends on
 # and checks it with check_a11y.py (and check_switches.py).
 appId: com.phoneuse
-name: "Экран: менеджер моделей, начало"
+name: "Экран - менеджер моделей, начало"
 ---
 - runFlow: ../common/start.yaml
 - runFlow: ../common/open-settings.yaml
-- tapOn: "Gemma 4 под этот телефон, с Hugging Face"
-- extendedWaitUntil:
-    visible: "Языковая модель"
-    timeout: 10000
+- runFlow: ../common/open-model-manager.yaml
