@@ -182,17 +182,22 @@ fun DiagnosticsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    fun share() {
-        val r = report ?: return
+    // The one way anything leaves this screen: Android's share sheet, where the user picks the app (K23, K28).
+    fun shareText(subject: String, text: String) {
         val send = Intent(Intent.ACTION_SEND)
             .setType("text/plain")
-            .putExtra(Intent.EXTRA_SUBJECT, DiagnosticText.shareTitle)
-            .putExtra(Intent.EXTRA_TEXT, DiagnosticText.shareText(r))
+            .putExtra(Intent.EXTRA_SUBJECT, subject)
+            .putExtra(Intent.EXTRA_TEXT, text)
         try {
-            context.startActivity(Intent.createChooser(send, DiagnosticText.shareTitle).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent.createChooser(send, subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: ActivityNotFoundException) {
             note = e.message
         }
+    }
+
+    fun share() {
+        val r = report ?: return
+        shareText(DiagnosticText.shareTitle, DiagnosticText.shareText(r))
     }
 
     Column(
@@ -253,6 +258,9 @@ fun DiagnosticsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     )
                 }
             }
+            // GOLOS K28: the service's state and the crash journal, readable without adb.
+            Box(Modifier.fillMaxWidth().height(1.dp).background(c.lineSoft))
+            CrashJournalSection(onShare = ::shareText)
         }
     }
 }

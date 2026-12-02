@@ -13,6 +13,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.phoneuse.BuildConfig
+import com.phoneuse.crash.CrashJournal
+import com.phoneuse.crash.Guard
 import com.phoneuse.overlay.AgentPhase
 import com.phoneuse.overlay.OverlayManager
 import com.phoneuse.overlay.OverlayUserGate
@@ -47,26 +49,38 @@ class PhoneUseAccessibilityService : AccessibilityService() {
     /** The controller shared by everything in the process; it routes gestures/screenshots through [overlay]. */
     val controller = AccessibilityDeviceController(this)
 
+    /**
+     * Each part of connecting is guarded on its own (GOLOS K28): a failure is written to the crash journal and the
+     * service stays connected without that part (no overlay until a run builds one again, no debug receiver, no
+     * routine triggers), instead of the process dying at every connection.
+     */
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         _connected.value = true
-        rebuildOverlay()
-        debugReceiver?.let { runCatching { unregisterReceiver(it) } }
-        debugReceiver = null
-        if (BuildConfig.DEBUG) registerDebugReceiver()
-        routineWatcher?.stop()
-        routineWatcher = RoutineDeviceWatcher(this).also { it.start() }
-        refreshIgnoredWindows()
+        Guard.steps(
+            "connect.overlay" to { rebuildOverlay(); Unit },
+            "connect.debugReceiver" to {
+                debugReceiver?.let { runCatching { unregisterReceiver(it) } }
+                debugReceiver = null
+                if (BuildConfig.DEBUG) registerDebugReceiver()
+            },
+            "connect.routines" to {
+                routineWatcher?.let { w -> Guard.run("connect.routines.stop") { w.stop() } }
+                routineWatcher = null
+                routineWatcher = RoutineDeviceWatcher(this).also { it.start() }
+            },
+            "connect.windows" to { refreshIgnoredWindows() },
+        )
         connections.incrementAndGet()
     }
 
     /**
      * Replaces the overlay with a new one made on this service as it is connected now (its window token comes
-     * from the current connection). Main thread.
+     * from the current connection). Main thread. Throws when the new overlay cannot be made (the caller guards it).
      */
     fun rebuildOverlay(): OverlayManager {
-        overlay?.destroy()
+        overlay?.let { old -> Guard.run("overlay.destroy") { old.destroy() } }
         val manager = OverlayManager(this)
         overlay = manager
         controller.overlay = manager
@@ -93,14 +107,18 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         if (instance === this) _connected.value = false
     }
 
+    /** Main thread, for every event: kept light, and an error in it is recorded, never thrown (GOLOS K28). */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val e = event ?: return
-        val type = e.eventType
-        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            refreshIgnoredWindows()
+        lastEventAt = System.currentTimeMillis()
+        Guard.run("event") {
+            val type = e.eventType
+            if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                refreshIgnoredWindows()
+            }
+            // IdleWaiter keeps only the event types that mean the app's screen changed.
+            idleWaiter.onEvent(e.packageName, type, e.windowId, e.className)
         }
-        // IdleWaiter keeps only the event types that mean the app's screen changed.
-        idleWaiter.onEvent(e.packageName, type, e.windowId, e.className)
     }
 
     /**
@@ -109,11 +127,15 @@ class PhoneUseAccessibilityService : AccessibilityService() {
      * notification shade pulled down) still counts.
      */
     internal fun refreshIgnoredWindows() {
-        val ws = try {
-            windows
-        } catch (_: RuntimeException) {
-            return
-        }
+        WindowsRefresh.run(
+            read = { windows },
+            ignore = { ws -> idleWaiter.ignoredWindows = ignoredWindows(ws) },
+            // The hand-off bar follows the app's windows; its failure must not stop the service (K24 hypothesis 1).
+            handoff = { ws -> overlay?.onHandoffWindowsChanged(ws) },
+        )
+    }
+
+    private fun ignoredWindows(ws: List<AccessibilityWindowInfo>): Set<Int> {
         val m = resources.displayMetrics
         val screenArea = m.widthPixels.toLong() * m.heightPixels
         val r = Rect()
@@ -133,30 +155,30 @@ class PhoneUseAccessibilityService : AccessibilityService() {
             }
             if (noise) ignored.add(w.id)
         }
-        idleWaiter.ignoredWindows = ignored
-        overlay?.onHandoffWindowsChanged(ws)
+        return ignored
     }
 
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
-        clear()
+        Guard.run("unbind") { clear() }
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        clear()
-        scope.cancel()
+        Guard.run("destroy") { clear() }
+        Guard.run("destroy.scope") { scope.cancel() }
         super.onDestroy()
     }
 
+    /** Each part is guarded on its own, so the state below is always reset. */
     private fun clear() {
-        overlay?.destroy()
+        overlay?.let { Guard.run("clear.overlay") { it.destroy() } }
         overlay = null
         controller.overlay = null
         debugReceiver?.let { runCatching { unregisterReceiver(it) } }
         debugReceiver = null
-        routineWatcher?.stop()
+        routineWatcher?.let { w -> Guard.run("clear.routines") { w.stop() } }
         routineWatcher = null
         // A service switched off and on quickly: the old instance may only now unbind, after the new one connected.
         if (instance === this) {
@@ -205,9 +227,14 @@ class PhoneUseAccessibilityService : AccessibilityService() {
             addAction(ACTION_ANSWER)
             addAction(ACTION_MODEL)
         }
-        // Only senders holding DUMP (adb shell) may drive the debug actions.
-        registerReceiver(receiver, filter, Manifest.permission.DUMP, null, Context.RECEIVER_EXPORTED)
-        debugReceiver = receiver
+        // Only senders holding DUMP (adb shell) may drive the debug actions. Debug builds only; a firmware that
+        // refuses it (K24 hypothesis 3) leaves the service without the adb actions, nothing else.
+        try {
+            registerReceiver(receiver, filter, Manifest.permission.DUMP, null, Context.RECEIVER_EXPORTED)
+            debugReceiver = receiver
+        } catch (e: SecurityException) {
+            CrashJournal.record("connect.debugReceiver", e)
+        }
     }
 
     // adb-only debug actions (DUMP permission). Lint's newer interprocedural thread check (AGP 9.5) flags the probe
@@ -372,6 +399,11 @@ class PhoneUseAccessibilityService : AccessibilityService() {
 
         /** Times a connection came up (onServiceConnected on any instance); a change means a fresh token. */
         val connections = java.util.concurrent.atomic.AtomicInteger(0)
+
+        /** Wall-clock time of the latest accessibility event (0 = none since the app started), for the status line. */
+        @Volatile
+        var lastEventAt: Long = 0L
+            private set
 
         @Volatile
         var instance: PhoneUseAccessibilityService? = null

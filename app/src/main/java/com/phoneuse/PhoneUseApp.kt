@@ -2,6 +2,8 @@ package com.phoneuse
 
 import android.app.Application
 import com.phoneuse.app.AppGraph
+import com.phoneuse.crash.CrashJournal
+import com.phoneuse.crash.Guard
 import com.phoneuse.i18n.Lang
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -10,28 +12,40 @@ import org.osmdroid.config.Configuration
 import java.io.File
 
 class PhoneUseApp : Application() {
+    /**
+     * The accessibility service lives in this process, so every start of it after the system ended the process
+     * comes through here (GOLOS K28). The crash journal comes first, so that whatever fails after it is written down;
+     * what the service does not need to connect (language, map tiles, the understanding sweep) is guarded and only
+     * recorded when it fails. AppGraph is needed by the service and the screens alike: a failure there still ends
+     * the process, and the journal has it.
+     */
     override fun onCreate() {
         super.onCreate()
-        updateLanguage(resources.configuration)
+        CrashJournal.install(this)
+        Guard.run("app.language") { updateLanguage(resources.configuration) }
         // OSM tile policy: identify the app; keep tiles in the cache dir (no storage permission needed).
-        Configuration.getInstance().apply {
-            userAgentValue = "PhoneUse/${BuildConfig.VERSION_NAME}"
-            osmdroidBasePath = File(cacheDir, "osmdroid")
-            osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
+        Guard.run("app.osmdroid") {
+            Configuration.getInstance().apply {
+                userAgentValue = "PhoneUse/${BuildConfig.VERSION_NAME}"
+                osmdroidBasePath = File(cacheDir, "osmdroid")
+                osmdroidTileCache = File(cacheDir, "osmdroid/tiles")
+            }
         }
         AppGraph.init(this)
-        restoreLanguage()
-        com.phoneuse.understand.UnderstandScheduler.ensureSweep(this)
+        Guard.run("app.restoreLanguage") { restoreLanguage() }
+        Guard.run("app.understandSweep") { com.phoneuse.understand.UnderstandScheduler.ensureSweep(this) }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        updateLanguage(newConfig)
+        Guard.run("app.configuration") { updateLanguage(newConfig) }
     }
 
     /**
      * Android 11 and 12 have no per-app language: the one chosen in Settings (SettingsStore.appLanguage) is set
      * again at every start, before any screen shows. Android 13+ keeps it itself (LocaleManager).
+     * The one wait on the main thread at start: only on Android 11 and 12, at most [LANGUAGE_READ_MS], so the first
+     * screen is drawn in the chosen language (K28 keeps it; the owner's Android 15/16 never runs it).
      */
     private fun restoreLanguage() {
         if (!restoresLanguage(android.os.Build.VERSION.SDK_INT)) return
