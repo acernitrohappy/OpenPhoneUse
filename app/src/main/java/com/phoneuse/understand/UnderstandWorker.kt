@@ -13,7 +13,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.phoneuse.app.AppGraph
 import com.phoneuse.i18n.Lang
-import com.phoneuse.model.ModelOptions
 import com.phoneuse.phone.NotificationStore
 import com.phoneuse.phone.PhoneUseNotificationListener
 import com.phoneuse.phone.StoredNotification
@@ -51,10 +50,10 @@ class UnderstandWorker(context: Context, params: WorkerParameters) : CoroutineWo
         override val store: UnderstandingStore = notifications.understanding
         override suspend fun enabled(): Boolean = AppGraph.settings.understandNotifications.first()
 
+        // K08: only the on-phone model; a cloud provider gets no notification text, even with the cloud allowed.
         override suspend fun client(): Pair<com.phoneuse.model.ModelClient, String>? {
             val backend = AppGraph.runner.automaticBackend() ?: return null
-            val model = backend.lightModel ?: AppGraph.settings.model.first()
-            return backend.client(ModelOptions(model, fast = false, effort = "low"), AppGraph.http) to model
+            return com.phoneuse.privacy.BackgroundModels.understand(backend, AppGraph.settings.model.first(), AppGraph.http)
         }
 
         override suspend fun notifications(keys: List<String>): List<StoredNotification> = notifications.byKeys(keys)

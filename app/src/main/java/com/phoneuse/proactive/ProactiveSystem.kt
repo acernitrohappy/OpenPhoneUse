@@ -336,7 +336,8 @@ class ProactiveSystem private constructor(private val app: Context) {
             ?: return null
         val backend = AppGraph.runner.automaticBackend() ?: return null
         val options = ModelOptions(settings.routineModel.first(), settings.fastMode.first(), "low", webSearch = true)
-        val model = backend.client(options, AppGraph.http)
+        // K08: only the on-phone model; the district and the date never go to a cloud provider.
+        val model = com.phoneuse.privacy.BackgroundModels.weather(backend, options, AppGraph.http) ?: return null
         // No function tools: the answer can only be text, and it is only shown.
         val turn = model.next(BriefingText.WEATHER_INSTRUCTIONS, listOf(InputItem.UserText(BriefingText.weatherAsk(area, now.toLocalDate()))), emptyList())
         AppGraph.usage.record(RequestKind.ROUTINE)

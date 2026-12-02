@@ -7,7 +7,12 @@ package com.phoneuse.phone
 object SmsParsers {
     // ---- verification codes ----------------------------------------------------------------------
 
-    private val CODE_CONTEXT = Regex("인증\\s*번호|인증\\s*코드|확인\\s*번호|본인\\s*확인|보안\\s*코드|OTP|[Vv]erification|[Cc]ode|코드")
+    // Korean and English as before; then, in any case, Russian, Ukrainian and Bulgarian (код, пароль/парола,
+    // подтвержд-/підтвердж-/потвърд-, верифик-/верифік-) and Spanish (código, clave, verificación, contraseña).
+    private val CODE_CONTEXT = Regex(
+        "인증\\s*번호|인증\\s*코드|확인\\s*번호|본인\\s*확인|보안\\s*코드|OTP|[Vv]erification|[Cc]ode|코드|" +
+            "(?iu:код|парол|подтвержд|підтвердж|потвърд|верифик|верифік|c[oó]digo|clave|verificaci[oó]n|contrase[nñ]a)",
+    )
     private val CODE = Regex("""(?<![\d,])\d{4,8}(?![\d,원])""")
 
     /** True for a one-time code text (인증번호, OTP...). */

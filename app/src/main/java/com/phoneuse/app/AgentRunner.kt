@@ -12,6 +12,10 @@ import com.phoneuse.agent.AgentEvent
 import com.phoneuse.agent.AgentLoop
 import com.phoneuse.agent.SteeringQueue
 import com.phoneuse.agent.ToolExecutor
+import com.phoneuse.agent.ToolRegistry
+import com.phoneuse.privacy.CloudModel
+import com.phoneuse.privacy.PrivacyGuard
+import com.phoneuse.privacy.PrivacyPolicy
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AgentPrompt
 import com.phoneuse.agent.RoutineAccess
@@ -146,7 +150,7 @@ class AgentRunner(
 ) {
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
-            CoroutineExceptionHandler { _, e -> Log.e(TAG, "uncaught runner error", e) },
+            CoroutineExceptionHandler { _, e -> Log.e(TAG, "uncaught runner error: ${e.javaClass.simpleName}") },
     )
     private val mainHandler = Handler(Looper.getMainLooper())
     private val runSlot = RunSlot()
@@ -426,16 +430,28 @@ class AgentRunner(
                 overlay.update(AgentEvent.Failed(msg.notSignedIn))
                 return
             }
+            // Privacy (K08): a cloud provider only with "Allow the cloud model" on, and never for a routine whose
+            // prompt quotes a notification or a calendar event. Nothing has gone to the model yet.
+            val refusal = PrivacyPolicy.refusal(backend.mode, settings.cloudAllowed.first(), routine?.thirdParty == true)
+            if (refusal != null) {
+                finishing = true
+                st.reply = refusal
+                overlay.update(AgentEvent.Failed(refusal))
+                return
+            }
+            val onPhone = PrivacyPolicy.isLocal(backend.mode)
+            val runIsLocal: suspend () -> Boolean = { onPhone }
             // Memory for this message: the prompt's "기억" block, and the chips of the ones that match it.
             val memoryOn = settings.memoryEnabled.first()
             val policy = RunMemoryPolicy.of(memoryOn, settings.autoRemember.first(), source)
             st.tipsOn = policy.appTips
-            val chosen = if (policy.inject) {
+            // A cloud model gets no memories in its prompt: it asks for them with recall, behind the privacy card.
+            val chosen = if (policy.inject && onPhone) {
                 try {
                     // A secret saved before the memory filter existed never reaches the model.
                     MemoryRanker.top(text, memories.candidates(text).filter { com.phoneuse.memory.MemorySecrets.refusal(it.text) == null })
                 } catch (e: Exception) {
-                    Log.e(TAG, "reading memories failed", e)
+                    Log.e(TAG, "reading memories failed: ${e.javaClass.simpleName}")
                     emptyList()
                 }
             } else {
@@ -532,6 +548,15 @@ class AgentRunner(
                     screenshots = settings.screenContent.first() == ScreenContent.ALL,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
+                    // daily_digest checks this run's own model; on a cloud model every personal-data tool asks first
+                    // (or refuses while the cloud is not allowed).
+                    registry = { d ->
+                        PrivacyGuard.apply(
+                            ToolRegistry.modules(d, runIsLocal),
+                            if (onPhone) null else CloudModel("${ModelProviders.label(backend.mode)} (${options.model})") { settings.cloudAllowed.first() },
+                            d.gate,
+                        )
+                    },
                 ).also {
                     // A suggestion's prompt came from screen text, so the run is third-party from its first step;
                     // so is a run with MCP tools, whose descriptions the server wrote (and may change any time).
@@ -618,7 +643,8 @@ class AgentRunner(
             overlay.update(if (lost) AgentEvent.Failed(msg.serviceLost) else AgentEvent.Cancelled)
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "agent run failed", e)
+            // The class only: a model error's message can quote the request or the answer.
+            Log.e(TAG, "agent run failed: ${e.javaClass.simpleName}")
             finishing = true
             st.reply = msg.error
             overlay.update(AgentEvent.Failed(msg.error))
@@ -860,8 +886,12 @@ class AgentRunner(
     internal suspend fun planPaused(): Boolean =
         PlanPause.holds(settings.authMode.first() == AuthMode.CHATGPT, settings.planPausedUntil.first(), System.currentTimeMillis())
 
-    /** [resolveBackend] for what nobody asked for just now (side-button suggestions, briefs, proactive checks): also null during [planPaused]. */
-    internal suspend fun automaticBackend(): ModelBackend? = if (planPaused()) null else resolveBackend()
+    /**
+     * [resolveBackend] for what nobody asked for just now (side-button suggestions, briefs, proactive checks, notification
+     * analysis): also null during [planPaused], and null for every cloud provider (K08: background work sends
+     * personal data, so it runs only on the on-phone model, see [PrivacyPolicy.background]).
+     */
+    internal suspend fun automaticBackend(): ModelBackend? = PrivacyPolicy.background(if (planPaused()) null else resolveBackend())
 
     /** Ends collection when the device is needed but the accessibility service is off. */
     /** The run's user-facing failure texts, in the app language at the start of the run. */

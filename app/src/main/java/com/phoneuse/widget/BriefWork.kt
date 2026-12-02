@@ -14,7 +14,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.SettingsStore
-import com.phoneuse.model.ModelOptions
 import kotlinx.coroutines.flow.first
 import com.phoneuse.routine.NextRun
 import com.phoneuse.routine.RoutineSystem
@@ -119,11 +118,9 @@ class BriefWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
     /** The model's paragraph, or null (not signed in, paused after a usage limit, timed out, failed, empty). */
     private suspend fun write(facts: BriefFacts): String? {
+        // K08: only the on-phone model; the day's events and counts never go to a cloud provider.
         val backend = AppGraph.runner.automaticBackend() ?: return null
-        val model = backend.client(
-            ModelOptions(backend.lightModel ?: AppGraph.settings.model.first(), fast = false, effort = "low"),
-            AppGraph.http,
-        )
+        val model = com.phoneuse.privacy.BackgroundModels.brief(backend, AppGraph.settings.model.first(), AppGraph.http) ?: return null
         val turn = try {
             withTimeoutOrNull(MODEL_TIMEOUT_MS) { model.next(BriefPrompt.INSTRUCTIONS, BriefPrompt.input(facts), emptyList()) }
         } catch (e: CancellationException) {
