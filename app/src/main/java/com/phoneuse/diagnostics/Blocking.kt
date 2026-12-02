@@ -23,7 +23,9 @@ internal object Blocking {
         val value = withTimeoutOrNull(timeoutMs) { result.await() }
         if (value == null) {
             // Too late from now on. It may have completed between the timeout and the cancel: then it goes to [late] here.
-            if (!result.cancel()) runCatching { result.await() }.getOrNull()?.let { runCatching { late(it) } }
+            if (!result.completeExceptionally(java.util.concurrent.TimeoutException("too late"))) {
+                runCatching { result.await() }.getOrNull()?.let { runCatching { late(it) } }
+            }
         }
         return value
     }
