@@ -72,8 +72,17 @@ class DiagnosticsNoNetworkTest {
     }
 
     @Test fun theCheckChangesNoSettingAndRemovesNothing() {
-        val found = hits(changes, sources())
+        // StepJournal.kt keeps the running step in its one file; checked on its own below.
+        val found = hits(changes, sources().filter { it.name != "StepJournal.kt" })
         assertTrue("the check changes or writes something:\n" + found.joinToString("\n"), found.isEmpty())
+    }
+
+    @Test fun theOnlyFileTheCheckWritesIsItsStepJournal() {
+        val journal = sources().first { it.name == "StepJournal.kt" }
+        val found = hits(changes, listOf(journal)).map { it.substringAfter(": ") }
+        assertEquals(listOf("file.writeText(step.name)", "file.delete()"), found)
+        assertTrue(journal.readText().contains("private val file = File(dir, FILE_NAME)"))
+        assertEquals("diagnostics_step.txt", FileStepJournal.FILE_NAME)
     }
 
     @Test fun onlyTheScreenSharesAndOnlyThroughTheShareSheet() {

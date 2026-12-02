@@ -28,11 +28,20 @@ object DiagnosticText {
         "이 휴대폰에 오프라인 인식기가 없어요. 먼저 설정에서 음성 모델을 내려받아 주세요",
     )
     val noMicrophone: String get() = tr("The app may not use the microphone: allow it in Phone permissions", "앱이 마이크를 쓸 수 없어요. 폰 권한에서 허용해 주세요")
+    val startCpu: String get() = tr("Check without the GPU", "GPU 없이 점검")
+
+    /** Said when the screen opens after a check that did not finish (the app closed in the middle). */
+    fun previousStop(at: DiagnosticStep): String =
+        tr(
+            "The last check stopped at step ${at.ordinal + 1} (${step(at)}). We recommend checking without the GPU",
+            "지난 점검이 ${at.ordinal + 1}단계(${step(at)})에서 멈췄어요. GPU 없이 점검하는 것을 권해요",
+        )
+
     val shareTitle: String get() = tr("GOLOS check report", "GOLOS 점검 보고서")
     val stopped: String get() = tr("The check stopped: ", "점검이 멈췄어요: ")
 
     /** The labels above, for the accessibility test. */
-    fun labels(): List<String> = listOf(title, entrySub, back, start, again, share, say, intro, listening, noListener, noMicrophone, shareTitle, stopped)
+    fun labels(): List<String> = listOf(title, entrySub, back, start, startCpu, again, share, say, intro, listening, noListener, noMicrophone, shareTitle, stopped)
 
     fun step(step: DiagnosticStep): String = when (step) {
         DiagnosticStep.DEVICE -> tr("Reading the phone's details", "휴대폰 정보를 읽는 중")
@@ -104,6 +113,11 @@ object DiagnosticText {
         )
         val o = r.onDeviceRecognizer
         appendLine(tr("System offline recognizer: ", "시스템 오프라인 인식기: ") + if (o.available) tr("available", "있음") else tr("not available", "없음"))
+        if (!r.gpuTried) appendLine(tr("Checked without the GPU", "GPU 없이 점검함"))
+        r.previousStopAt?.let { name ->
+            val stopped = DiagnosticStep.entries.firstOrNull { it.name == name }
+            appendLine(tr("The last check stopped at step ", "지난 점검이 멈춘 단계: ") + (r.previousStopStep ?: "?") + (stopped?.let { " (${step(it)})" } ?: ""))
+        }
         appendLine(tr("The check took ", "점검 시간 ") + seconds(r.durationMs))
     }
 

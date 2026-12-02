@@ -42,6 +42,11 @@ class DiagnosticsScreenAccessibilityTest {
             assertEquals("Поделиться отчётом", DiagnosticText.share)
             assertEquals("Проверка модели и голоса", DiagnosticText.title)
             assertEquals("Шаг 1 из 11: Читаю данные телефона", DiagnosticText.progress(DiagnosticStep.DEVICE))
+            assertEquals("Проверить без GPU", DiagnosticText.startCpu)
+            assertEquals(
+                "Прошлая проверка остановилась на шаге 2 (Загружаю модель на GPU). Рекомендуем проверить без GPU",
+                DiagnosticText.previousStop(DiagnosticStep.MODEL_LOAD_GPU),
+            )
         } finally {
             Lang.choose(null)
         }
@@ -59,7 +64,7 @@ class DiagnosticsScreenAccessibilityTest {
     @Test fun everyButtonIsLabelledWithTheScreensWords() {
         val s = screen()
         val buttons = firstArguments(s, "PuButton")
-        assertEquals("start/again, share, say", 3, buttons.size)
+        assertEquals("start/again, without the GPU, share, say", 4, buttons.size)
         assertTrue(buttons.toString(), buttons.all { it.contains("DiagnosticText.") })
         // The back button has its label as the second argument.
         val icons = Regex("""\bIconBtn\(([^)]*)\)""").findAll(s).map { it.groupValues[1] }.toList()
@@ -79,5 +84,8 @@ class DiagnosticsScreenAccessibilityTest {
         assertTrue(s.contains("DiagnosticText.progress(step)"))
         // The title is a heading for TalkBack's heading navigation.
         assertTrue(s.contains("heading()"))
+        // The warning about a check that did not finish is shown and said on opening.
+        assertTrue(s.contains("journal(context).last()?.let(DiagnosticText::previousStop)"))
+        assertTrue(s.contains("announceForAccessibility"))
     }
 }

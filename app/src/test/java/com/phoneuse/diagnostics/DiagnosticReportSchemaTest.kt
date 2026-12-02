@@ -33,6 +33,9 @@ class DiagnosticReportSchemaTest {
         speech = SpeechSection(CheckStatus.OK, "vosk", 900, heard, heard, null),
         voice = VoiceSection(CheckStatus.OK, 1_500, DiagnosticInputs.VOICE_PHRASE, 300, 900, 3_600, 0.25, 44_100, true, null),
         onDeviceRecognizer = OnDeviceSection(true, true, true, null),
+        gpuTried = false,
+        previousStopStep = 2,
+        previousStopAt = "MODEL_LOAD_GPU",
     )
 
     private val allowed = setOf(
@@ -48,6 +51,7 @@ class DiagnosticReportSchemaTest {
         "speech", "engine", "sample", "spoken", "heard", "wordsMatched", "audioMs", "recognizeMs", "realTimeFactor",
         "voice", "phrase", "timeToFirstAudioMs", "synthesisMs", "sampleRate", "played",
         "onDeviceRecognizer", "sdk31", "available", "created",
+        "gpuTried", "previousStopStep", "previousStopAt",
     )
 
     /** Words no key may have (keys are split into their camelCase words, compared in lower case). */

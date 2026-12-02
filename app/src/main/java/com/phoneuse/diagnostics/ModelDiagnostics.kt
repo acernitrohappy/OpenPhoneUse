@@ -52,11 +52,16 @@ class ModelDiagnostics(
         val tools: List<ToolCaseResult>,
     )
 
-    suspend fun run(onPhase: (Phase) -> Unit = {}): Outcome {
+    /**
+     * [gpu] false: the CPU only (the "Check without the GPU" button, for phones whose GPU driver closed the app in an
+     * earlier check); the GPU is then written down as skipped and never loaded.
+     */
+    suspend fun run(gpu: Boolean = true, onPhase: (Phase) -> Unit = {}): Outcome {
         var cases: List<ToolCaseResult>? = null
         var toolBackend: String? = null
         val results = ArrayList<BackendResult>()
-        for (gpu in listOf(true, false)) {
+        if (!gpu) results += BackendResult("GPU", CheckStatus.SKIPPED, null, "skipped: CPU-only check", emptyList())
+        for (gpu in if (gpu) listOf(true, false) else listOf(false)) {
             val name = if (gpu) "GPU" else "CPU"
             onPhase(if (gpu) Phase.LOAD_GPU else Phase.LOAD_CPU)
             val started = clock()

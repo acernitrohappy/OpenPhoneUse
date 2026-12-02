@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,7 +118,8 @@ fun DiagnosticsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var listening by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<String?>(null) }
     var report by remember { mutableStateOf<DiagnosticReport?>(null) }
-    var note by remember { mutableStateOf<String?>(null) }
+    // A check that did not finish last time (the app closed in the middle): said at once, with the advice.
+    var note by remember { mutableStateOf(AndroidDiagnostics.journal(context).last()?.let(DiagnosticText::previousStop)) }
 
     // The screen stays on while the check runs (it takes minutes and the phone must not sleep in the middle).
     val view = LocalView.current
@@ -126,14 +128,19 @@ fun DiagnosticsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         onDispose { view.keepScreenOn = false }
     }
 
-    fun start() {
+    // A live region speaks only when it changes, so the warning about the last check is also announced once on opening.
+    LaunchedEffect(Unit) {
+        note?.let { @Suppress("DEPRECATION") view.announceForAccessibility(it) }
+    }
+
+    fun start(gpu: Boolean) {
         if (running) return
         running = true
         note = null
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    AndroidDiagnostics.create(context).run { step ->
+                    AndroidDiagnostics.create(context).run(gpu) { step ->
                         val text = DiagnosticText.progress(step)
                         scope.launch(Dispatchers.Main) { progress = text }
                     }
@@ -212,8 +219,13 @@ fun DiagnosticsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         ) {
             Text(DiagnosticText.intro, fontSize = 13.sp, lineHeight = 19.5.sp, color = c.textSub)
             PuButton(
-                if (report == null) DiagnosticText.start else DiagnosticText.again, ::start,
+                if (report == null) DiagnosticText.start else DiagnosticText.again, { start(gpu = true) },
                 Modifier.fillMaxWidth(), enabled = !running && !listening, loading = running,
+            )
+            // For phones whose GPU driver closed the app in an earlier check.
+            PuButton(
+                DiagnosticText.startCpu, { start(gpu = false) },
+                Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, enabled = !running && !listening,
             )
             // Announced by TalkBack as it changes, without moving the focus.
             progress?.let {

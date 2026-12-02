@@ -37,15 +37,37 @@ class Diagnostics(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val wallClockMs: () -> Long = System::currentTimeMillis,
     private val sampleEveryMs: Long = 250,
+    /** Where each step is written before it runs, so a check the app did not survive is known next time. */
+    private val journal: StepJournal = StepJournal.NONE,
 ) {
-    suspend fun run(onStep: (DiagnosticStep) -> Unit = {}): DiagnosticReport {
+    /**
+     * Runs the check; [gpu] false skips the GPU (CPU only). Each step is written to [journal] before it starts and the
+     * journal is cleared when the check ends or is stopped (leaving the screen); a step still written at the start
+     * means the last check died there (the app closed, e.g. in the GPU driver), and the report says which.
+     */
+    suspend fun run(gpu: Boolean = true, onStep: (DiagnosticStep) -> Unit = {}): DiagnosticReport {
+        val previous = runCatching { journal.last() }.getOrNull()
+        val step: (DiagnosticStep) -> Unit = { s ->
+            if (s == DiagnosticStep.DONE) runCatching { journal.clear() } else runCatching { journal.begin(s) }
+            onStep(s)
+        }
+        try {
+            return run(gpu, previous, step)
+        } catch (e: CancellationException) {
+            // Stopped on purpose (the user left the screen): not a crash to warn about next time.
+            runCatching { journal.clear() }
+            throw e
+        }
+    }
+
+    private suspend fun run(gpu: Boolean, previous: DiagnosticStep?, onStep: (DiagnosticStep) -> Unit): DiagnosticReport {
         val started = clock()
         onStep(DiagnosticStep.DEVICE)
         val deviceSection = runCatching { device() }.getOrElse { e ->
             if (e is CancellationException) throw e
             DeviceSection("?", "?", null, "?", 0, emptyList(), 0, 0, false, 0, emptyList(), false)
         }
-        val modelSection = modelSection(onStep)
+        val modelSection = modelSection(gpu, onStep)
         onStep(DiagnosticStep.SPEECH)
         val speech = voice.speech(speechProbe(), recording())
         onStep(DiagnosticStep.VOICE)
@@ -68,10 +90,13 @@ class Diagnostics(
             speech = speech,
             voice = spoken,
             onDeviceRecognizer = od,
+            gpuTried = gpu,
+            previousStopStep = previous?.let { it.ordinal + 1 },
+            previousStopAt = previous?.name,
         )
     }
 
-    private suspend fun modelSection(onStep: (DiagnosticStep) -> Unit): ModelSection {
+    private suspend fun modelSection(gpu: Boolean, onStep: (DiagnosticStep) -> Unit): ModelSection {
         val m = runCatching { installed() }.getOrNull()
             ?: return ModelSection(CheckStatus.SKIPPED, null, null, null, null, null, null, emptyList(), 0, null, null, "no local model installed")
         runCatching { beforeModel() }.onFailure { if (it is CancellationException) throw it }
@@ -85,7 +110,7 @@ class Diagnostics(
                 }
             }
             try {
-                model.run { phase -> onStep(stepOf(phase)) }
+                model.run(gpu) { phase -> onStep(stepOf(phase)) }
             } finally {
                 sampler.cancel()
             }
@@ -104,7 +129,11 @@ class Diagnostics(
             toolsMatched = outcome.tools.count { it.matched },
             memoryBeforeMb = before,
             memoryPeakMb = peak.get().takeIf { it >= 0 },
-            note = if (outcome.gpu.status != CheckStatus.OK && outcome.cpu.status == CheckStatus.OK) "the GPU did not work; measured on the CPU" else null,
+            note = when {
+                !gpu -> "CPU-only check; the GPU was not tried"
+                outcome.gpu.status != CheckStatus.OK && outcome.cpu.status == CheckStatus.OK -> "the GPU did not work; measured on the CPU"
+                else -> null
+            },
         )
     }
 

@@ -57,8 +57,12 @@ object AndroidDiagnostics {
             onDevice = { onDevice(app, limits) },
             memoryMb = ::processMemoryMb,
             beforeModel = { LocalModel.unload() },
+            journal = journal(app),
         )
     }
+
+    /** Where the running step is kept (filesDir/diagnostics_step.txt), read by the screen when it opens. */
+    fun journal(context: Context): StepJournal = FileStepJournal(context.applicationContext.filesDir)
 
     /**
      * The recognizer for "Say: …": the local model for Russian, else the system's on-device one (never a service that

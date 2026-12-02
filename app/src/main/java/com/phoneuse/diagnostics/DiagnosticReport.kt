@@ -27,6 +27,11 @@ data class DiagnosticReport(
     val speech: SpeechSection,
     val voice: VoiceSection,
     val onDeviceRecognizer: OnDeviceSection,
+    /** False for "Check without the GPU". */
+    val gpuTried: Boolean = true,
+    /** The step (1-based) and its name where the last check stopped without finishing (the app closed), or null. */
+    val previousStopStep: Int? = null,
+    val previousStopAt: String? = null,
 ) {
     fun toJson(): String = JSON.encodeToString(serializer(), this)
 
