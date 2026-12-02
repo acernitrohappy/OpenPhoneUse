@@ -63,7 +63,7 @@ class PointRiskReviewTest {
     }
 
     @Test fun unlabeledSliderSwipeInBankAppConfirms() = runTest {
-        val s = snap("com.kbstar.kbbank", *filler, node(listOf(2), Bounds(0, 1800, 1080, 1950), clickable = true))
+        val s = snap(BILLING_APP, *filler, node(listOf(2), Bounds(0, 1800, 1080, 1950), clickable = true))
         val (gate, dev) = run(s, "swipe", """{"x1":100,"y1":1875,"x2":1000,"y2":1875}""")
         assertEquals(RiskCategory.MONEY, gate.confirms.single().first)
         assertTrue(dev.calls.none { it.startsWith("swipe") })
@@ -73,8 +73,14 @@ class PointRiskReviewTest {
         val plain = snap("com.shop", *filler, node(listOf(2), Bounds(0, 300, 1080, 2100), clickable = true))
         val (g1, _) = run(plain, "swipe", """{"x1":540,"y1":1000,"x2":540,"y2":400}""")
         assertTrue(g1.confirms.isEmpty())
-        val list = snap("viva.republica.toss", *filler, node(listOf(2), Bounds(0, 300, 1080, 2100), scrollable = true))
+        val list = snap(BILLING_APP, *filler, node(listOf(2), Bounds(0, 300, 1080, 2100), scrollable = true))
         val (g2, _) = run(list, "swipe", """{"x1":540,"y1":1000,"x2":540,"y2":400}""")
         assertTrue(g2.confirms.toString(), g2.confirms.isEmpty())
     }
 }
+
+/**
+ * A pay package ([com.phoneuse.risk.RiskGuard.isPayPackage]) the agent still operates: banking and payment apps are
+ * refused outright since GOLOS K26 (see BankAppPolicyTest), so the MONEY confirmation is judged in Play billing.
+ */
+private const val BILLING_APP = "com.android.vending"

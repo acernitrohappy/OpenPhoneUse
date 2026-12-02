@@ -987,6 +987,7 @@ internal object LangRuData {
         m["This deletes something. Continue?"] = "Это что-то удалит. Продолжить?"
         m["This evening"] = "Сегодня вечером"
         m["This file is empty"] = "Этот файл пуст"
+        m["This is a banking app. GOLOS does not operate it — the user takes it from here."] = "Это банковское приложение. ГОЛОС не управляет им — дальше сам пользователь."
         m["This language isn't available for voice input"] = "Этот язык недоступен для голосового ввода"
         m["This leads to a payment. Continue?"] = "Это приведёт к оплате. Продолжить?"
         m["This model cannot be downloaded yet."] = "Эту модель пока нельзя скачать."
@@ -1009,10 +1010,10 @@ internal object LangRuData {
         m["To-do"] = "Задача"
         m["To-do deadline"] = "Срок задачи"
         m["Today"] = "Сегодня"
-        m["Today at a glance"] = "Сегодня коротко"
     }
 
     private fun exact8(m: HashMap<String, String>) {
+        m["Today at a glance"] = "Сегодня коротко"
         m["Today's analysis limit is reached"] = "Дневной лимит анализа исчерпан"
         m["Today's notifications"] = "Уведомления за сегодня"
         m["Today's schedule"] = "Планы на сегодня"
@@ -1132,10 +1133,10 @@ internal object LangRuData {
         m["Where is my parcel?"] = "Где моя посылка?"
         m["While in use"] = "Во время использования"
         m["While unlocked"] = "Без блокировки"
-        m["Wi-Fi name (leave blank for any Wi-Fi)"] = "Имя Wi-Fi (пусто — любая сеть)"
     }
 
     private fun exact9(m: HashMap<String, String>) {
+        m["Wi-Fi name (leave blank for any Wi-Fi)"] = "Имя Wi-Fi (пусто — любая сеть)"
         m["Will be added in a later version."] = "Появится в следующей версии."
         m["With ‘Text only’, no screenshots are sent, just the text and structure of the screen. Screens made only of images get harder to handle."] = "В режиме «Только текст» скриншоты не отправляются — только текст и структура экрана. С экранами из одних картинок работать сложнее."
         m["Won't run because the accessibility service is off. Turn on OpenPhoneUse in Settings › Accessibility."] = "Не запустится: служба спец. возможностей отключена. Включите OpenPhoneUse в Настройки › Спец. возможности."

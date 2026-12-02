@@ -43,7 +43,7 @@ class CoordinateRiskTest {
     )
 
     @Test fun unlabeledPointInAPayAppConfirmsAsMoney() = runTest {
-        val s = snap("viva.republica.toss", *filler.toTypedArray())
+        val s = snap(BILLING_APP, *filler.toTypedArray())
         val (gate, dev) = run(s, "tap", """{"x":540,"y":1200}""")
         assertEquals(RiskCategory.MONEY, gate.confirms.single().first)
         assertTrue(dev.calls.none { it.startsWith("tap") })
@@ -163,3 +163,9 @@ class CoordinateRiskTest {
         assertTrue(dev2.calls.any { it.startsWith("swipe") })
     }
 }
+
+/**
+ * A pay package ([com.phoneuse.risk.RiskGuard.isPayPackage]) the agent still operates: banking and payment apps are
+ * refused outright since GOLOS K26 (see BankAppPolicyTest), so the MONEY confirmation is judged in Play billing.
+ */
+private const val BILLING_APP = "com.android.vending"
