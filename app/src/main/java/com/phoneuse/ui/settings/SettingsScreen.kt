@@ -131,6 +131,7 @@ data class AccountInfo(
                 !hasModel -> tr("Choose a model", "모델을 골라 주세요")
                 else -> com.phoneuse.app.CompatibleEndpoints.displayHost(compatibleBaseUrl)
             }
+            AuthMode.LOCAL -> ModelProviders.localLabel()
         }
 }
 
@@ -185,6 +186,8 @@ fun SettingsScreen(
     var choice by rememberSaveable { mutableStateOf<Choice?>(null) }
     var permissionsOpen by rememberSaveable { mutableStateOf(false) }
     var licensesOpen by rememberSaveable { mutableStateOf(false) }
+    var localModelOpen by rememberSaveable { mutableStateOf(false) }
+    var appLanguage by remember { mutableStateOf(AppLanguageChoice.current(context)) }
     var exporting by remember { mutableStateOf(false) }
     // A shorter retention that would delete conversations at once: (days, how many) until confirmed.
     var shorten by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -201,6 +204,7 @@ fun SettingsScreen(
     val unfolded by settings.unfoldedLayout.collectAsState(UnfoldedLayout.SIDE_BY_SIDE)
     val voice by settings.voiceLanguage.collectAsState(SettingsStore.DEFAULT_VOICE_LANGUAGE)
     val readAloud by settings.readAloud.collectAsState(false)
+    val voiceConfirm by settings.voiceConfirm.collectAsState(true)
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
 
     if (permissionsOpen) {
@@ -213,6 +217,13 @@ fun SettingsScreen(
         LicensesPage(onBack = { licensesOpen = false }, modifier = modifier)
         return
     }
+    if (localModelOpen) {
+        BackHandler { localModelOpen = false }
+        LocalModelScreen(onBack = { localModelOpen = false }, modifier = modifier)
+        return
+    }
+    // Read again whenever the screen comes back (after the local model screen, or from the background).
+    val localModel = remember(resumeTick, localModelOpen) { com.phoneuse.model.local.LocalModel.files(context).installed() }
 
     Column(
         modifier
@@ -235,7 +246,10 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
         ) {
-            AccountCard(settings, http, account, scope = scope, onAccountChanged = onAccountChanged, onOpenUsage = onOpenUsage)
+            AccountCard(
+                settings, http, account, scope = scope, onAccountChanged = onAccountChanged, onOpenUsage = onOpenUsage,
+                localModel = localModel?.name, onOpenLocalModel = { localModelOpen = true },
+            )
 
             Section("AI")
             Group {
@@ -248,6 +262,8 @@ fun SettingsScreen(
                 ValueRow(tr("Default model", "기본 모델"), modelValue, onClick = onOpenModelSheet, first = true)
                 if (ModelProviders.supportsFast(account.mode)) SwitchRow(FAST_MODE_LABEL, tr("Faster answers, uses your plan or credits faster", "답이 빨라지고 요금제나 크레딧을 더 빨리 써요"), fast) { v -> scope.launch { settings.setFastMode(v) } }
                 ValueRow(REASONING_EFFORT_LABEL, EFFORT_OPTIONS.first { it.first == effort }.second, onClick = onOpenModelSheet)
+                // The model file on this phone (K07): chosen above as a provider, set up here.
+                ValueRow(ModelProviders.localLabel(), localModel?.name ?: tr("Not set", "없음"), onClick = { localModelOpen = true })
                 SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
                 SubRow(tr("Tone and name", "말투와 호칭"), styleSummary(memory.personalization), onClick = { styleDialog = true })
                 SubRow(
@@ -297,8 +313,8 @@ fun SettingsScreen(
                 // Sending is always confirmed (messages, mail, posts); the switch below covers phone changes only.
                 LockRow(tr("Confirm before sending messages and mail", "메시지 · 메일 보내기 전 확인"))
                 SwitchRow(
-                    tr("Confirm before changing alarms and wallpaper", "알람 · 배경화면 바꾸기 전 확인"),
-                    tr("Asks before changing alarms or the wallpaper. An alarm or timer you asked for yourself goes ahead without asking. Off: still confirms in tasks that read SMS or outside content. Sending always asks", "알람·배경화면을 바꾸기 전에 물어봐요. 직접 요청한 알람·타이머는 묻지 않고 진행해요. 꺼도 문자(SMS)나 외부 내용을 읽은 작업에서는 확인해요. 보내기는 항상 확인해요"),
+                    tr("Confirm before changing alarms and reminders", "알람 · 알림 예약 바꾸기 전 확인"),
+                    tr("Asks before changing alarms, reminders or contacts. An alarm or timer you asked for yourself goes ahead without asking. Off: still confirms in tasks that read SMS or outside content. Sending always asks", "알람·알림 예약·연락처를 바꾸기 전에 물어봐요. 직접 요청한 알람·타이머는 묻지 않고 진행해요. 꺼도 문자(SMS)나 외부 내용을 읽은 작업에서는 확인해요. 보내기는 항상 확인해요"),
                     confirmSend,
                 ) { v -> scope.launch { settings.setConfirmSend(v) } }
                 SwitchRow(
@@ -321,10 +337,17 @@ fun SettingsScreen(
             Section(tr("Display and voice", "화면과 음성"))
             Group {
                 ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true }, first = true)
+                ValueRow(tr("App language", "앱 언어"), label(AppLanguageChoice.OPTIONS, appLanguage), onClick = { choice = Choice.LANGUAGE })
                 ValueRow(tr("Text size", "글자 크기"), label(FONT_LABELS, fontSize), onClick = { choice = Choice.FONT })
                 ValueRow(tr("On the unfolded screen", "펼친 화면에서"), label(UNFOLDED_LABELS, unfolded), onClick = { choice = Choice.UNFOLDED })
                 ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE })
                 SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
+                // On by default and apart from "Read answers aloud": the user may not see the screen.
+                SwitchRow(
+                    tr("Voice confirmation", "음성으로 확인"),
+                    tr("Reads out what needs your OK and listens for yes, no or stop. The buttons still work. Routines speak only while the screen is on or headphones are connected", "확인이 필요한 일을 소리 내어 읽고 네, 아니요, 멈춰를 들어요. 버튼도 그대로 쓸 수 있어요. 루틴은 화면이 켜져 있거나 이어폰이 연결됐을 때만 말해요"),
+                    voiceConfirm,
+                ) { v -> scope.launch { settings.setVoiceConfirm(v) } }
             }
 
             Section(tr("Privacy", "개인정보"))
@@ -450,6 +473,11 @@ fun SettingsScreen(
             Choice.FONT -> ChoiceDialog(tr("Text size", "글자 크기"), FONT_LABELS, fontSize, close) { v -> scope.launch { settings.setFontSize(v) } }
             Choice.UNFOLDED -> ChoiceDialog(tr("On the unfolded screen", "펼친 화면에서"), UNFOLDED_LABELS, unfolded, close) { v -> scope.launch { settings.setUnfoldedLayout(v) } }
             Choice.VOICE -> ChoiceDialog(tr("Speak by voice", "음성으로 말하기"), VOICE_LABELS, voice, close) { v -> scope.launch { settings.setVoiceLanguage(v) } }
+            Choice.LANGUAGE -> ChoiceDialog(tr("App language", "앱 언어"), AppLanguageChoice.OPTIONS, appLanguage, close) { v ->
+                appLanguage = v
+                scope.launch { settings.setAppLanguage(v) }
+                AppLanguageChoice.apply(context, v)
+            }
             Choice.SCREEN -> ChoiceDialog(
                 tr("Screen content sent to the model", "모델에 보내는 화면 내용"), SCREEN_LABELS, screenContent, close,
                 note = tr("With ‘Text only’, no screenshots are sent, just the text and structure of the screen. Screens made only of images get harder to handle.", "‘글자만’이면 화면 캡처는 보내지 않고 화면의 글자와 구조만 보내요. 그림으로만 된 화면은 다루기 어려워져요."),
@@ -650,6 +678,9 @@ private fun AccountCard(
     scope: CoroutineScope,
     onAccountChanged: () -> Unit,
     onOpenUsage: () -> Unit,
+    /** The local model's file name, or null when none is in place. */
+    localModel: String? = null,
+    onOpenLocalModel: () -> Unit = {},
 ) {
     val c = pu
     val context = LocalContext.current
@@ -750,6 +781,8 @@ private fun AccountCard(
             account.mode,
             choose,
         )
+        // The model on this phone: no account, no internet.
+        Segmented(listOf(AuthMode.LOCAL to ModelProviders.localLabel()), account.mode, choose)
         when (account.mode) {
             AuthMode.CHATGPT -> {
                 if (loginJob != null) {
@@ -837,6 +870,13 @@ private fun AccountCard(
                 error?.let { Text(it, fontSize = 12.5.sp, color = c.danger) }
             }
             AuthMode.COMPATIBLE -> CompatibleServerFields(settings, account, scope, onAccountChanged)
+            AuthMode.LOCAL -> {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(ModelProviders.localLabel(), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
+                    Text(localModel ?: tr("No model yet", "아직 모델이 없어요"), fontSize = 12.5.sp, color = if (localModel == null) c.danger else c.textSub)
+                }
+                PuButton(tr("Set up the model", "모델 설정"), onOpenLocalModel, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
+            }
             AuthMode.API_KEY, AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI -> {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val title = if (account.mode == AuthMode.API_KEY) tr("OpenAI API key", "OpenAI API 키") else ModelProviders.label(account.mode) + tr(" API key", " API 키")

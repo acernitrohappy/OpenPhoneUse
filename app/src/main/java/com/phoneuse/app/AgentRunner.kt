@@ -51,6 +51,7 @@ import com.phoneuse.model.ModelOptions
 import com.phoneuse.model.OpenAiResponsesClient
 import com.phoneuse.service.PhoneUseAccessibilityService
 import com.phoneuse.ui.MainActivity
+import com.phoneuse.voice.AndroidConfirmVoice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -84,8 +85,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Where a message came from. ASSIST (side-button sheet) looks at the screen first and shows the overlay from the start.
  * CARD is a result-card button: its text was not written by the user, so it never counts as user authorization to send.
- * ROUTINE is a routine that fired by itself: like CARD, it sends only after the confirm card unless the user turned
- * on "확인 없이 보내기" for that routine ([RoutineRun.trustSend]); it never pulls the user back into the app.
+ * ROUTINE is a routine that fired by itself: like CARD, it sends only after the confirm card (every send asks); it
+ * never pulls the user back into the app.
  */
 enum class Source {
     APP, ASSIST, CARD, ROUTINE;
@@ -114,10 +115,13 @@ enum class Source {
     /** The history taint a run from this source carries, given the conversation's third-party flag. */
     fun historyTainted(conversationFlag: Boolean): Boolean = usesHistory() && conversationFlag
 
-    /** Whether the model's user_authorized may skip the SEND confirmation in a run from this source. */
-    fun trustsUserAuthorized(routine: RoutineRun?): Boolean = when (this) {
-        CARD -> false
-        ROUTINE -> routine?.trustSend == true
+    /**
+     * Whether what the user wrote counts as their own request in a run from this source (user_authorized, and the
+     * deterministic "the user asked for this call / alarm / timer / contact" checks). Never for a card button or a
+     * routine: nobody wrote those words just now. A SEND asks either way (ConfirmPolicy).
+     */
+    fun trustsUserAuthorized(): Boolean = when (this) {
+        CARD, ROUTINE -> false
         APP, ASSIST -> true
     }
 }
@@ -483,8 +487,6 @@ class AgentRunner(
             } else {
                 null
             }
-            // photos_look's sub-call: same sign-in and usage, but no hosted web search (an image must not start one).
-            val vision = backend.client(options.copy(webSearch = false, promptCacheKey = null), http)
             // An earlier run here read text the user did not write; the history may carry it.
             val historyTainted = source.historyTainted(
                 source.usesHistory() && try {
@@ -500,24 +502,25 @@ class AgentRunner(
                 model,
                 ToolExecutor(
                     LiveDeviceController,
-                    RoutingUserGate(overlay.gate, chatGate) { overlay.active }.let { gate ->
-                        // Nobody may be watching a routine: say a question is waiting, and give up after a while.
-                        if (source != Source.ROUTINE) {
-                            gate
-                        } else {
-                            // The waiting card is announced by announceCards (with Approve / Deny where allowed).
-                            TimedUserGate(gate, TimedUserGate.ROUTINE_TIMEOUT_MS)
-                        }
-                    },
+                    // The card, also read out and answered by voice (Settings "Voice confirmation"). Nobody may be
+                    // watching a routine: its voice needs the screen on or headphones, and it gives up after a while.
+                    RunGates.build(
+                        RoutingUserGate(overlay.gate, chatGate) { overlay.active },
+                        source,
+                        voice = AndroidConfirmVoice(context),
+                        voiceSetting = { settings.voiceConfirm.first() },
+                        someoneCanHear = listening::someoneCanHear,
+                        onStop = { stop() },
+                    ),
                     if (Environment.isExternalStorageManager()) {
                         FileTools(Environment.getExternalStorageDirectory(), AndroidExifReader())
                     } else {
                         null
                     },
-                    trustUserAuthorized = source.trustsUserAuthorized(routine) && !suggested,
+                    trustUserAuthorized = source.trustsUserAuthorized() && !suggested,
                     memory = policy.access(memories, conversationSearch, id, title),
                     // A side-button suggestion's text was written from the screen: it never counts as typed.
-                    phone = AndroidPhone.access(context, http, vision, source.trigger(text, suggested)) {
+                    phone = AndroidPhone.access(context, http, source.trigger(text, suggested)) {
                         chats.messages(id).first().flatMap { it.cards }
                     },
                     messaging = AndroidMessaging.access(context),
@@ -527,7 +530,6 @@ class AgentRunner(
                     // The switch never widens a routine run: nobody wrote this request just now.
                     confirmSend = settings.confirmSend.first() || source == Source.ROUTINE,
                     screenshots = settings.screenContent.first() == ScreenContent.ALL,
-                    fixedSend = routine?.fixedSend,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
                 ).also {
@@ -848,8 +850,11 @@ class AgentRunner(
         })
     }
 
-    /** The provider and sign-in the settings choose, or null when it has nothing configured (signed out, no key). */
-    internal suspend fun resolveBackend(): ModelBackend? = settings.chosenBackend(planAuth)
+    /** The provider and sign-in the settings choose, or null when it has nothing configured (signed out, no key, no model file). */
+    internal suspend fun resolveBackend(): ModelBackend? = settings.chosenBackend(planAuth, LocalModelSource.of(context))
+
+    /** Whether a routine's question can be asked aloud: screen on or headphones. */
+    private val listening by lazy { Listening(context) }
 
     /** Whether automatic requests stay off the server for now, after the plan's usage limit. */
     internal suspend fun planPaused(): Boolean =

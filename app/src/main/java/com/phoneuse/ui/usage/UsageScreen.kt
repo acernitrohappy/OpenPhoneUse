@@ -59,15 +59,13 @@ import com.phoneuse.usage.DayUsage
 import com.phoneuse.usage.RequestKind
 import com.phoneuse.usage.UsageStore
 import kotlinx.coroutines.launch
-import java.time.format.TextStyle
-import java.util.Locale
-import com.phoneuse.i18n.Lang
+import com.phoneuse.i18n.LangFormat
 
 /** Texts of the usage screens; pure so they can be tested. */
 object UsageText {
     /** "월"…"일" for past days; the last day is "오늘". */
     fun dayLabel(day: DayUsage, isToday: Boolean): String =
-        if (isToday) tr("Today", "오늘") else day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, if (Lang.korean) Locale.KOREAN else Locale.ENGLISH)
+        if (isToday) tr("Today", "오늘") else LangFormat.weekdayShort(day.date.dayOfWeek)
 
     /** Whole-number shares of each kind adding up to 100 (largest remainder); empty when there are no requests. */
     fun shares(counts: Map<RequestKind, Int>): Map<RequestKind, Int> {

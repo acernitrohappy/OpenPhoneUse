@@ -119,7 +119,10 @@ data class PhotoQuery(
     }
 }
 
-/** The phone's photos (MediaStore); Android's is [AndroidPhotoSource]. Calls block (IO). */
+/**
+ * The phone's photos (MediaStore). Calls block (IO). This build has no Android implementation: it asks for no
+ * gallery or wallpaper permission, so [AndroidPhone] offers no photo tools (the tool logic stays, tested).
+ */
 interface PhotoSource {
     /** What the [권한 허용] card asks for to read photos (differs by Android version). */
     val readPermissions: List<String>

@@ -3,6 +3,7 @@ package com.phoneuse.agent
 import com.phoneuse.BuildConfig
 import com.phoneuse.chat.HistoryBuilder
 import com.phoneuse.i18n.tr
+import com.phoneuse.i18n.AppLanguage
 import com.phoneuse.i18n.Lang
 import com.phoneuse.cards.CardSpec
 import com.phoneuse.chat.ForgottenMemory
@@ -389,7 +390,8 @@ class AgentLoop(
                 if (call.name in WORK_TOOLS) worked = true
                 // finish is reported once, by the Finished event below; a card shows itself.
                 val description = describe(call, current)
-                val tipDescription = if (Lang.korean) description else describe(call, current, korean = true)
+                // App tips are kept in Korean, whatever the app language.
+                val tipDescription = if (Lang.current == AppLanguage.KOREAN) description else describe(call, current, AppLanguage.KOREAN)
                 if (call.name !in QUIET_TOOLS) emit(AgentEvent.Acting(description))
 
                 val screenBefore = current
@@ -696,8 +698,14 @@ class AgentLoop(
         }
     }
 
-    private fun describe(call: InputItem.FunctionCall, current: CompressedScreen?, korean: Boolean = Lang.korean): String {
-        val verb = VERBS[call.name]?.let { if (korean) it.second else it.first } ?: call.name
+    private fun describe(call: InputItem.FunctionCall, current: CompressedScreen?, lang: AppLanguage = Lang.current): String {
+        val verb = VERBS[call.name]?.let {
+            when (lang) {
+                AppLanguage.KOREAN -> it.second
+                AppLanguage.RUSSIAN -> VERBS_RU[call.name] ?: it.first
+                AppLanguage.ENGLISH -> it.first
+            }
+        } ?: call.name
         val args = try {
             Json.parseToJsonElement(call.argumentsJson) as? JsonObject
         } catch (e: Exception) {
@@ -789,6 +797,28 @@ class AgentLoop(
             "move_file" to ("Move file" to "파일 옮기기"), "move_files" to ("Move files" to "파일 여러 개 옮기기"),
             "copy_file" to ("Copy file" to "파일 복사"), "rename_file" to ("Rename file" to "이름 바꾸기"),
             "trash_files" to ("Move to trash" to "휴지통으로 옮기기"),
+        )
+
+        /** [VERBS] in Russian, by tool name. */
+        val VERBS_RU: Map<String, String> = mapOf(
+            "update_plan" to "План",
+            "tap" to "Нажатие", "long_press" to "Долгое нажатие", "type_text" to "Ввод",
+            "scroll" to "Прокрутка", "swipe" to "Свайп", "pinch" to "Масштаб",
+            "rotate" to "Поворот", "two_finger_swipe" to "Свайп двумя пальцами", "press_key" to "Клавиша",
+            "open_app" to "Открыть приложение", "open_uri" to "Открыть ссылку",
+            "list_apps" to "Список приложений", "screenshot" to "Снимок экрана", "wait" to "Ожидание",
+            "batch" to "Серия действий", "ask_user" to "Вопрос",
+            "hand_to_user" to "Передано вам", "finish" to "Готово",
+            "remember" to "Запомнить", "forget" to "Забыть", "recall" to "Вспомнить",
+            "search_conversations" to "Поиск в прошлых чатах",
+            "get_location" to "Моё местоположение", "geocode" to "Поиск места",
+            "open_route" to "Открыть маршрут", "remind_at" to "Напоминание",
+            "make_routine" to "Создать рутину",
+            "list_dir" to "Просмотр папки", "search_files" to "Поиск файлов",
+            "file_info" to "Сведения о файле", "mkdir" to "Создать папку",
+            "move_file" to "Переместить файл", "move_files" to "Переместить файлы",
+            "copy_file" to "Копировать файл", "rename_file" to "Переименовать файл",
+            "trash_files" to "В корзину",
         )
     }
 }

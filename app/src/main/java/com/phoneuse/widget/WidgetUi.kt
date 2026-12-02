@@ -36,13 +36,13 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.phoneuse.R
+import com.phoneuse.i18n.AppLanguage
 import com.phoneuse.i18n.Lang
+import com.phoneuse.i18n.LangFormat
 import com.phoneuse.i18n.tr
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.TextStyle as FormatStyle
-import java.util.Locale
 
 /**
  * The widgets' look: one fixed palette on every Android version (a white card, ink text and buttons, light grey
@@ -211,11 +211,10 @@ object WidgetText {
         else -> tr("Tonight", "오늘 밤")
     }
 
-    /** The brief's date line: "11월 11일 화" or "Tue, Nov 11". */
-    fun date(now: ZonedDateTime): String = if (Lang.korean) {
-        "${now.monthValue}월 ${now.dayOfMonth}일 ${now.dayOfWeek.getDisplayName(FormatStyle.SHORT, Locale.KOREAN)}"
-    } else {
-        "${now.dayOfWeek.getDisplayName(FormatStyle.SHORT, Locale.ENGLISH)}, ${now.month.getDisplayName(FormatStyle.SHORT, Locale.ENGLISH)} ${now.dayOfMonth}"
+    /** The brief's date line: "11월 11일 화", "Tue, Nov 11" or "Вт, 11 ноября". */
+    fun date(now: ZonedDateTime): String = when (Lang.current) {
+        AppLanguage.KOREAN -> "${LangFormat.dayMonth(now.toLocalDate())} ${LangFormat.weekdayShort(now.dayOfWeek)}"
+        AppLanguage.RUSSIAN, AppLanguage.ENGLISH -> "${LangFormat.weekdayShort(now.dayOfWeek)}, ${LangFormat.dayMonth(now.toLocalDate())}"
     }
 
     val appName: String get() = "OpenPhoneUse"

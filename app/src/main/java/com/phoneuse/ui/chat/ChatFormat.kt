@@ -2,7 +2,9 @@ package com.phoneuse.ui.chat
 
 import com.phoneuse.i18n.tr
 import com.phoneuse.chat.Conversation
+import com.phoneuse.i18n.AppLanguage
 import com.phoneuse.i18n.Lang
+import com.phoneuse.i18n.LangFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -10,10 +12,6 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
-
-private val WEEKDAYS_KO = arrayOf("월", "화", "수", "목", "금", "토", "일")
-private val WEEKDAYS_EN = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-private val WEEKDAYS get() = if (Lang.korean) WEEKDAYS_KO else WEEKDAYS_EN
 
 private val HOME_DATE_EN = DateTimeFormatter.ofPattern("EEE, MMM d · h:mm a", Locale.ENGLISH)
 private val MONTH_DAY_EN = DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)
@@ -46,10 +44,15 @@ private fun zoned(millis: Long, zone: ZoneId): ZonedDateTime = Instant.ofEpochMi
 private fun daysBetween(then: Long, now: Long, zone: ZoneId): Long =
     ChronoUnit.DAYS.between(zoned(then, zone).toLocalDate(), zoned(now, zone).toLocalDate())
 
-/** Home header line, e.g. "11.01 일 · 저녁 7:40". */
+/** Home header line, e.g. "11.01 일 · 저녁 7:40", "Sun, Nov 1 · 7:40 PM", "Вс, 1 ноября · 19:40". */
 fun homeDateLine(now: Long, zone: ZoneId): String {
     val t = zoned(now, zone)
-    if (!Lang.korean) return HOME_DATE_EN.format(t)
+    when (Lang.current) {
+        AppLanguage.ENGLISH -> return HOME_DATE_EN.format(t)
+        AppLanguage.RUSSIAN -> return LangFormat.weekdayShort(t.dayOfWeek) + ", " + LangFormat.dayMonth(t.toLocalDate()) +
+            " · %02d:%02d".format(t.hour, t.minute)
+        AppLanguage.KOREAN -> Unit
+    }
     val period = when (t.hour) {
         in 0..5 -> "새벽"
         in 6..11 -> "오전"
@@ -58,7 +61,7 @@ fun homeDateLine(now: Long, zone: ZoneId): String {
     }
     val h12 = (t.hour % 12).let { if (it == 0) 12 else it }
     return "%02d.%02d %s · %s %d:%02d".format(
-        t.monthValue, t.dayOfMonth, WEEKDAYS[t.dayOfWeek.value - 1], period, h12, t.minute,
+        t.monthValue, t.dayOfMonth, LangFormat.weekdayShort(t.dayOfWeek), period, h12, t.minute,
     )
 }
 
@@ -85,7 +88,7 @@ fun conversationTime(updatedAt: Long, now: Long, zone: ZoneId): String {
     val days = daysBetween(updatedAt, now, zone)
     return when {
         days <= 0 -> "%02d:%02d".format(t.hour, t.minute)
-        days < 7 -> WEEKDAYS[t.dayOfWeek.value - 1]
+        days < 7 -> LangFormat.weekdayShort(t.dayOfWeek)
         else -> monthDay(t.toLocalDate())
     }
 }
@@ -102,4 +105,9 @@ fun relativeDay(updatedAt: Long, now: Long, zone: ZoneId): String {
     }
 }
 
-private fun monthDay(d: LocalDate) = if (Lang.korean) "${d.monthValue}.${d.dayOfMonth}" else MONTH_DAY_EN.format(d)
+/** "10.25", "Oct 25", "25.10" (Russian: day first). */
+private fun monthDay(d: LocalDate) = when (Lang.current) {
+    AppLanguage.KOREAN -> "${d.monthValue}.${d.dayOfMonth}"
+    AppLanguage.RUSSIAN -> "%02d.%02d".format(d.dayOfMonth, d.monthValue)
+    AppLanguage.ENGLISH -> MONTH_DAY_EN.format(d)
+}

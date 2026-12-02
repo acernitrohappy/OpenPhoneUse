@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -106,7 +105,6 @@ private fun open(context: Context, intent: Intent) {
 /** The phone sources of board Connectors; each is asked for the first time a tool needs it. */
 private fun phoneSources(context: Context): List<PhoneSource> {
     val listeners = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty()
-    val photos = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
     val location = granted(context, Manifest.permission.ACCESS_FINE_LOCATION) || granted(context, Manifest.permission.ACCESS_COARSE_LOCATION)
     // Sources whose permission this build leaves out (see Declared) are not listed.
     return listOfNotNull(
@@ -118,7 +116,7 @@ private fun phoneSources(context: Context): List<PhoneSource> {
         PhoneSource(tr("Notifications", "알림"), null, listeners.contains(context.packageName + "/")) {
             open(it, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         },
-        PhoneSource(tr("Photos", "사진"), null, granted(context, photos), ::appDetails),
+        // No Photos: this build asks for no gallery permission (no photo tools).
         PhoneSource(tr("Location", "위치"), if (location) tr("While in use", "쓸 때만") else null, location, ::appDetails),
     )
 }

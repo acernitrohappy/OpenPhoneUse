@@ -28,7 +28,6 @@ import com.phoneuse.cards.RoutineCard
 import com.phoneuse.routine.PlaceEdge
 import com.phoneuse.routine.PlaceResolver
 import com.phoneuse.routine.RoutineAction
-import com.phoneuse.routine.RoutinePermissions
 import com.phoneuse.routine.RoutineSystem
 import com.phoneuse.routine.RoutineText
 import com.phoneuse.routine.Trigger
@@ -116,9 +115,6 @@ fun RoutineCardView(card: RoutineCard, onAction: (CardAction) -> Unit, modifier:
         system.warning(routine)?.let { Text(it, Modifier.padding(horizontal = 4.dp), fontSize = 12.5.sp, color = c.textSub) }
         if (missing != null) {
             PermissionCardView(missing, onAction)
-            if (missing.label == RoutinePermissions.ALWAYS_LABEL) {
-                Text(RoutinePermissions.ALWAYS_HINT, Modifier.padding(horizontal = 4.dp), fontSize = 12.5.sp, color = c.textSub)
-            }
         }
     }
 }

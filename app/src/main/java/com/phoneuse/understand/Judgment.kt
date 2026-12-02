@@ -1,10 +1,9 @@
 package com.phoneuse.understand
 
-import com.phoneuse.i18n.Lang
+import com.phoneuse.i18n.LangFormat
 import com.phoneuse.i18n.tr
 import java.text.NumberFormat
 import java.util.Currency
-import java.util.Locale
 
 /** What a notification is about, as the model judged it. [wire] is the value in the model's JSON and in chat.db. */
 enum class NoticeKind(val wire: String) {
@@ -106,7 +105,7 @@ object Money {
 
     fun format(amountMinor: Long, currency: String): String {
         val digits = minorDigits(currency)
-        val f = NumberFormat.getCurrencyInstance(if (Lang.korean) Locale.KOREA else Locale.US)
+        val f = NumberFormat.getCurrencyInstance(LangFormat.locale())
         runCatching { f.currency = Currency.getInstance(currency) }
         f.minimumFractionDigits = digits
         f.maximumFractionDigits = digits

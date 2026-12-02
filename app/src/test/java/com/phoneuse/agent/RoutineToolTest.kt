@@ -89,7 +89,7 @@ class RoutineToolTest {
             """{"routine":{"title":"x","trigger":{"type":"place","name":"회사","lat":37.5,"lng":127.0},"action":{"type":"notify","text":"a"}}}""",
             executor(RoutineAccess(search, memories, placesSupported = false)),
         )
-        assertTrue(r.output, r.output.contains("이 기기에서 못 씀"))
+        assertTrue(r.output, r.output.contains("백그라운드 위치"))
         assertNull(r.card)
     }
 

@@ -1,11 +1,6 @@
 package com.phoneuse.ui.settings
 
 import com.phoneuse.i18n.tr
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -87,13 +82,9 @@ fun NudgeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val log by system.log.entries.collectAsState()
     val week = remember(log) { NudgeLog.sentThisWeek(log, System.currentTimeMillis()) }
     var dialog by remember { mutableStateOf<NudgeDialog?>(null) }
-    // Leave times and the briefing's weather take a location fix from the background: say so once if it is not allowed.
-    var locationHint by remember {
-        mutableStateOf(
-            !system.prefs.locationHintSeen &&
-                context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED,
-        )
-    }
+    // Leave times and the briefing's weather need a location fix, and this build has no background location: say
+    // once that they only use it while the app is open.
+    var locationHint by remember { mutableStateOf(!system.prefs.locationHintSeen) }
     fun closeHint() {
         system.prefs.locationHintSeen = true
         locationHint = false
@@ -132,16 +123,7 @@ fun NudgeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 color = c.textSub,
             )
             if (locationHint && (NudgeKind.LEAVE in settings.enabled || NudgeKind.BRIEFING in settings.enabled)) {
-                LocationHint(
-                    onOpen = {
-                        closeHint()
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    },
-                    onClose = { closeHint() },
-                )
+                LocationHint(onClose = { closeHint() })
             }
             Group {
                 NudgeKind.entries.forEachIndexed { i, kind ->
@@ -193,15 +175,15 @@ fun NudgeSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** The one-time card: without "항상 허용" location, leave times and the briefing's weather stay quiet. */
+/** The one-time card: with no background location, leave times and the briefing's weather need the app open. */
 @Composable
-private fun LocationHint(onOpen: () -> Unit, onClose: () -> Unit) {
+private fun LocationHint(onClose: () -> Unit) {
     val c = pu
     Group {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)) {
-            Text(tr("Location must be set to Allow all the time", "위치를 '항상 허용'해야 해요"), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = c.text)
+            Text(tr("Location only while you use the app", "위치는 앱을 쓸 때만"), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = c.text)
             Text(
-                tr("Leave-time alerts and the briefing's weather use your location when the app isn't open. It isn't allowed right now, so those two stay quiet.", "출발 알림과 아침 브리핑의 날씨는 앱을 안 쓸 때 위치를 봐요. 지금은 허용되지 않아 이 두 가지는 조용히 빠져요."),
+                tr("Leave-time alerts and the briefing's weather need your location. This app doesn't ask for location in the background, so when it isn't open those two stay quiet.", "출발 알림과 아침 브리핑의 날씨는 위치가 필요해요. 이 앱은 백그라운드 위치를 요청하지 않아서, 앱을 안 쓸 때는 이 두 가지가 조용히 빠져요."),
                 Modifier.padding(top = 2.dp),
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
@@ -209,7 +191,6 @@ private fun LocationHint(onOpen: () -> Unit, onClose: () -> Unit) {
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onClose) { Text(tr("Close", "닫기"), color = c.textSub) }
-                TextButton(onClick = onOpen) { Text(tr("Permission settings", "권한 설정"), color = c.text, fontWeight = FontWeight.SemiBold) }
             }
         }
     }
