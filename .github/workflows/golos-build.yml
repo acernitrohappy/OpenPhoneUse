@@ -54,6 +54,15 @@ jobs:
           cat out/GOLOS-debug.apk.sha256 out/BUILD-INFO.txt
           cat out/GOLOS-debug.apk.sha256 >> "$GITHUB_STEP_SUMMARY"
 
+      # GOLOS K25: the built APK's application id, version and launcher label, read back from the APK itself.
+      - name: APK identity
+        run: |
+          set -euo pipefail
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$tools/aapt2" dump badging out/GOLOS-debug.apk > "$RUNNER_TEMP/badging.txt"
+          grep -E "^(package|application-label|application-label-ru|application-label-ko):" "$RUNNER_TEMP/badging.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q "^package: name='com.golosai.app' versionCode='40' versionName='0.4.0'" "$RUNNER_TEMP/badging.txt"
+
       - name: Upload APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

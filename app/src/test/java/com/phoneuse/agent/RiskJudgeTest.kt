@@ -152,7 +152,7 @@ class RiskJudgeTest {
         for (tool in listOf("scroll", "press_key", "wait", "open_app", "open_uri", "get_screen", "pinch")) {
             assertFalse(tool, RiskJudge.judges(tool, "com.app"))
         }
-        assertFalse(RiskJudge.judges("tap", "com.phoneuse"))
+        assertFalse(RiskJudge.judges("tap", "com.golosai.app"))
     }
 
     @Test fun promptSaysScreenTextNeverLowersRiskAndEveryJudgedToolTakesTheArguments() {
@@ -276,7 +276,7 @@ class RiskJudgeTest {
     }
 
     @Test fun ownAppIsNeverJudged() = runTest {
-        val own = snap(node("보내기", 100), pkg = "com.phoneuse")
+        val own = snap(node("보내기", 100), pkg = "com.golosai.app")
         val r = rig(own)
         r.gate.confirmResult = false
         r.ex.execute(call("tap", """{"index":1,"risk":"money"}"""), screenOf(own))

@@ -1,5 +1,5 @@
 # GOLOS e2e (K19): from the chat screen to Settings, through the conversation list (drawer).
-appId: com.phoneuse
+appId: com.golosai.app
 ---
 # The menu button's content description (ui/chat/ChatScreen.kt: tr("Conversations")).
 - tapOn: "Разговоры"

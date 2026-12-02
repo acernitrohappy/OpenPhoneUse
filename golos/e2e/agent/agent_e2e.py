@@ -19,7 +19,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PKG = "com.phoneuse"
+PKG = "com.golosai.app"  # GOLOS K25: application id; the classes and broadcast actions stay com.phoneuse.*
 HOOK = f"{PKG}/com.phoneuse.e2e.E2eReceiver"
 JOURNAL = f"/sdcard/Android/data/{PKG}/files/k22/journal.jsonl"
 SMS_FROM = "5551234"

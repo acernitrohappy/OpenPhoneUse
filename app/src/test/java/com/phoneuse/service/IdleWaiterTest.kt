@@ -190,7 +190,7 @@ class IdleWaiterTest {
         val w = waiter()
         val t = launch {
             while (true) {
-                w.onEvent("com.phoneuse")
+                w.onEvent("com.golosai.app")
                 delay(50)
             }
         }

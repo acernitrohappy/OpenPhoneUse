@@ -117,29 +117,29 @@ class VoiceStateTest {
     }
 
     @Test fun googleRecognizerIsNamedExplicitlyNeverOurStub() {
-        val own = "com.phoneuse" to "com.phoneuse.assist.StubRecognitionService"
+        val own = "com.golosai.app" to "com.phoneuse.assist.StubRecognitionService"
         val tts = "com.google.android.tts" to "com.google.android.apps.speech.tts.googletts.service.GoogleTTSRecognitionService"
         val gsa = "com.google.android.googlequicksearchbox" to "com.google.android.voicesearch.serviceapi.GoogleRecognitionService"
         val other = "com.samsung.android.bixby.agent" to "com.samsung.Recognizer"
 
-        assertEquals(VoiceEngine.Service(gsa.first, gsa.second), pickVoiceEngine(listOf(own, other, tts, gsa), "com.phoneuse", false))
-        assertEquals(VoiceEngine.Service(tts.first, tts.second), pickVoiceEngine(listOf(own, other, tts), "com.phoneuse", false))
-        assertEquals(VoiceEngine.Service(other.first, other.second), pickVoiceEngine(listOf(own, other), "com.phoneuse", false))
+        assertEquals(VoiceEngine.Service(gsa.first, gsa.second), pickVoiceEngine(listOf(own, other, tts, gsa), "com.golosai.app", false))
+        assertEquals(VoiceEngine.Service(tts.first, tts.second), pickVoiceEngine(listOf(own, other, tts), "com.golosai.app", false))
+        assertEquals(VoiceEngine.Service(other.first, other.second), pickVoiceEngine(listOf(own, other), "com.golosai.app", false))
     }
 
     @Test fun theOnDeviceRecognizerComesBeforeANamedService() {
         // K20 (audit finding 5): was Google's service first even with the on-device recognizer there.
-        val own = "com.phoneuse" to "com.phoneuse.assist.StubRecognitionService"
+        val own = "com.golosai.app" to "com.phoneuse.assist.StubRecognitionService"
         val gsa = "com.google.android.googlequicksearchbox" to "com.google.android.voicesearch.serviceapi.GoogleRecognitionService"
-        assertEquals(VoiceEngine.OnDevice, pickVoiceEngine(listOf(own, gsa), "com.phoneuse", onDeviceAvailable = true))
+        assertEquals(VoiceEngine.OnDevice, pickVoiceEngine(listOf(own, gsa), "com.golosai.app", onDeviceAvailable = true))
         assertTrue(SystemSpeechToText.PREFER_OFFLINE)
     }
 
     @Test fun withoutAServiceUseOnDeviceThenTheDialog() {
-        val own = "com.phoneuse" to "com.phoneuse.assist.StubRecognitionService"
-        assertEquals(VoiceEngine.OnDevice, pickVoiceEngine(listOf(own), "com.phoneuse", onDeviceAvailable = true))
-        assertEquals(VoiceEngine.Dialog, pickVoiceEngine(listOf(own), "com.phoneuse", onDeviceAvailable = false))
-        assertEquals(VoiceEngine.Dialog, pickVoiceEngine(emptyList(), "com.phoneuse", onDeviceAvailable = false))
+        val own = "com.golosai.app" to "com.phoneuse.assist.StubRecognitionService"
+        assertEquals(VoiceEngine.OnDevice, pickVoiceEngine(listOf(own), "com.golosai.app", onDeviceAvailable = true))
+        assertEquals(VoiceEngine.Dialog, pickVoiceEngine(listOf(own), "com.golosai.app", onDeviceAvailable = false))
+        assertEquals(VoiceEngine.Dialog, pickVoiceEngine(emptyList(), "com.golosai.app", onDeviceAvailable = false))
     }
 
     @Test fun savedChoiceWinsBeforeSettingsLoad() = runTest {

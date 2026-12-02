@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # GOLOS e2e (K21): the guard of the destructive emulator suite (golos/e2e/emulator). Its flows clear the GOLOS app's
-# data (Maestro clearState, the same as `pm clear com.phoneuse`), change the device locale and restart the framework,
+# data (Maestro clearState, the same as `pm clear com.golosai.app`), change the device locale and restart the framework,
 # so they must never run on a real phone. Sourced by run_emulator.sh before its first command that changes anything;
 # also runnable alone:  bash golos/e2e/emulator/require_emulator.sh
 #

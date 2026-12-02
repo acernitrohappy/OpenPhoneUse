@@ -30,7 +30,7 @@ data class EngineState(
     val runnerBusy: Boolean = false,
     val locked: Boolean = false,
     val insidePlaces: Set<Long> = emptySet(),
-    val ownPackage: String = "com.phoneuse",
+    val ownPackage: String = com.phoneuse.BuildConfig.APPLICATION_ID,
 )
 
 enum class Decision { RUN, DEFER, NOTIFY_LOCKED, SKIP_COOLDOWN, SKIP_CONDITION }
