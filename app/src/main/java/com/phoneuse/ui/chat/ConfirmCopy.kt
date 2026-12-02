@@ -107,3 +107,60 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
         RiskCategory.CHANGE -> ConfirmCopy(tr("Confirm change", "변경 확인"), tr("This changes a phone setting. Go ahead?", "폰 설정을 바꿔요. 이대로 할까요?"), details, false, null, tr("Continue", "진행"))
     }
 }
+
+/** What a confirmation is about, read from its summary in either app language; the spoken confirmation uses it. */
+data class ConfirmSubject(
+    val kind: Kind,
+    /** Who it goes to: a number, or "name (number)"; null when there is nobody. */
+    val recipient: String? = null,
+    /** The text that goes out, or the action's own description; null when there is none. */
+    val text: String? = null,
+    /** Extra lines: an alarm's time and days, a contact's fields, trashed paths. */
+    val details: List<String> = emptyList(),
+    /** Files to trash, counting the ones not listed. */
+    val count: Int = 0,
+) {
+    enum class Kind { SMS, CALL, ALARM, TIMER, CONTACT, TRASH, OTHER }
+}
+
+/**
+ * The tools start their summaries with a private-use marker (SmsTool, AlarmTool, CallTool, ContactAdder), then a
+ * label in the app language. Matching the marker reads a summary written in either language.
+ */
+private const val SMS_MARK = '\uE000'
+private const val ALARM_MARK = '\uE001'
+private const val TIMER_MARK = '\uE002'
+private const val CALL_MARK = '\uE003'
+private const val CONTACT_MARK = '\uE004'
+
+fun confirmSubject(category: RiskCategory, summary: String): ConfirmSubject {
+    if (category == RiskCategory.DELETE) {
+        FileModule.parseTrash(summary)?.let { (paths, extra) ->
+            return ConfirmSubject(ConfirmSubject.Kind.TRASH, details = paths, count = paths.size + extra)
+        }
+    }
+    val mark = summary.firstOrNull()
+    // Drops the marker and its label: "\uE000Send text → " / "\uE001Set alarm: ".
+    fun afterLabel(sep: String): String = summary.drop(1).substringAfter(sep, summary.drop(1))
+    return when {
+        category == RiskCategory.SEND && mark == SMS_MARK -> {
+            val rest = afterLabel("→ ")
+            ConfirmSubject(ConfirmSubject.Kind.SMS, recipient = rest.substringBefore('\n').trim(), text = rest.substringAfter('\n', ""))
+        }
+        category == RiskCategory.SEND && mark == CALL_MARK -> {
+            val rest = afterLabel("→ ")
+            val number = rest.substringBefore('\n').trim()
+            val name = rest.substringAfter('\n', "").trim()
+            ConfirmSubject(ConfirmSubject.Kind.CALL, recipient = if (name.isEmpty()) number else "$name ($number)")
+        }
+        category == RiskCategory.CHANGE && (mark == ALARM_MARK || mark == TIMER_MARK) -> ConfirmSubject(
+            if (mark == ALARM_MARK) ConfirmSubject.Kind.ALARM else ConfirmSubject.Kind.TIMER,
+            details = afterLabel(": ").split('\n').map { it.trim() }.filter { it.isNotEmpty() },
+        )
+        category == RiskCategory.CHANGE && mark == CONTACT_MARK -> ConfirmSubject(
+            ConfirmSubject.Kind.CONTACT,
+            details = afterLabel("→ ").split('\n').map { it.trim() }.filter { it.isNotEmpty() },
+        )
+        else -> ConfirmSubject(ConfirmSubject.Kind.OTHER, text = summary.trim().ifEmpty { null })
+    }
+}
