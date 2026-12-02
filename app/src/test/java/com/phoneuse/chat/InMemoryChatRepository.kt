@@ -71,8 +71,17 @@ class InMemoryChatRepository(private val now: () -> Long = { System.currentTimeM
         if (data.value.conversations.any { it.id == conversationId }) thirdParty += conversationId
     }
 
+    private val local = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+
+    override suspend fun localSeen(conversationId: Long) = conversationId in local
+
+    override suspend fun markLocalSeen(conversationId: Long) {
+        if (data.value.conversations.any { it.id == conversationId }) local += conversationId
+    }
+
     override suspend fun delete(conversationId: Long) {
         thirdParty -= conversationId
+        local -= conversationId
         data.update { d ->
             d.copy(
                 conversations = d.conversations.filter { it.id != conversationId },

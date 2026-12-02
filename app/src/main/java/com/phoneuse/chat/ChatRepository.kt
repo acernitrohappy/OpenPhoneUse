@@ -45,6 +45,16 @@ interface ChatRepository {
     /** Records [thirdPartySeen] for the conversation; it is never cleared. */
     suspend fun markThirdPartySeen(conversationId: Long)
 
+    /**
+     * Whether a run of this conversation ever ran on the on-phone model (K09): its history may carry what that model
+     * read (notifications, messages, contacts), so it never goes to a cloud model (see privacy.ModelSwitch). False for
+     * an unknown conversation.
+     */
+    suspend fun localSeen(conversationId: Long): Boolean
+
+    /** Records [localSeen] for the conversation; it is never cleared. */
+    suspend fun markLocalSeen(conversationId: Long)
+
     companion object {
         const val NO_MESSAGE = -1L
     }

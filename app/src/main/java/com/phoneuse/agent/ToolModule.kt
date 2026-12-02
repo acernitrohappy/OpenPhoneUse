@@ -73,7 +73,10 @@ class ToolDeps internal constructor(
     val userFixedSend: (to: String, body: String) -> Boolean = { _, _ -> false },
     /** Whether the user's own words this run ask for a deletion (see ToolExecutor.userAskedDelete). */
     val userAskedDelete: () -> Boolean = { false },
-    /** Whether the user's own words this run ask to call this recipient (see ToolExecutor.userAskedCall). */
+    /**
+     * Whether the user's own words this run ask to call this recipient (see ToolExecutor.userAskedCall). Since K09 no
+     * module skips a call's card on it (see [ToolRegistry]); kept so that choice stays one line.
+     */
     val userAskedCall: (names: List<String>, number: String) -> Boolean = { _, _ -> false },
     /** Whether the user's own words this run ask for an alarm / a timer (see ToolExecutor.userAskedAlarm). */
     val userAskedAlarm: () -> Boolean = { false },

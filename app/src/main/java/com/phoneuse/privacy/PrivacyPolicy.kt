@@ -3,6 +3,8 @@ package com.phoneuse.privacy
 import com.phoneuse.app.AuthMode
 import com.phoneuse.app.ModelBackend
 import com.phoneuse.i18n.tr
+import com.phoneuse.ui.settings.CloudPrivacyText
+import com.phoneuse.understand.UnderstandText
 
 /**
  * The owner's rule (GOLOS K08): the intelligence and the personal data stay on the phone. Nothing personal
@@ -51,6 +53,14 @@ object PrivacyPolicy {
      * even with the cloud allowed.
      */
     fun background(backend: ModelBackend?): ModelBackend? = backend?.takeIf { isLocal(it.mode) }
+
+    /**
+     * What the one-time notice about notification analysis says (MainActivity), as Settings does under its switch: on
+     * the local model what the analysis does, on a cloud provider that it runs only on the local model (K09; the notice
+     * used to say notification text goes to "your AI model" on any provider).
+     */
+    fun understandNotice(mode: AuthMode): String =
+        if (isLocal(mode)) UnderstandText.subtitle(mode) else CloudPrivacyText.UNDERSTAND_LOCAL_ONLY
 
     /** The personal data a tool hands the model, or null for a tool that reads none. */
     fun personal(tool: String): PersonalData? = TOOLS[tool]

@@ -14,9 +14,12 @@ internal object ToolRegistry {
      * in Settings at each call (see [com.phoneuse.digest.ModelLocality]).
      */
     fun modules(d: ToolDeps, modelIsLocal: (suspend () -> Boolean)?): List<ToolModule> {
+        // K09: a call always asks on its card, which names the contact and the number, even when the user's own words
+        // asked for it ("call Mom"): the contact is the phone's pick from the name. The word check stays in ToolDeps
+        // (ToolExecutor.userAskedCall); passing it here as userAskedCall would let such a call go without the card again.
         val phone = PhoneModule(
             d.phone, d.device, d.confirming, d.runTainted, d.historyTainted,
-            asks = d.gate, userAskedCall = d.userAskedCall, userAskedAlarm = d.userAskedAlarm, userAskedTimer = d.userAskedTimer,
+            asks = d.gate, userAskedAlarm = d.userAskedAlarm, userAskedTimer = d.userAskedTimer,
         )
         return listOfNotNull(
             d.screen,

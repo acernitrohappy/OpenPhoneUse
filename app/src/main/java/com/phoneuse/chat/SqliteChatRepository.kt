@@ -141,6 +141,19 @@ class SqliteChatRepository(private val helper: ChatDb, private val attachmentsDi
         }
     }
 
+    override suspend fun localSeen(conversationId: Long): Boolean = withContext(Dispatchers.IO) {
+        helper.readableDatabase.rawQuery(
+            "SELECT local_seen FROM conversations WHERE id = ?",
+            arrayOf(conversationId.toString()),
+        ).use { c -> c.moveToFirst() && c.getInt(0) != 0 }
+    }
+
+    override suspend fun markLocalSeen(conversationId: Long) {
+        write { db ->
+            db.update("conversations", ContentValues().apply { put("local_seen", 1) }, "id = ?", arrayOf(conversationId.toString()))
+        }
+    }
+
     private suspend fun <T> write(block: (SQLiteDatabase) -> T): T = withContext(Dispatchers.IO) {
         val db = helper.writableDatabase
         db.beginTransaction()

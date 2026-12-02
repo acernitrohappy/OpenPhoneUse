@@ -27,6 +27,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.AuthMode
+import com.phoneuse.privacy.PrivacyPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
@@ -82,6 +84,23 @@ import java.time.ZonedDateTime
  */
 object DigestText {
     const val HOURS = 24
+
+    /** The line above the digest on a cloud provider: notification analysis runs only on the local model (K08). */
+    val LOCAL_ONLY: String
+        get() = tr(
+            "Notification sorting works only with the local model. With a cloud provider notifications are not sorted and their text is not sent.",
+            "알림 정리는 로컬 모델에서만 작동해요. 클라우드 제공사에서는 알림을 정리하지 않고 내용도 보내지 않아요.",
+        )
+
+    /**
+     * The one line above the digest saying why it may be incomplete. [mode] is the provider chosen in Settings (null =
+     * none set up). On a cloud provider analysis never runs (PrivacyPolicy.background), so instead of a count that
+     * never goes down ("Sorting 3") it says why; otherwise as [DigestGroups.notice].
+     */
+    fun notice(analysisOn: Boolean, mode: AuthMode?, limitReached: Boolean, pending: Int): String? =
+        if (analysisOn && mode != null && !PrivacyPolicy.isLocal(mode)) LOCAL_ONLY
+        else DigestGroups.notice(analysisOn, hasModel = mode != null, limitReached = limitReached, pending = pending)
+
     val ROUTINE_PROMPT get() = tr("Make a routine that shows my notification summary every evening at 9", "매일 저녁 9시에 알림 요약을 보여주는 루틴 만들어줘")
 
     fun lead(total: Int, reply: Int): String {
@@ -137,9 +156,9 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
         value = withContext(Dispatchers.IO) {
             val today = java.time.LocalDate.now().toString()
             runCatching {
-                DigestGroups.notice(
+                DigestText.notice(
                     analysisOn,
-                    hasModel = AppGraph.runner.resolveBackend() != null,
+                    mode = AppGraph.runner.resolveBackend()?.mode,
                     limitReached = store.understanding.callsOn(today) >= com.phoneuse.understand.UnderstandRun.DAILY_CALLS,
                     pending = understood.pendingCount(),
                 )
