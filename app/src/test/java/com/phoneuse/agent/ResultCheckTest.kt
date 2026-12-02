@@ -106,6 +106,28 @@ class ResultCheckTest {
         assertEquals(claim, TaskReply.text(TaskStatus.COMPLETED, claim))
     }
 
+    @Test fun aScreenStillChangingAfterTheLastActionIsReadAgainBeforeTheModelIsAsked() = runTest {
+        // K22 scenario 2 on the emulator: the screen after Save was still the form (the number only in a text field);
+        // a moment later the saved card shows it.
+        val form = screen("com.google.android.contacts", "Создать контакт", "Тест Тестов")
+            .let { it.copy(roots = it.roots + label("+79001234567", 900, editable = true)) }
+        val claim = "Контакт **Тест Тестов** (+7 900 123-45-67) создан."
+        val model = K24Model(listOf(turn("tap", """{"index":4}"""), turn("finish", """{"summary":"$claim"}""")))
+        // The form until the model has finished; the saved card after that.
+        val dev = FakeDeviceController(listOf(contactsList)).apply {
+            snapshotHook = { s ->
+                when {
+                    calls.none { it.startsWith("tap") } -> s
+                    model.requests.size < 2 -> form
+                    else -> contactCard
+                }
+            }
+        }
+        val done = run(model, dev).last() as AgentEvent.Finished
+        assertEquals(TaskStatus.COMPLETED, done.status)
+        assertTrue(model.checks.isEmpty())
+    }
+
     @Test fun aVagueDoneIsCompletedOnlyWhenTheCheckConfirmsIt() = runTest {
         val model = K24Model(listOf(turn("tap", """{"index":4}"""), turn("finish", """{"summary":"Готово, сохранил."}"""), text("CONFIRMED: the card shows the contact")))
         val done = run(model, device(contactsList, contactCard)).last() as AgentEvent.Finished

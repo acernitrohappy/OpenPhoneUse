@@ -258,7 +258,22 @@ class AgentLoop(
                 return AgentEvent.Finished(summary, stay, if (success) TaskStatus.COMPLETED else TaskStatus.FAILED)
             }
             if (success && evidence.actions > 0) emit(AgentEvent.Status(TaskStatus.VERIFYING))
-            val pre = ResultCheck.precheck(summary, success, evidence)
+            var pre = ResultCheck.precheck(summary, success, evidence)
+            if (pre.needsModel && evidence.actions > 0) {
+                // The screen after the last action may have been read mid-transition (a form still closing after
+                // Save): look once more at the live screen before asking the model.
+                val fresh = try {
+                    executor.observe().screen
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+                if (fresh != null) {
+                    evidence.screen = fresh
+                    pre = ResultCheck.precheck(summary, success, evidence)
+                }
+            }
             val verdict = pre.verdict ?: ResultCheck.afterModel(ResultCheck.ask(model, summary, evidence), pre, evidence)
             if (TRACE_ON) TRACE.info("verdict=${verdict.status} missing=${pre.missing.size}")
             return AgentEvent.Finished(summary, stay && verdict.status == TaskStatus.COMPLETED, verdict.status, verdict.note)
