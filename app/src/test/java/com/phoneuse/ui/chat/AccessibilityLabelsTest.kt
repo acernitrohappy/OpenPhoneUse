@@ -68,10 +68,15 @@ class AccessibilityLabelsTest {
     }
 
     @Test fun theSheetHasNoUnnamedDragHandle() {
-        val sheet = calls(source("ui/chat/ModelSheet.kt"), "ModalBottomSheet").single()
+        val text = source("ui/chat/ModelSheet.kt")
+        val args = calls(text, "ModalBottomSheet").single()
         // Material's handle wrapper is a tappable node of its own; the sheet draws a named handle instead.
-        assertTrue(sheet.contains("dragHandle = null"))
-        assertFalse(sheet.contains("dragHandle = {"))
-        assertTrue(sheet.contains("contentDescription = MODEL_SHEET_HANDLE_LABEL"))
+        assertTrue(args.contains("dragHandle = null"))
+        assertFalse(args.contains("dragHandle = {"))
+        // The sheet's content (the trailing lambda, up to the next function) starts with that handle.
+        val sheet = text.substring(text.indexOf("fun ModelSheet("), text.indexOf("fun ModelSettingsContent("))
+        val handle = sheet.indexOf("contentDescription = MODEL_SHEET_HANDLE_LABEL")
+        assertTrue(handle > 0)
+        assertTrue(sheet.substring(0, handle).contains(".clickable(role = Role.Button)"))
     }
 }
