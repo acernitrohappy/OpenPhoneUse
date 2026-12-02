@@ -102,9 +102,11 @@ class VoiceStateTest {
     }
 
     @Test fun everyErrorHasAShortKoreanMessage() {
-        for (e in VoiceError.values()) {
+        // NEEDS_MODEL (GOLOS K13) says where to download a model: the long K12 text, shown longer (ui/voice/VoiceInput).
+        for (e in VoiceError.values().filter { it != VoiceError.NEEDS_MODEL }) {
             assertTrue(e.name, e.message.isNotBlank() && e.message.length < 40)
         }
+        assertEquals(VoiceEngines.needsModelMessage(), VoiceError.NEEDS_MODEL.message)
         assertEquals("잘 못 들었어요. 다시 말해 주세요", VoiceError.NO_MATCH.message)
     }
 
