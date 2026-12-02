@@ -140,10 +140,10 @@ class ModelDownloader(
                     } else {
                         // The server sent the whole file (it ignored Range): start over.
                         offset = 0
-                        val length = response.body?.contentLength() ?: -1L
+                        val length = response.body.contentLength()
                         if (length >= 0 && length != size) throw wrongSize(part, size, length)
                     }
-                    val source = response.body?.source() ?: throw IOException("No response body")
+                    val source = response.body.source()
                     FileOutputStream(part, offset > 0).use { out ->
                         val buf = ByteArray(BUFFER)
                         var done = offset

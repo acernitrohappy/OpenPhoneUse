@@ -14,8 +14,8 @@ class ModelCatalogTest {
         for (m in listOf(ModelCatalog.GEMMA4_E2B, ModelCatalog.GEMMA4_E4B)) {
             assertTrue(m.id, m.downloadable)
             assertEquals(ModelPurpose.LLM, m.purpose)
-            assertTrue(m.url!!, pinned.matches(m.url!!))
-            assertTrue("${m.id}: the file name is the URL's last part", m.url!!.endsWith("/" + m.fileName))
+            assertTrue(m.url!!, pinned.matches(m.url))
+            assertTrue("${m.id}: the file name is the URL's last part", m.url.endsWith("/" + m.fileName))
             assertTrue(m.fileName.endsWith(".litertlm"))
             assertTrue(m.sizeBytes!! > 1_000_000_000L)
             assertEquals(64, m.sha256!!.length)
@@ -38,7 +38,7 @@ class ModelCatalogTest {
         val m = ModelCatalog.GEMMA4_E2B
         assertFalse(m.copy(sha256 = null).downloadable)
         assertFalse(m.copy(sha256 = m.sha256!!.uppercase()).downloadable)
-        assertFalse(m.copy(sha256 = m.sha256!!.drop(1)).downloadable)
+        assertFalse(m.copy(sha256 = m.sha256.drop(1)).downloadable)
         assertFalse(m.copy(url = null).downloadable)
         assertFalse(m.copy(sizeBytes = null).downloadable)
         assertFalse(m.copy(sizeBytes = 0).downloadable)
