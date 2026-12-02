@@ -1,7 +1,9 @@
 # GOLOS e2e (K19) 03: the model manager lists Gemma 4 E2B / E4B, Vosk, T-one and Supertonic with their sizes;
 # Supertonic's "Скачать" shows its OpenRAIL-M license first. The download is cancelled: nothing is downloaded.
 # Sizes come from model/manager/ModelCatalog.kt through ModelManagerScreen.gb(): "2,59 GB" in Russian (a decimal
-# comma, the default locale), "24 MB" under a gigabyte. The patterns take a comma or a point.
+# comma, the default locale), "24 MB" under a gigabyte. The patterns take a comma or a point, and the unit in Latin
+# or in Russian letters: K21 added model/manager/ModelSizes ("2,59 ГБ", "24 МБ"); the screen shows it once its gb()
+# calls ModelSizes.format (ui/settings is not a K21 file, see OTCHET-K21).
 appId: com.phoneuse
 name: "03 Менеджер моделей - модели и размеры, лицензия Supertonic, отмена загрузки"
 ---
@@ -15,13 +17,13 @@ name: "03 Менеджер моделей - модели и размеры, ли
     element: "Gemma 4 E2B"
     direction: DOWN
     timeout: 20000
-- assertVisible: ".*2[,.]59 GB.*"
+- assertVisible: ".*2[,.]59 (GB|ГБ).*"
 - scrollUntilVisible:
     element: "Gemma 4 E4B"
     direction: DOWN
     timeout: 20000
     centerElement: true
-- assertVisible: ".*3[,.]66 GB.*"
+- assertVisible: ".*3[,.]66 (GB|ГБ).*"
 
 # Speech recognition.
 - scrollUntilVisible:
@@ -29,13 +31,13 @@ name: "03 Менеджер моделей - модели и размеры, ли
     direction: DOWN
     timeout: 20000
     centerElement: true
-- assertVisible: ".*24 MB.*"
+- assertVisible: ".*24 (MB|МБ).*"
 - scrollUntilVisible:
     element: "T-one"
     direction: DOWN
     timeout: 20000
     centerElement: true
-- assertVisible: ".*128 MB.*"
+- assertVisible: ".*128 (MB|МБ).*"
 
 # Voice: Supertonic 3, OpenRAIL-M.
 - scrollUntilVisible:
@@ -43,7 +45,7 @@ name: "03 Менеджер моделей - модели и размеры, ли
     direction: DOWN
     timeout: 20000
     centerElement: true
-- assertVisible: ".*129 MB.*OpenRAIL-M.*"
+- assertVisible: ".*129 (MB|МБ).*OpenRAIL-M.*"
 - takeScreenshot: 03-manager-voice
 # The button's content description: "Скачать Supertonic 3, 129 MB" (label, title, size).
 - scrollUntilVisible:
@@ -58,7 +60,7 @@ name: "03 Менеджер моделей - модели и размеры, ли
     visible: "Лицензия: OpenRAIL-M"
     timeout: 10000
 - assertVisible: "Скачать Supertonic 3\\?"
-- assertVisible: "Размер: 129 MB"
+- assertVisible: "Размер: 129 (MB|МБ)"
 - assertVisible: "Открытая лицензия с ограничениями на способ использования модели."
 - assertVisible: "Прочитать лицензию"
 - takeScreenshot: 03-supertonic-license

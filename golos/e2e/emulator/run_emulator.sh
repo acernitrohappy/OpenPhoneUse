@@ -1,23 +1,36 @@
 #!/usr/bin/env bash
-# GOLOS e2e (K19): everything that runs while the emulator is up (golos-emulator.yml, inside
-# reactivecircus/android-emulator-runner). Also usable by hand against one connected device or emulator.
+# GOLOS e2e (K19, K21): everything that runs while the emulator is up (golos-emulator.yml, inside
+# reactivecircus/android-emulator-runner).
 #
-#   bash golos/e2e/run_emulator.sh <debug.apk> <output dir>
+#   bash golos/e2e/emulator/run_emulator.sh <debug.apk> <output dir>
 #
-# Steps: device locale ru-RU -> install the APK -> permissions of the installed app -> Maestro flows (golos/e2e/flows,
-# each with a screen recording) -> navigation flows (golos/e2e/screens), a uiautomator dump of each screen ->
-# accessibility and switch checks on the dumps -> logcat and crash buffer.
+# DESTRUCTIVE, EMULATOR ONLY: the flows clear the GOLOS app's data (Maestro clearState = pm clear), the script changes
+# the device locale as root and restarts the framework. require_emulator.sh refuses (exit 3) before anything is
+# changed unless exactly one device is online and it is an emulator (ro.kernel.qemu=1). For the owner's phone there
+# is the safe suite golos/e2e/phone (PHONE-TEST.md).
+#
+# Steps: emulator check -> device locale ru-RU -> install the APK -> permissions of the installed app -> Maestro flows
+# (golos/e2e/emulator/flows, each with a screen recording) -> navigation flows (golos/e2e/emulator/screens), a
+# uiautomator dump of each screen -> accessibility and switch checks on the dumps -> the safe phone suite against this
+# emulator, with the app's settings files compared before and after -> logcat and crash buffer.
 # Each check writes <output>/results/<check>.status (first line pass|fail); verdict.py turns them into the run's
-# result after the emulator is gone. This script itself fails only when the run cannot happen at all (no device, the
-# APK does not install), so the recordings, dumps and logs are always uploaded.
+# result after the emulator is gone. This script itself fails only when the run cannot happen at all (not an
+# emulator, no device, the APK does not install), so the recordings, dumps and logs are always uploaded.
 set -uo pipefail
 
 APK=${1:?usage: run_emulator.sh <debug.apk> <output dir>}
 OUT=${2:?usage: run_emulator.sh <debug.apk> <output dir>}
 PKG=com.phoneuse
 E2E=$(cd "$(dirname "$0")" && pwd)
+CHECKS=$(cd "$E2E/.." && pwd)
 RES="$OUT/results"
-mkdir -p "$OUT"/{flows,screens,dumps,video,logs} "$RES"
+
+# First of all: an emulator, or nothing at all.
+# shellcheck source=require_emulator.sh
+. "$E2E/require_emulator.sh"
+golos_require_emulator || { echo "run_emulator.sh: not an emulator, nothing done" >&2; exit 3; }
+
+mkdir -p "$OUT"/{flows,screens,dumps,video,logs,phone} "$RES"
 
 log() { echo "::group::$*" 2>/dev/null; echo "== $*"; }
 endlog() { echo "::endgroup::"; }
@@ -93,7 +106,7 @@ aapt_args=()
 if [ -n "$aapt2" ]; then
     "$aapt2" dump permissions "$APK" > "$OUT/logs/aapt2-permissions.txt" 2>&1 && aapt_args=(--aapt "$OUT/logs/aapt2-permissions.txt")
 fi
-if python3 -I "$E2E/check_permissions.py" --dumpsys "$OUT/logs/dumpsys-package.txt" "${aapt_args[@]}" --report "$OUT/permissions.md"; then
+if python3 -I "$CHECKS/check_permissions.py" --dumpsys "$OUT/logs/dumpsys-package.txt" "${aapt_args[@]}" --report "$OUT/permissions.md"; then
     status permissions pass "see permissions.md"
 else
     status permissions fail "see permissions.md"
@@ -106,7 +119,7 @@ adb logcat -v threadtime > "$OUT/logs/logcat.txt" 2>&1 &
 LOGCAT_PID=$!
 
 maestro_test() { # maestro_test <flow.yaml> <output dir> <junit.xml>
-    timeout 900 maestro test "$1" --format junit --output "$3" --test-output-dir "$2" 2>&1 | tee "$2.log"
+    timeout 900 maestro --device "$ANDROID_SERIAL" test "$1" --format junit --output "$3" --test-output-dir "$2" 2>&1 | tee "$2.log"
     return "${PIPESTATUS[0]}"
 }
 stop_maestro_driver() {
@@ -142,7 +155,7 @@ for flow in "$E2E"/flows/*.yaml; do
         if timeout 60 adb shell uiautomator dump /sdcard/golos-dump.xml 2>&1 | grep -q "dumped to" && \
             adb pull /sdcard/golos-dump.xml "$OUT/flows/$name-failed-screen.xml" >/dev/null; then
             echo "---- last screen of $name:"
-            python3 -I "$E2E/check_a11y.py" --texts "$OUT/flows/$name-failed-screen.xml" || true
+            python3 -I "$CHECKS/check_a11y.py" --texts "$OUT/flows/$name-failed-screen.xml" || true
         fi
     fi
 done
@@ -179,7 +192,7 @@ endlog
 # ---------------------------------------------------------------------------------------------------------------
 log "Accessibility"
 dumps=("$OUT"/dumps/*.xml)
-if [ -e "${dumps[0]}" ] && python3 -I "$E2E/check_a11y.py" --package "$PKG" --report "$OUT/a11y.md" --json "$OUT/a11y.json" "${dumps[@]}"; then
+if [ -e "${dumps[0]}" ] && python3 -I "$CHECKS/check_a11y.py" --package "$PKG" --report "$OUT/a11y.md" --json "$OUT/a11y.json" "${dumps[@]}"; then
     a11y_ok=1
 else
     a11y_ok=0
@@ -194,13 +207,12 @@ endlog
 
 log "Switch states in the dumps"
 switch_dumps=()
-for s in settings-voice settings-privacy settings-top settings-bottom; do [ -f "$OUT/dumps/$s.xml" ] && switch_dumps+=("$OUT/dumps/$s.xml"); done
+for s in settings-voice settings-privacy settings-top settings-bottom nudges; do [ -f "$OUT/dumps/$s.xml" ] && switch_dumps+=("$OUT/dumps/$s.xml"); done
 switch_rc=1
 if [ "${#switch_dumps[@]}" -gt 0 ]; then
-    python3 -I "$E2E/check_switches.py" \
-        --expect "Голосовое подтверждение=on" \
-        --expect "Только локальный голос=off" \
-        --expect "Разрешить облачную модель=off" \
+    # The defaults of 0.2.1 (check_switches.DEFAULTS): voice confirmation on, only local voice on (K20), cloud off,
+    # place lookups on the internet off (K20).
+    python3 -I "$CHECKS/check_switches.py" --defaults 0.2.1 \
         "${switch_dumps[@]}" > "$OUT/switches.txt" 2>&1
     switch_rc=$?
 else
@@ -208,6 +220,31 @@ else
 fi
 cat "$OUT/switches.txt"
 if [ "$switch_rc" -eq 0 ]; then status switches pass "$(cat "$OUT/switches.txt")"; else status switches fail "$(cat "$OUT/switches.txt")"; fi
+endlog
+
+# ---------------------------------------------------------------------------------------------------------------
+log "Safe phone suite against the emulator"
+# golos/e2e/phone is what the owner runs on his phone. Here it runs against the emulator, on an app in its usual state
+# (started, the voice models offer answered), and must leave the app's settings files exactly as they were.
+maestro_test "$E2E/common/start.yaml" "$OUT/phone/start" "$OUT/phone/start.xml" > /dev/null
+stop_maestro_driver
+app_state() { # md5 of the app's settings files (DataStore and shared_prefs), as root
+    adb root >/dev/null 2>&1 || true
+    adb wait-for-device
+    sh_ "find /data/data/$PKG/files/datastore /data/data/$PKG/shared_prefs -type f -exec md5sum {} + 2>/dev/null | sort -k2"
+}
+app_state > "$OUT/phone/state-before.txt"
+python3 -I "$CHECKS/phone/run_phone.py" --yes --serial "$ANDROID_SERIAL" --out "$OUT/phone/run" 2>&1 | tee "$OUT/phone/run.log"
+phone_rc=${PIPESTATUS[0]}
+app_state > "$OUT/phone/state-after.txt"
+echo "settings files before / after:"
+cat "$OUT/phone/state-before.txt"
+if [ "$phone_rc" -eq 0 ]; then status phone pass "run_phone.py exit 0, see phone/run/REPORT.md"; else status phone fail "run_phone.py exit $phone_rc, see phone/run.log"; fi
+if [ -s "$OUT/phone/state-before.txt" ] && cmp -s "$OUT/phone/state-before.txt" "$OUT/phone/state-after.txt"; then
+    status phone-state pass "the app's settings files are unchanged ($(wc -l < "$OUT/phone/state-before.txt") files)"
+else
+    status phone-state fail "settings files changed or not readable:" "$(diff "$OUT/phone/state-before.txt" "$OUT/phone/state-after.txt" | head -20)"
+fi
 endlog
 
 # ---------------------------------------------------------------------------------------------------------------

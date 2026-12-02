@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""GOLOS e2e (K19): the run's result from <output>/results/*.status (written by run_emulator.sh).
+"""GOLOS e2e (K19, K21): the run's result from <output>/results/*.status (written by emulator/run_emulator.sh).
 
   verdict.py <output dir> --summary        write SUMMARY.md (and the GitHub step summary); always exit 0
   verdict.py <output dir> <check>          exit 1 unless <check>.status says pass (missing counts as fail)
 
-Checks: locale, permissions, flows, a11y, switches, crashes.
+Checks: locale, permissions, flows, a11y, switches, phone, phone-state, crashes.
 """
 import os
 import sys
@@ -12,9 +12,11 @@ import sys
 CHECKS = [
     ("locale", "Локаль эмулятора ru-RU"),
     ("permissions", "Разрешения установленного APK (нет ACCESS_BACKGROUND_LOCATION, SET_WALLPAPER, READ_MEDIA_IMAGES)"),
-    ("flows", "Сценарии Maestro (golos/e2e/flows)"),
-    ("switches", "Переключатели настроек по дампу экрана"),
+    ("flows", "Сценарии Maestro (golos/e2e/emulator/flows)"),
+    ("switches", "Переключатели настроек по дампу экрана (значения по умолчанию 0.2.1)"),
     ("a11y", "Доступность: подписи нажимаемых элементов (check_a11y.py)"),
+    ("phone", "Безопасный набор для телефона (golos/e2e/phone) на эмуляторе"),
+    ("phone-state", "Безопасный набор не изменил файлы настроек приложения"),
     ("crashes", "Падения приложения в logcat"),
 ]
 
@@ -29,7 +31,7 @@ def read(out, check):
 
 
 def summary(out):
-    rows = ["# ГОЛОС: испытания на эмуляторе (K19)", "", "| Проверка | Итог |", "|---|---|"]
+    rows = ["# ГОЛОС: испытания на эмуляторе (K19, K21)", "", "| Проверка | Итог |", "|---|---|"]
     for check, title in CHECKS:
         result, _ = read(out, check)
         mark = {"pass": "пройдено", "fail": "**НЕ ПРОЙДЕНО**"}.get(result, "не выполнено")
