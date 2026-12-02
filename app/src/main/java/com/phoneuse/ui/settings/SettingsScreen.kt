@@ -206,7 +206,7 @@ fun SettingsScreen(
     val voice by settings.voiceLanguage.collectAsState(SettingsStore.DEFAULT_VOICE_LANGUAGE)
     val readAloud by settings.readAloud.collectAsState(false)
     val voiceConfirm by settings.voiceConfirm.collectAsState(true)
-    val localVoiceOnly by settings.localVoiceOnly.collectAsState(false)
+    val localVoiceOnly by settings.localVoiceOnly.collectAsState(SettingsStore.LOCAL_VOICE_ONLY_DEFAULT)
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
     var cloudDialog by remember { mutableStateOf(false) }

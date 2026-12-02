@@ -73,7 +73,7 @@ class ToolExecutor(
     /**
      * Settings "confirm before changes" (see [ConfirmPolicy]): false lets CHANGE (alarm, wallpaper) go without a card.
      * It applies only where the user wrote the request ([trustUserAuthorized]). SEND, MONEY and SECURITY always ask,
-     * and DELETE asks unless the user asked for that deletion ([deleteSkips]).
+     * and so do DELETE and CALL (K20).
      */
     confirmSend: Boolean = true,
     /** Settings "모델에 보내는 화면 내용: 글자만": false keeps screenshots out of the run (the screen tree still goes). */
@@ -93,6 +93,11 @@ class ToolExecutor(
     appContext: android.content.Context? = null,
     /** Settings "AI 안전 검사": the acting model's inline risk declaration counts (see [RiskJudge]); false = keywords only. */
     private val inlineRisk: Boolean = false,
+    /**
+     * Whether an app's screen may go to this run's model (K20, audit finding 4): a cloud run asks per app and never
+     * sends the closed ones (privacy/CloudScreenGuard); null (the local model) sends every screen.
+     */
+    private val screenPrivacy: ScreenPrivacy? = null,
     /** Builds the run's tool modules; tests may add one (see [ToolRegistry] for adding a module for real). */
     registry: (ToolDeps) -> List<ToolModule> = ToolRegistry::modules,
 ) {
@@ -188,26 +193,6 @@ class ToolExecutor(
         val words = userWords.toString()
         return number.count(Char::isDigit) >= 6 && saysNumber(words, number) && saysName(words, name) &&
             (email == null || norm(email).let { it.isNotEmpty() && it in words })
-    }
-
-    /**
-     * A DELETE that may go without a card: the user asked for a deletion ([userAskedDelete]) and the model declares
-     * this one is what they named, a single item (or exactly those named) and recoverable, and no permanent or bulk
-     * word ([RiskGuard.irreversible]) is on the control or its dialog. No judgment (off, slow, failed): the card.
-     */
-    private fun deleteSkips(judgment: RiskJudge.Judgment?, vararg texts: String?): Boolean =
-        judgment != null && judgment.category == RiskCategory.DELETE && judgment.requested && !judgment.bulk &&
-            !judgment.irreversible && userAskedDelete() && !userAskedBulkDelete() &&
-            !RiskGuard.irreversible(*texts, judgment.effect)
-
-    /**
-     * Whether the user's words ask to delete everything or many items ("전부 삭제", "delete all"). Such a request is
-     * carried out one item at a time, and each single delete may look requested and not bulk to the model, so it keeps
-     * the card on every step.
-     */
-    private fun userAskedBulkDelete(): Boolean {
-        val words = norm(userWords.toString())
-        return BULK_WORDS_CJK.any { it in words } || BULK_WORDS_EN.containsMatchIn(words)
     }
 
     /** True while the delegate helper's call runs: the helper never saw the user's words (see [userAuthorized]). */
@@ -410,8 +395,15 @@ class ToolExecutor(
                 // never approves a send without seeing what goes.
                 val gated = allowed(tool, index, now, args, typed = text)
                 if (gated == Gate.DENIED) return null
-                if (args.bool("submit") == true && gated != Gate.CONFIRMED_SEND && !isSearchField(node) &&
-                    !confirmOnScreen(now, RiskCategory.SEND, tr("Type and send: \"${preview(text, SEND_PREVIEW_CHARS)}\"", "입력 후 전송: \"${preview(text, SEND_PREVIEW_CHARS)}\""))
+                // A browser's address bar (K20, audit finding 3): what is typed there goes out as a page address or a
+                // search, even before Enter (suggestions), so it always asks with the whole text on the card.
+                var sendConfirmed = gated == Gate.CONFIRMED_SEND
+                if (!sendConfirmed && isAddressBar(node)) {
+                    if (!confirmOnScreen(now, RiskCategory.SEND, tr("Type in the browser's address bar: \"${fullText(text)}\"", "브라우저 주소창에 입력: \"${fullText(text)}\""))) return null
+                    sendConfirmed = true
+                }
+                if (args.bool("submit") == true && !sendConfirmed && !isSearchField(node) &&
+                    !confirmOnScreen(now, RiskCategory.SEND, tr("Type and send: \"${fullText(text)}\"", "입력 후 전송: \"${fullText(text)}\""))
                 ) {
                     return null
                 }
@@ -462,7 +454,20 @@ class ToolExecutor(
                 launchedPackage = pkg
                 if (!device.launchApp(pkg, fresh = args.bool("fresh") == true)) throw StepFail("$tool failed")
             }
-            "open_uri" -> if (!device.openUri(args.requireStr("uri"))) throw StepFail("$tool failed")
+            "open_uri" -> {
+                val uri = args.requireStr("uri").trim()
+                // K20, audit findings 1 and 3: a USSD code is never opened, and a link that can carry data out (a
+                // query, a fragment, intent extras, a message body) asks first, with the whole address on the card;
+                // after third-party text every link does.
+                UriRisk.refusal(uri)?.let { throw StepFail(it) }
+                if (UriRisk.needsConfirm(uri, tainted = thirdPartySeen) &&
+                    !confirming.confirm(RiskCategory.SEND, tr("Open link: $uri", "링크 열기: $uri"))
+                ) {
+                    return null
+                }
+                if (!device.openUri(uri)) throw StepFail("$tool failed")
+                UriRisk.telNumber(uri)?.let { lastDialed = it }
+            }
             "wait" -> delay(args.requireInt("ms").coerceIn(0, MAX_WAIT_MS).toLong())
             else -> throw StepFail("unknown tool $tool")
         }
@@ -592,6 +597,24 @@ class ToolExecutor(
         val hay = listOfNotNull(node.contentDescription, node.hint, node.viewId, node.className)
             .joinToString(" ").lowercase()
         return SEARCH_MARKERS.any { it in hay }
+    }
+
+    /** A browser's address bar, by its view id (Chrome's url_bar, Samsung Internet's location_bar, Firefox, Edge). */
+    private fun isAddressBar(node: UiNode): Boolean {
+        val id = node.viewId?.lowercase() ?: return false
+        return ADDRESS_BAR_IDS.any { it in id }
+    }
+
+    /**
+     * The whole text that goes out (K20, audit finding 7): whitespace collapsed, never cut short; past
+     * [SEND_FULL_CHARS] code points the rest is named as "N more characters", so nothing is hidden without a word.
+     */
+    private fun fullText(s: String): String {
+        val t = s.replace(Regex("\\s+"), " ").trim()
+        val total = t.codePointCount(0, t.length)
+        if (total <= SEND_FULL_CHARS) return t
+        val more = total - SEND_FULL_CHARS
+        return t.substring(0, t.offsetByCodePoints(0, SEND_FULL_CHARS)).trimEnd() + "… " + tr("($more more characters)", "(${more}자 더)")
     }
 
     /** Whitespace collapsed to single spaces, cut to [max] code points so emoji are never split. */
@@ -726,6 +749,9 @@ class ToolExecutor(
         if (match == null && point != null && !swipe && PointRisk.messengerSendAt(screen, point.first, point.second)) {
             match = RiskMatch(RiskCategory.SEND, true)
         }
+        if (match == null && point != null && !swipe && PointRisk.callAt(screen, point.first, point.second)) {
+            match = RiskMatch(RiskCategory.CALL, true)
+        }
         if (match == null && point != null) {
             PointRisk.judge(screen, point.first, point.second, swipe)?.let {
                 match = RiskMatch(it.category, it.strong)
@@ -733,17 +759,32 @@ class ToolExecutor(
                 name = preview(it.name, LABEL_PREVIEW_CHARS)
             }
         }
-        // The model's own declaration may add risk or clear a weak keyword hit; without one the keywords decide alone.
+        // The model's own declaration may add risk, or clear a weak SEND hit with an explicit "none" (K20); without
+        // one the keywords decide alone.
         val judgment = if (inlineRisk && RiskJudge.judges(tool, screen.packageName)) RiskJudge.fromArgs(args) else null
         val cat = RiskCombine.combine(match, judgment) ?: return null
-        val needsConfirm = when (cat) {
-            // A send always asks: neither user_authorized, the settings switch nor a routine's saved message skips it.
-            RiskCategory.SEND -> true
-            RiskCategory.DELETE -> tool in TWO_FINGER_TOOLS || !deleteSkips(judgment, label, context, name, screen.packageName)
-            else -> true
-        }
-        return if (needsConfirm) Confirmation(cat, cardControl(tool, name, context, typed), judgment?.effect) else null
+        // Every category asks: a send, a payment, a call and (K20, audit finding 16) a deletion, whatever the user's
+        // words, user_authorized, the settings switch or a routine's saved message say.
+        val control = cardControl(tool, name, context, typed)
+        if (cat == RiskCategory.CALL) return Confirmation(cat, "${callLine(screen)}\n$control", judgment?.effect)
+        return Confirmation(cat, control, judgment?.effect)
     }
+
+    /**
+     * The number a call button would dial, for its card (K20): the dialer's number field, else the tel: number this
+     * run opened, else a phone number shown on the screen. A USSD or MMI code (with * or #) is never dialled: such a
+     * code can forward calls and the one-time codes in them to someone else.
+     */
+    private fun callLine(screen: CompressedScreen): String {
+        val field = screen.elements.values.firstNotNullOfOrNull { n -> n.text?.trim()?.takeIf { n.editable && UriRisk.looksLikeNumber(it) } }
+        val shown = screen.fullLabels.values.firstNotNullOfOrNull { it.trim().takeIf(UriRisk::looksLikeNumber) }
+        val number = field ?: lastDialed ?: shown
+        if (number != null && UriRisk.isServiceCode(number)) throw StepFail(UriRisk.SERVICE_CODE_REFUSAL)
+        return number?.let { tr("Number: $it", "번호: $it") } ?: tr("The number is not shown on the screen", "화면에 번호가 보이지 않아요")
+    }
+
+    /** The number of the last tel: link this run opened (see [callLine]). */
+    private var lastDialed: String? = null
 
     private suspend fun confirmOnScreen(before: CompressedScreen, category: RiskCategory, summary: String): Boolean {
         val session = device.interruptions()
@@ -784,7 +825,7 @@ class ToolExecutor(
     /** Describes one touched control under the confirmation card's effect. */
     private fun cardControl(tool: String, name: String, context: String?, typed: String?): String {
         val dialog = context?.let { " — \"${preview(it, CONTEXT_PREVIEW_CHARS)}\"" }.orEmpty()
-        val text = typed?.let { " — \"${preview(it, SEND_PREVIEW_CHARS)}\"" }.orEmpty()
+        val text = typed?.let { " — \"${fullText(it)}\"" }.orEmpty()
         return "$tool: $name$dialog$text"
     }
 
@@ -939,8 +980,35 @@ class ToolExecutor(
 
     private suspend fun screenshotTool(): ToolResult {
         if (!screenshots) return error("screenshots are off in settings (text only); use get_screen")
-        val (screen, shot) = checkedScreen(readNow(), Capture.PLAIN)
+        val read = readNow()
+        privateScreen(read)?.let { return privateResult("OK\n\n# Screen\n", read, it) }
+        val (screen, shot) = checkedScreen(read, Capture.PLAIN)
         return ToolResult("OK\n\n# Screen\n${screen.text}", screen, shot, null)
+    }
+
+    /** Why [screen] may not go to the model ([screenPrivacy]), or null. */
+    private suspend fun privateScreen(screen: CompressedScreen): String? {
+        val guard = screenPrivacy ?: return null
+        val pkg = screen.packageName
+        return guard.refusal(pkg) { appLabel(pkg) }
+    }
+
+    /** The app's name as the launcher shows it, for the privacy card; its package when it has none. */
+    private suspend fun appLabel(pkg: String?): String {
+        if (pkg == null) return tr("this screen", "이 화면")
+        val labels = appLabels ?: runCatching { device.installedApps().associate { it.packageName to it.label } }.getOrDefault(emptyMap()).also { appLabels = it }
+        return labels[pkg] ?: pkg
+    }
+
+    private var appLabels: Map<String, String>? = null
+
+    /** Notices for apps whose screens this run keeps from the model (see [privateResult]), by package. */
+    private val privateNotices = HashMap<String?, String>()
+
+    /** In place of a screen the model may not get: the app's package and why; nothing of its content. */
+    private fun privateResult(prefix: String, screen: CompressedScreen, notice: String): ToolResult {
+        privateNotices[screen.packageName] = notice
+        return withheldResult(prefix, screen)
     }
 
     // ---- results ------------------------------------------------------------------------------
@@ -1016,6 +1084,7 @@ class ToolExecutor(
 
     private suspend fun screenResult(head: String, screen: CompressedScreen): ToolResult {
         val prefix = if (head.isEmpty()) "# Screen\n" else "$head\n\n# Screen\n"
+        privateScreen(screen)?.let { return privateResult(prefix, screen, it) }
         return try {
             val (visible, image) = checkedScreen(screen, if (screenshots) Capture.MARKED else Capture.PROBE)
             ToolResult(prefix + visible.text, visible, image, null)
@@ -1090,7 +1159,8 @@ class ToolExecutor(
     private fun withheldResult(prefix: String, screen: CompressedScreen): ToolResult {
         watch = null
         lastRead = null
-        val notice = if (protectedApps[screen.packageName] == true) PROTECTED else CAPTURE_FAILED
+        val notice = privateNotices[screen.packageName]
+            ?: if (protectedApps[screen.packageName] == true) PROTECTED else CAPTURE_FAILED
         val text = "app: ${screen.packageName}\n$notice"
         val masked = CompressedScreen(
             text, emptyMap(), emptyMap(), screen.packageName, emptyMap(),
@@ -1133,7 +1203,8 @@ class ToolExecutor(
                 "not operated: its screen is not read and taps, typing and scrolling in it are refused. Do not try " +
                 "other ways in. Finish now: tell the user this app protects its screen, so they need to do this " +
                 "part in the app themselves, and give them whatever else they asked for that you could do."
-        private const val SEND_PREVIEW_CHARS = 60
+        /** A typed text is shown whole on its card up to this many code points (K20); past it, "N more characters". */
+        const val SEND_FULL_CHARS = 4000
         private const val CONTEXT_PREVIEW_CHARS = 80
         private const val LABEL_PREVIEW_CHARS = 120
         /** A field named as a password or PIN; "암호화폐" (crypto) is not one. */
@@ -1215,17 +1286,12 @@ class ToolExecutor(
         private val TIMER_WORDS_CJK = listOf("타이머", "タイマー", "计时", "計時", "定时", "倒计时")
         private val TIMER_WORDS_EN = Regex("""(?<![a-z])(?:timers?|countdown)(?![a-z])""")
 
-        /** Words for "all / many" in the user's request that make a delete bulk ([userAskedBulkDelete]). */
-        private val BULK_WORDS_CJK = listOf(
-            "전부", "모두", "모든", "싹 ", "싹다", "다 지", "다 삭제", "다 없애", "다 제거", "다 빼", "다지워", "다삭제",
-            "全部", "すべて", "全て", "所有",
-        )
-        private val BULK_WORDS_EN = Regex("""(?<![a-z])(?:all|every|everything|each)(?![a-z])""")
-
         private val SENSITIVE_FIELD = Regex(
             """카드\s*번호|주민\s*(등록)?\s*번호|보안\s*코드|외국인\s*등록\s*번호|(?<![a-z])(cvc|cvv|card[\s_-]*(number|no)|security[\s_-]*code|ssn)(?![a-z])""",
         )
-        private val SEARCH_MARKERS = listOf("검색", "찾기", "search", "query", "url_bar", "location_bar", "omnibox")
+        // K20: a browser's address bar is not a search field (see ADDRESS_BAR_IDS).
+        private val SEARCH_MARKERS = listOf("검색", "찾기", "search", "query")
+        private val ADDRESS_BAR_IDS = listOf("url_bar", "location_bar", "omnibox", "url_edit", "edit_url", "address_bar", "urlbar", "url_field")
         private const val MAX_WAIT_MS = 5000
         private const val DEFAULT_SWIPE_MS = 300
 

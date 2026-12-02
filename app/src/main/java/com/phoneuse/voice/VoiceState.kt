@@ -169,8 +169,8 @@ val PREFERRED_RECOGNIZERS = listOf("com.google.android.googlequicksearchbox", "c
 /**
  * Picks the recognizer. Phone Use's own RecognitionService is only a stub for the assistant declaration, and
  * once Phone Use is the default assistant the system's "default" recognizer *is* that stub. So the default is
- * never used: a real service is named explicitly (Google's first), then the on-device recognizer, and only
- * without either the old dialog.
+ * never used: the on-device recognizer first (K20, audit finding 5: it never sends the audio away), then a real
+ * service named explicitly (Google's first), and only without either the old dialog.
  *
  * @param services installed RecognitionService components as (package, class).
  */
@@ -179,8 +179,8 @@ fun pickVoiceEngine(services: List<Pair<String, String>>, ownPackage: String, on
     val best = PREFERRED_RECOGNIZERS.firstNotNullOfOrNull { pkg -> others.firstOrNull { it.first == pkg } }
         ?: others.firstOrNull()
     return when {
-        best != null -> VoiceEngine.Service(best.first, best.second)
         onDeviceAvailable -> VoiceEngine.OnDevice
+        best != null -> VoiceEngine.Service(best.first, best.second)
         else -> VoiceEngine.Dialog
     }
 }

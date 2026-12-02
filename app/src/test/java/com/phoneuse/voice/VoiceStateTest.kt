@@ -122,9 +122,17 @@ class VoiceStateTest {
         val gsa = "com.google.android.googlequicksearchbox" to "com.google.android.voicesearch.serviceapi.GoogleRecognitionService"
         val other = "com.samsung.android.bixby.agent" to "com.samsung.Recognizer"
 
-        assertEquals(VoiceEngine.Service(gsa.first, gsa.second), pickVoiceEngine(listOf(own, other, tts, gsa), "com.phoneuse", true))
-        assertEquals(VoiceEngine.Service(tts.first, tts.second), pickVoiceEngine(listOf(own, other, tts), "com.phoneuse", true))
+        assertEquals(VoiceEngine.Service(gsa.first, gsa.second), pickVoiceEngine(listOf(own, other, tts, gsa), "com.phoneuse", false))
+        assertEquals(VoiceEngine.Service(tts.first, tts.second), pickVoiceEngine(listOf(own, other, tts), "com.phoneuse", false))
         assertEquals(VoiceEngine.Service(other.first, other.second), pickVoiceEngine(listOf(own, other), "com.phoneuse", false))
+    }
+
+    @Test fun theOnDeviceRecognizerComesBeforeANamedService() {
+        // K20 (audit finding 5): was Google's service first even with the on-device recognizer there.
+        val own = "com.phoneuse" to "com.phoneuse.assist.StubRecognitionService"
+        val gsa = "com.google.android.googlequicksearchbox" to "com.google.android.voicesearch.serviceapi.GoogleRecognitionService"
+        assertEquals(VoiceEngine.OnDevice, pickVoiceEngine(listOf(own, gsa), "com.phoneuse", onDeviceAvailable = true))
+        assertTrue(SystemSpeechToText.PREFER_OFFLINE)
     }
 
     @Test fun withoutAServiceUseOnDeviceThenTheDialog() {

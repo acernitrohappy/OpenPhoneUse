@@ -29,6 +29,8 @@ class NotifyRoutesTest {
         assertFalse(NeedsOk.inlineApprove(RiskCategory.MONEY))
         assertFalse(NeedsOk.inlineApprove(RiskCategory.SECURITY))
         assertFalse(NeedsOk.inlineApprove(RiskCategory.DELETE))
+        // K20: a call is approved only in the app, like a payment.
+        assertFalse(NeedsOk.inlineApprove(RiskCategory.CALL))
     }
 
     @Test

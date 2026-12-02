@@ -12,8 +12,9 @@ import android.util.Log
 
 /**
  * [SpeechToText] on Android's SpeechRecognizer, run without the system dialog: the recognizer [engine] names
- * ([VoiceRecognizer.detectEngine]). The same recognizer is kept between sessions until [release]. On many phones
- * this service sends the audio to Google's servers. Main thread only.
+ * ([VoiceRecognizer.detectEngine]: the on-device one first, K20). The same recognizer is kept between sessions until
+ * [release]. A named service (Google's) may send the audio to its servers; every session asks it to stay offline
+ * ([PREFER_OFFLINE]). Main thread only.
  */
 class SystemSpeechToText(private val context: Context, private val engine: VoiceEngine) : SpeechToText {
     private var recognizer: SpeechRecognizer? = null
@@ -29,6 +30,8 @@ class SystemSpeechToText(private val context: Context, private val engine: Voice
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            // K20 (audit finding 5): ask the recognizer to stay on the phone where it can.
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, PREFER_OFFLINE)
         return try {
             r.startListening(intent)
             true
@@ -84,7 +87,10 @@ class SystemSpeechToText(private val context: Context, private val engine: Voice
             bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
     }
 
-    private companion object {
-        const val TAG = "VoiceRecognizer"
+    companion object {
+        private const val TAG = "VoiceRecognizer"
+
+        /** RecognizerIntent.EXTRA_PREFER_OFFLINE for every system session (K20). */
+        const val PREFER_OFFLINE = true
     }
 }

@@ -24,6 +24,9 @@ android {
         targetSdk = 36
         versionCode = 8
         versionName = "0.0.8"
+        // GOLOS K20 (audit finding 8): tool calls and their results (typed text, screens, messages) go to logcat
+        // (tag PU_TRACE) only in a build made with -Pgolos.trace=true; off in every other build, debug ones too.
+        buildConfigField("boolean", "PU_TRACE", (project.findProperty("golos.trace")?.toString() == "true").toString())
     }
 
     // The release key stays outside the repository: in ~/.openphoneuse/keystore.properties on the maintainer's
@@ -65,6 +68,8 @@ android {
         unitTests.all {
             it.systemProperty("user.language", "ko")
             it.systemProperty("user.country", "KR")
+            // A failing assertion prints its message in the CI log (expected vs. actual), not only its line.
+            it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
         }
     }
     // Compressed dex keeps the download small enough to attach to an email (about 75MB uncompressed).

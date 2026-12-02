@@ -16,9 +16,9 @@ class MessagingAccess(val notifications: NotificationTool?, val sms: SmsTool?)
 
 /**
  * notifications_recent / dismiss_notifications / sms_search / send_sms. Sending is SEND-confirmed through [gate]
- * unless the user's own message fixed both the recipient and the exact text ([userFixed]); dismissing is
- * DELETE-confirmed unless the user's own words asked to clear notifications ([userAskedDelete]) and at most
- * [UNCONFIRMED_DISMISS] are cleared. Their output is third-party text, so the executor marks the run.
+ * unless the user's own message fixed both the recipient and the exact text ([userFixed]); dismissing is always
+ * DELETE-confirmed (K20: [userAskedDelete] no longer skips the card). Their output is third-party text, so the
+ * executor marks the run.
  */
 internal class MessagingModule(
     private val access: MessagingAccess?,
@@ -48,8 +48,8 @@ internal class MessagingModule(
                         ?.map { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull && p.isString }?.content ?: throw IllegalArgumentException("keys must be strings") }
                         ?: throw IllegalArgumentException("keys required")
                     if (keys.isEmpty()) throw IllegalArgumentException("keys is empty")
-                    val few = keys.distinct().size <= UNCONFIRMED_DISMISS && userAskedDelete()
-                    a.notifications!!.dismiss(keys) { few || gate.confirm(RiskCategory.DELETE, it) }
+                    // K20 (audit finding 16): clearing always asks on its card, whatever the user's words said.
+                    a.notifications!!.dismiss(keys) { gate.confirm(RiskCategory.DELETE, it) }
                 }
                 "sms_search" -> a.sms!!.search(args.str("query"), args.int("days") ?: DEFAULT_DAYS)
                 "send_sms" -> {
@@ -80,8 +80,6 @@ internal class MessagingModule(
         const val DEFAULT_HOURS = 24
         const val DEFAULT_DAYS = 30
 
-        /** Notifications the user asked to clear that go without a card (see [userAskedDelete]). */
-        const val UNCONFIRMED_DISMISS = 5
         val SPECS: List<ToolSpec> = listOf(
             ToolSpec(
                 "notifications_recent",

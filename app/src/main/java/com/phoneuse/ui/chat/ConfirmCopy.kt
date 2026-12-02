@@ -50,7 +50,7 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
             allowLabel = tr("Send", "보내기"),
         )
     }
-    if (category == RiskCategory.SEND && summary.startsWith(CallTool.CONFIRM_PREFIX)) {
+    if ((category == RiskCategory.SEND || category == RiskCategory.CALL) && summary.startsWith(CallTool.CONFIRM_PREFIX)) {
         val rest = summary.removePrefix(CallTool.CONFIRM_PREFIX)
         val number = rest.substringBefore('\n').trim()
         val name = rest.substringAfter('\n', "").trim()
@@ -105,6 +105,11 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
         RiskCategory.DELETE -> ConfirmCopy(tr("Confirm delete", "삭제 확인"), tr("This deletes something. Continue?", "지우는 동작이에요. 진행할까요?"), details, false, null, tr("Allow delete", "삭제 허용"))
         RiskCategory.SEND -> ConfirmCopy(tr("Confirm send", "전송 확인"), tr("Send it as is?", "이대로 보낼까요?"), details, false, null, tr("Send", "보내기"))
         RiskCategory.CHANGE -> ConfirmCopy(tr("Confirm change", "변경 확인"), tr("This changes a phone setting. Go ahead?", "폰 설정을 바꿔요. 이대로 할까요?"), details, false, null, tr("Continue", "진행"))
+        // K20: a call through a dialer's or messenger's button; the details name the number (ToolExecutor.callLine).
+        RiskCategory.CALL -> ConfirmCopy(
+            tr("Confirm call", "전화 확인"), tr("This places a call. Continue?", "전화를 거는 동작이에요. 진행할까요?"),
+            summary.lines().map { it.trim() }.filter { it.isNotEmpty() }, false, null, tr("Call", "전화 걸기"),
+        )
     }
 }
 
@@ -147,7 +152,7 @@ fun confirmSubject(category: RiskCategory, summary: String): ConfirmSubject {
             val rest = afterLabel("→ ")
             ConfirmSubject(ConfirmSubject.Kind.SMS, recipient = rest.substringBefore('\n').trim(), text = rest.substringAfter('\n', ""))
         }
-        category == RiskCategory.SEND && mark == CALL_MARK -> {
+        (category == RiskCategory.SEND || category == RiskCategory.CALL) && mark == CALL_MARK -> {
             val rest = afterLabel("→ ")
             val number = rest.substringBefore('\n').trim()
             val name = rest.substringAfter('\n', "").trim()

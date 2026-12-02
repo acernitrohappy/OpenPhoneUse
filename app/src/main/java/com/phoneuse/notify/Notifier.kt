@@ -244,11 +244,7 @@ object Notifier {
         val key = NeedsOk.key(card)
         val tap = open(context, Taps.needsOk(conversationId))
         val text = NotifyText.plain(NeedsOk.text(card))
-        val heading = when (card) {
-            is ChatCard.Confirm -> tr("Needs your OK", "확인이 필요해요")
-            is ChatCard.Ask -> tr("Question for you", "물어볼 게 있어요")
-            is ChatCard.HandOff -> tr("Your turn", "직접 해 주세요")
-        }
+        val heading = NeedsOk.publicTitle(card)
         val builder = builder(context, Channel.NEEDS_OK, quiet)
             .setContentTitle(title?.let { "$heading · ${NotifyText.title(it, "")}" } ?: heading)
             .setContentText(NotifyText.firstLine(text))
@@ -257,6 +253,16 @@ object Notifier {
             .setContentIntent(tap)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
+            // K20 (audit finding 18): on the lock screen only "waiting for your OK", never whom or what.
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                builder(context, Channel.NEEDS_OK, quiet)
+                    .setContentTitle(NeedsOk.publicTitle(card))
+                    .setContentText(NeedsOk.PUBLIC_TEXT)
+                    .setCategory(Notification.CATEGORY_REMINDER)
+                    .setContentIntent(tap)
+                    .build(),
+            )
         when (card) {
             is ChatCard.Confirm -> {
                 if (NeedsOk.inlineApprove(card.category)) {

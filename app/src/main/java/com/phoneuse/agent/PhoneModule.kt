@@ -119,7 +119,7 @@ internal class PhoneModule(
                     reply(
                         io {
                             a.calls!!.call(to) { who, summary ->
-                                userAskedCall(listOfNotNull(who.name, who.asked), who.number) || asks!!.confirm(RiskCategory.SEND, summary)
+                                userAskedCall(listOfNotNull(who.name, who.asked), who.number) || asks!!.confirm(RiskCategory.CALL, summary)
                             }
                         },
                     )

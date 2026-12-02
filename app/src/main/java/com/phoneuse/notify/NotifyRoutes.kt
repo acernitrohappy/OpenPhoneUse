@@ -2,6 +2,7 @@ package com.phoneuse.notify
 
 import com.phoneuse.app.ChatCard
 import com.phoneuse.app.ChatUserGate
+import com.phoneuse.i18n.tr
 import com.phoneuse.risk.RiskCategory
 
 /** The app screens a notification can open besides a conversation (MainActivity maps them onto its own). */
@@ -38,6 +39,19 @@ object NeedsOk {
     /** At most this many option buttons for a question; one with more opens the app instead. */
     const val MAX_OPTIONS = 3
 
+    // K20 (audit finding 18): the notification is VISIBILITY_PRIVATE (Notifier.needsOk), so a locked screen shows
+    // only its public version ([publicTitle], [PUBLIC_TEXT]), with no recipient, text or amount.
+
+    /** The title the lock screen shows: what kind of answer is awaited, nothing of the card itself. */
+    fun publicTitle(card: ChatCard): String = when (card) {
+        is ChatCard.Confirm -> tr("Needs your OK", "확인이 필요해요")
+        is ChatCard.Ask -> tr("Question for you", "물어볼 게 있어요")
+        is ChatCard.HandOff -> tr("Your turn", "직접 해 주세요")
+    }
+
+    /** The public version's line: unlock to see it. */
+    val PUBLIC_TEXT: String get() = tr("Unlock the phone to see it.", "휴대폰 잠금을 풀면 볼 수 있어요.")
+
     sealed interface Button {
         data object Approve : Button
         data object Deny : Button
@@ -51,7 +65,7 @@ object NeedsOk {
      */
     fun inlineApprove(category: RiskCategory): Boolean = when (category) {
         RiskCategory.SEND, RiskCategory.CHANGE -> true
-        RiskCategory.MONEY, RiskCategory.SECURITY, RiskCategory.DELETE -> false
+        RiskCategory.MONEY, RiskCategory.SECURITY, RiskCategory.DELETE, RiskCategory.CALL -> false
     }
 
     /** The option buttons a question gets: none when it has too many to fit (the app shows them all). */

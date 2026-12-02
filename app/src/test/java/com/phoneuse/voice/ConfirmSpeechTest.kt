@@ -44,16 +44,21 @@ class ConfirmSpeechTest {
     }
 
     @Test
-    fun longTextIsCutAndSaidToBeLong() {
+    fun longTextIsCutAndNamesWhatIsLeft() {
+        // K20 (audit finding 7): what is not read out is counted, and such a send is approved only with the button.
         val body = (1..80).joinToString(" ") { "слово$it" }
         assertTrue(body.length > ConfirmSpeech.MAX_TEXT_CHARS)
-        val said = ConfirmSpeech.prompt(RiskCategory.SEND, SmsTool.confirmSummary("Петя", body), SpeechLang.RU)
-        val text = said.substringAfter("Текст: ").substringBefore("… Текст длинный.")
+        val summary = SmsTool.confirmSummary("Петя", body)
+        val said = ConfirmSpeech.prompt(RiskCategory.SEND, summary, SpeechLang.RU)
+        val text = said.substringAfter("Текст: ").substringBefore("… И ещё ")
         assertTrue(text.length <= ConfirmSpeech.MAX_TEXT_CHARS)
         assertTrue(text.length >= ConfirmSpeech.MAX_TEXT_CHARS * 2 / 3)
         assertTrue(said.contains("слово1 слово2"))
         assertFalse(said.contains("слово80"))
-        assertTrue(said.endsWith("Текст длинный. Подтверждаете? Скажите да, нет или стоп."))
+        assertTrue(said, said.contains("… И ещё ${body.length - text.length} знаков."))
+        assertTrue(said, said.endsWith("Это подтверждается только кнопкой на экране. Чтобы отменить, скажите нет или стоп."))
+        assertTrue(ConfirmSpeech.buttonOnly(RiskCategory.SEND, summary))
+        assertFalse(ConfirmSpeech.buttonOnly(RiskCategory.SEND, SmsTool.confirmSummary("Петя", "Ок, буду в 7.")))
     }
 
     @Test
@@ -65,14 +70,15 @@ class ConfirmSpeechTest {
 
     @Test
     fun callSaysWhoWithoutText() {
+        // K20: a call is a CALL, approved only with the button (audit finding 12).
         val summary = CallTool.confirmSummary(Recipient.Found("+359888123456", "Иван"))
         assertEquals(
-            "Позвонить. Кому: Иван (+3 5 9 8 8 8 1 2 3 4 5 6). Подтверждаете? Скажите да, нет или стоп.",
-            ConfirmSpeech.prompt(RiskCategory.SEND, summary, SpeechLang.RU),
+            "Позвонить. Кому: Иван (+3 5 9 8 8 8 1 2 3 4 5 6). Это подтверждается только кнопкой на экране. Чтобы отменить, скажите нет или стоп.",
+            ConfirmSpeech.prompt(RiskCategory.CALL, summary, SpeechLang.RU),
         )
         assertEquals(
-            "Обаждане. До: Иван (+3 5 9 8 8 8 1 2 3 4 5 6). Потвърждавате ли? Кажете да, не или спри.",
-            ConfirmSpeech.prompt(RiskCategory.SEND, summary, SpeechLang.BG),
+            "Обаждане. До: Иван (+3 5 9 8 8 8 1 2 3 4 5 6). Това се потвърждава само с бутона на екрана. За отказ кажете не или спри.",
+            ConfirmSpeech.prompt(RiskCategory.CALL, summary, SpeechLang.BG),
         )
     }
 
@@ -81,7 +87,8 @@ class ConfirmSpeechTest {
         val alarm = ConfirmSpeech.prompt(RiskCategory.CHANGE, AlarmTool.alarmSummary("07:30", emptyList(), "Работа"), SpeechLang.UK)
         assertEquals("Поставити будильник. 07:30, Работа. Підтверджуєте? Скажіть так, ні або стоп.", alarm)
         val trash = ConfirmSpeech.prompt(RiskCategory.DELETE, FileModule.trashSummary(listOf("a.txt", "b.txt")), SpeechLang.EN)
-        assertEquals("Move files to the trash: 2. a.txt, b.txt. Do you confirm? Say yes, no or stop.", trash)
+        // K20: a deletion is approved only with the button.
+        assertEquals("Move files to the trash: 2. a.txt, b.txt. This can only be confirmed with the button on the screen. To cancel, say no or stop.", trash)
     }
 
     @Test

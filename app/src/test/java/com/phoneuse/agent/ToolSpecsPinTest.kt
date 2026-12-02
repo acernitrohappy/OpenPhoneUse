@@ -116,8 +116,10 @@ class ToolSpecsPinTest {
             "flashlight", "set_volume", "media_control", "device_status", "recent_calls", "add_contact",
             "mcp__notion__search",
         )
-        const val BARE_HASH = "fb0622c7fc37c0ae14fe1c126ca8c622bd1c70c6f47f642f9a7414819c46322d"
-        // K12: the call tool's description says the confirmation card always comes (K09).
-        const val FULL_HASH = "393ea504a4e968ae0b61efbfedd924c327525f50bdb0cef553e5454604ecab08"
+        // K20: the risk argument of the screen tools gained "none" (the only judgment that clears a weak keyword
+        // hit) and "call" (audit findings 1 and 2).
+        const val BARE_HASH = "6d23cd595c16b4dc31aae0f525df77b44453f2b8a8cbb1aab0fce05786d5a0c4"
+        // K12: the call tool's description says the confirmation card always comes (K09). K20: as BARE_HASH.
+        const val FULL_HASH = "6a59061c3a1884a1c7c39a12cb9487f4a1e92cdbb821e9889d344858475f2e5f"
     }
 }

@@ -32,8 +32,12 @@ object ConfirmSpeech {
         val sms: String, val call: String, val alarm: String, val timer: String, val contact: String,
         val trash: (Int) -> String,
         val money: String, val security: String, val delete: String, val send: String, val change: String,
-        val to: String, val text: String, val long: String, val question: String, val again: String,
+        val to: String, val text: String, val more: (Int) -> String, val question: String, val again: String,
         val yes: String, val no: String, val stop: String,
+        /** Asked instead of [question] when only the button approves (K20, see [buttonOnly]). */
+        val buttonQuestion: String,
+        /** Said when "yes" was heard where only the button approves. */
+        val buttonReply: String,
     )
 
     private val WORDS = mapOf(
@@ -42,45 +46,55 @@ object ConfirmSpeech {
             contact = "Сохранить контакт", trash = { "Переместить в корзину файлов: $it" },
             money = "Действие ведёт к оплате", security = "Действие с аккаунтом или разрешениями", delete = "Удаление",
             send = "Отправка", change = "Изменение настроек телефона",
-            to = "Кому", text = "Текст", long = "Текст длинный.",
+            to = "Кому", text = "Текст", more = { "И ещё $it знаков." },
             question = "Подтверждаете? Скажите да, нет или стоп.", again = "Не расслышал.",
             yes = "Хорошо, выполняю.", no = "Не выполняю.", stop = "Останавливаю задачу.",
+            buttonQuestion = "Это подтверждается только кнопкой на экране. Чтобы отменить, скажите нет или стоп.",
+            buttonReply = "Это подтверждается только кнопкой на экране.",
         ),
         SpeechLang.UK to Words(
             sms = "Надіслати повідомлення", call = "Зателефонувати", alarm = "Поставити будильник", timer = "Запустити таймер",
             contact = "Зберегти контакт", trash = { "Перемістити в кошик файлів: $it" },
             money = "Дія веде до оплати", security = "Дія з акаунтом або дозволами", delete = "Видалення",
             send = "Надсилання", change = "Зміна налаштувань телефону",
-            to = "Кому", text = "Текст", long = "Текст довгий.",
+            to = "Кому", text = "Текст", more = { "І ще $it знаків." },
             question = "Підтверджуєте? Скажіть так, ні або стоп.", again = "Не почув.",
             yes = "Добре, виконую.", no = "Не виконую.", stop = "Зупиняю завдання.",
+            buttonQuestion = "Це підтверджується лише кнопкою на екрані. Щоб скасувати, скажіть ні або стоп.",
+            buttonReply = "Це підтверджується лише кнопкою на екрані.",
         ),
         SpeechLang.BG to Words(
             sms = "Изпращане на съобщение", call = "Обаждане", alarm = "Задаване на аларма", timer = "Пускане на таймер",
             contact = "Запазване на контакт", trash = { "Преместване в кошчето на файлове: $it" },
             money = "Действието води до плащане", security = "Действие с акаунт или разрешения", delete = "Изтриване",
             send = "Изпращане", change = "Промяна на настройките на телефона",
-            to = "До", text = "Текст", long = "Текстът е дълъг.",
+            to = "До", text = "Текст", more = { "И още $it знака." },
             question = "Потвърждавате ли? Кажете да, не или спри.", again = "Не чух.",
             yes = "Добре, изпълнявам.", no = "Няма да изпълня.", stop = "Спирам задачата.",
+            buttonQuestion = "Това се потвърждава само с бутона на екрана. За отказ кажете не или спри.",
+            buttonReply = "Това се потвърждава само с бутона на екрана.",
         ),
         SpeechLang.ES to Words(
             sms = "Enviar un mensaje", call = "Llamar", alarm = "Poner una alarma", timer = "Iniciar un temporizador",
             contact = "Guardar un contacto", trash = { "Mover a la papelera archivos: $it" },
             money = "Esta acción lleva a un pago", security = "Acción con la cuenta o los permisos", delete = "Eliminar",
             send = "Enviar", change = "Cambiar un ajuste del teléfono",
-            to = "Para", text = "Texto", long = "El texto es largo.",
+            to = "Para", text = "Texto", more = { "Y $it caracteres más." },
             question = "¿Confirma? Diga sí, no o para.", again = "No le entendí.",
             yes = "Bien, lo hago.", no = "No lo hago.", stop = "Detengo la tarea.",
+            buttonQuestion = "Esto solo se confirma con el botón en pantalla. Para cancelar, diga no o para.",
+            buttonReply = "Esto solo se confirma con el botón en pantalla.",
         ),
         SpeechLang.EN to Words(
             sms = "Send a text message", call = "Call", alarm = "Set an alarm", timer = "Start a timer",
             contact = "Save a contact", trash = { "Move files to the trash: $it" },
             money = "This leads to a payment", security = "This affects your account or permissions", delete = "Delete",
             send = "Send", change = "Change a phone setting",
-            to = "To", text = "Text", long = "The text is long.",
+            to = "To", text = "Text", more = { "And $it more characters." },
             question = "Do you confirm? Say yes, no or stop.", again = "I didn't catch that.",
             yes = "OK, doing it.", no = "Not doing it.", stop = "Stopping the task.",
+            buttonQuestion = "This can only be confirmed with the button on the screen. To cancel, say no or stop.",
+            buttonReply = "This can only be confirmed with the button on the screen.",
         ),
     )
 
@@ -103,19 +117,35 @@ object ConfirmSpeech {
                 RiskCategory.DELETE -> w.delete
                 RiskCategory.SEND -> w.send
                 RiskCategory.CHANGE -> w.change
+                RiskCategory.CALL -> w.call
             }
         }
         val parts = mutableListOf(sentence(action))
         s.recipient?.takeIf { it.isNotBlank() }?.let { parts += sentence("${w.to}: ${speakableNumbers(it)}") }
         if (s.details.isNotEmpty()) parts += sentence(speakableNumbers(s.details.joinToString(", ")))
         s.text?.takeIf { it.isNotBlank() }?.let { text ->
-            val (shown, cut) = clip(text.trim())
+            val whole = text.trim()
+            val (shown, cut) = clip(whole)
             parts += sentence("${w.text}: $shown")
-            if (cut) parts += w.long
+            // K20 (audit finding 7): what is not read out is named, never left out silently.
+            if (cut) parts += w.more(whole.length - shown.removeSuffix("…").length)
         }
-        parts += w.question
+        parts += if (buttonOnly(category, summary)) w.buttonQuestion else w.question
         return parts.joinToString(" ")
     }
+
+    /** The categories a spoken "yes" never approves (K20, audit finding 12): only the card's button does. */
+    val BUTTON_ONLY: Set<RiskCategory> = setOf(RiskCategory.MONEY, RiskCategory.SECURITY, RiskCategory.DELETE, RiskCategory.CALL)
+
+    /**
+     * Whether only the card's button approves this confirmation: a [BUTTON_ONLY] category, or a text longer than
+     * [MAX_TEXT_CHARS], which the voice cannot read out whole (K20, audit finding 7).
+     */
+    fun buttonOnly(category: RiskCategory, summary: String): Boolean =
+        category in BUTTON_ONLY || (confirmSubject(category, summary).text?.trim()?.length ?: 0) > MAX_TEXT_CHARS
+
+    /** Said when "yes" was heard for a [buttonOnly] confirmation. */
+    fun buttonOnlyReply(lang: SpeechLang): String = w(lang).buttonReply
 
     /** Said once when the answer was not understood. */
     fun repeat(lang: SpeechLang): String = "${w(lang).again} ${w(lang).question}"

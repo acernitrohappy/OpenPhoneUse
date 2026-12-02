@@ -533,6 +533,37 @@ private fun AppRoot(
         )
     }
 
+    // K20 (audit finding 5): "Only local voice" is on from the start; once, offer the voice models it needs.
+    var voiceModelsNotice by remember { mutableStateOf(false) }
+    var voiceModelsOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(resumeTick) {
+        val local = withContext(Dispatchers.Default) { com.phoneuse.voice.VoiceEngines.of(context).canListenLocally() }
+        voiceModelsNotice = com.phoneuse.voice.VoiceModelsNotice.show(settings.localVoiceOnly.first(), local, settings.voiceModelsNoticeShown.first())
+    }
+    if (voiceModelsNotice && !understandNotice) {
+        val answered = { download: Boolean ->
+            voiceModelsNotice = false
+            voiceModelsOpen = download
+            scope.launch { settings.markVoiceModelsNoticeShown() }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { answered(false) },
+            containerColor = pu.surface,
+            title = { androidx.compose.material3.Text(com.phoneuse.voice.VoiceModelsNotice.TITLE, color = pu.text) },
+            text = { androidx.compose.material3.Text(com.phoneuse.voice.VoiceModelsNotice.TEXT, color = pu.text2) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { answered(true) }) { androidx.compose.material3.Text(com.phoneuse.voice.VoiceModelsNotice.DOWNLOAD, color = pu.text) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { answered(false) }) { androidx.compose.material3.Text(com.phoneuse.voice.VoiceModelsNotice.LATER, color = pu.textSub) } },
+        )
+    }
+    if (voiceModelsOpen) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { voiceModelsOpen = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            com.phoneuse.ui.settings.ModelManagerScreen(onBack = { voiceModelsOpen = false }, modifier = Modifier.fillMaxSize())
+        }
+    }
+
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     BackHandler(enabled = screen == Screen.SETTINGS) { screen = Screen.CHAT }
     BackHandler(enabled = screen == Screen.USAGE) { screen = Screen.SETTINGS }

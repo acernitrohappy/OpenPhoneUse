@@ -15,6 +15,8 @@ class AgentUiStateTest {
                 RiskCategory.DELETE to "삭제",
                 RiskCategory.SEND to "전송",
                 RiskCategory.CHANGE to "변경",
+                // K20: calls are their own category.
+                RiskCategory.CALL to "전화 걸기",
             ),
             names,
         )
