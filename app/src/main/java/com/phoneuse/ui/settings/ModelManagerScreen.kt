@@ -460,5 +460,4 @@ private fun sourceOf(model: CatalogModel): String {
 }
 
 /** "2.59 GB"; under a gigabyte in MB ("24 MB"), so a voice model does not read "0.02 GB". */
-private fun gb(bytes: Long): String =
-    if (bytes >= 1_000_000_000L) "%.2f GB".format(bytes / 1_000_000_000.0) else "%.0f MB".format(bytes / 1_000_000.0)
+private fun gb(bytes: Long): String = com.phoneuse.model.manager.ModelSizes.format(bytes)

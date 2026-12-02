@@ -256,7 +256,7 @@ private fun KindRow(
                 color = c.textSub,
             )
         }
-        PuSwitch(checked, onChange, "${kind.label} ${if (checked) tr("on", "켜짐") else tr("off", "꺼짐")}")
+        PuSwitch(checked, onChange, kind.label + " " + switchState(checked))
     }
 }
 
@@ -273,7 +273,7 @@ private fun SwitchLine(title: String, sub: String, checked: Boolean, onChange: (
             Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = c.text)
             Text(sub, Modifier.padding(top = 2.dp), fontSize = 12.sp, lineHeight = 17.sp, color = c.textSub)
         }
-        PuSwitch(checked, onChange, "$title ${if (checked) tr("on", "켜짐") else tr("off", "꺼짐")}")
+        PuSwitch(checked, onChange, title + " " + switchState(checked))
     }
 }
 
@@ -323,3 +323,6 @@ private fun Choices(title: String, options: List<String>, selected: Int, onDismi
         confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Close", "닫기"), color = c.text) } },
     )
 }
+
+/** Spoken state of a switch, read by TalkBack after its label. */
+private fun switchState(checked: Boolean): String = if (checked) tr("on", "켜짐") else tr("off", "꺼짐")

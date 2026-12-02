@@ -1184,6 +1184,8 @@ internal object LangRuData {
         m["not available"] = "недоступен"
         m["not checked"] = "не проверялось"
         m["not found"] = "не найден"
+        m["off"] = "выкл."
+        m["on"] = "вкл."
         m["reading "] = "чтение "
         m["this screen"] = "этот экран"
         m["title is empty"] = "title пуст"
