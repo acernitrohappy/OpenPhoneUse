@@ -65,8 +65,8 @@ object RoutinePermissions {
     @Suppress("UNUSED_PARAMETER")
     fun warning(routine: Routine, accessibilityOn: Boolean, placesPaused: Boolean): String? = when {
         routine.trigger is Trigger.Place -> PLACES_OFF
-        !accessibilityOn && routine.trigger is Trigger.Device -> tr("Won't run because the accessibility service is off. Turn on OpenPhoneUse in Settings › Accessibility.", "접근성 서비스가 꺼져 있어 실행되지 않아요. 설정 › 접근성에서 OpenPhoneUse를 켜 주세요.")
-        !accessibilityOn && routine.needsDevice -> tr("Can't operate apps because the accessibility service is off. Turn on OpenPhoneUse in Settings › Accessibility.", "접근성 서비스가 꺼져 있어 앱을 조작할 수 없어요. 설정 › 접근성에서 OpenPhoneUse를 켜 주세요.")
+        !accessibilityOn && routine.trigger is Trigger.Device -> tr("Won't run because the accessibility service is off. Turn on GOLOS in Settings › Accessibility.", "접근성 서비스가 꺼져 있어 실행되지 않아요. 설정 › 접근성에서 GOLOS를 켜 주세요.")
+        !accessibilityOn && routine.needsDevice -> tr("Can't operate apps because the accessibility service is off. Turn on GOLOS in Settings › Accessibility.", "접근성 서비스가 꺼져 있어 앱을 조작할 수 없어요. 설정 › 접근성에서 GOLOS를 켜 주세요.")
         (routine.trigger as? Trigger.Device)?.let { it.kind == DeviceKind.WIFI_CONNECTED && it.detail != null } == true -> WIFI_NAME_HINT
         else -> null
     }

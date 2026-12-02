@@ -17,6 +17,7 @@ import com.phoneuse.R
 import com.phoneuse.app.ChatCard
 import com.phoneuse.app.QuietChannel
 import com.phoneuse.auth.PlanConfig
+import com.phoneuse.i18n.APP_NAME
 import com.phoneuse.i18n.tr
 import com.phoneuse.ui.LaunchTargets
 import com.phoneuse.ui.LaunchToken
@@ -24,7 +25,7 @@ import com.phoneuse.ui.MainActivity
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Every notification OpenPhoneUse posts goes through here: one set of channels, one look (the app's mark as the
+ * Every notification GOLOS posts goes through here: one set of channels, one look (the app's mark as the
  * status-bar icon, the accent colour, a timestamp) and a tap target for each ([Tap]). Inside the quiet hours,
  * channels that may make a sound go to [QuietChannel] instead.
  */
@@ -135,7 +136,7 @@ object Notifier {
         val plain = NotifyText.plain(answer).ifBlank { answer.trim() }
         val tap = open(context, Taps.result(conversationId))
         val builder = builder(context, Channel.RESULTS, quiet)
-            .setContentTitle(NotifyText.title(title, "OpenPhoneUse"))
+            .setContentTitle(NotifyText.title(title, APP_NAME))
             .setContentText(NotifyText.firstLine(plain))
             .setStyle(Notification.BigTextStyle().bigText(NotifyText.clip(plain, NotifyText.BIG_CHARS)))
             .setCategory(Notification.CATEGORY_STATUS)

@@ -124,7 +124,7 @@ class PhoneUseNotificationListener : NotificationListenerService() {
 
         @Volatile private var instance: PhoneUseNotificationListener? = null
 
-        /** True while the user has given OpenPhoneUse notification access. */
+        /** True while the user has given GOLOS notification access. */
         fun enabled(context: Context): Boolean =
             NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 

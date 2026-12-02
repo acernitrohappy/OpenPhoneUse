@@ -273,7 +273,7 @@ def wait_service(limit_s=30):
     """Until Android has bound the accessibility service; a run started before that only answers "turn it on"."""
     t0 = time.time()
     while time.time() - t0 < limit_s:
-        if "label=OpenPhoneUse" in shell("dumpsys accessibility | grep -m1 'Bound services'"):
+        if "label=GOLOS" in shell("dumpsys accessibility | grep -m1 'Bound services'"):
             return True
         if time.time() - t0 > 10:  # still unbound: toggle it so the system binds it again
             shell("settings put secure enabled_accessibility_services ''")

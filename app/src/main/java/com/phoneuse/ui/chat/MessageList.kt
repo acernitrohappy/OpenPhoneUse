@@ -1,5 +1,6 @@
 package com.phoneuse.ui.chat
 
+import com.phoneuse.i18n.APP_NAME
 import com.phoneuse.i18n.tr
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -137,7 +138,7 @@ fun MessageList(
 
 fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(ClipboardManager::class.java) ?: return
-    cm.setPrimaryClip(ClipData.newPlainText("OpenPhoneUse", text))
+    cm.setPrimaryClip(ClipData.newPlainText(APP_NAME, text))
     // Android 13+ shows its own confirmation.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) Toast.makeText(context, tr("Copied", "복사했어요"), Toast.LENGTH_SHORT).show()
 }
