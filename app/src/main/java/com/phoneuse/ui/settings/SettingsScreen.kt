@@ -187,6 +187,7 @@ fun SettingsScreen(
     var permissionsOpen by rememberSaveable { mutableStateOf(false) }
     var licensesOpen by rememberSaveable { mutableStateOf(false) }
     var localModelOpen by rememberSaveable { mutableStateOf(false) }
+    var modelManagerOpen by rememberSaveable { mutableStateOf(false) }
     var appLanguage by remember { mutableStateOf(AppLanguageChoice.current(context)) }
     var exporting by remember { mutableStateOf(false) }
     // A shorter retention that would delete conversations at once: (days, how many) until confirmed.
@@ -224,8 +225,13 @@ fun SettingsScreen(
         LocalModelScreen(onBack = { localModelOpen = false }, modifier = modifier)
         return
     }
+    if (modelManagerOpen) {
+        BackHandler { modelManagerOpen = false }
+        ModelManagerScreen(onBack = { modelManagerOpen = false }, modifier = modifier)
+        return
+    }
     // Read again whenever the screen comes back (after the local model screen, or from the background).
-    val localModel = remember(resumeTick, localModelOpen) { com.phoneuse.model.local.LocalModel.files(context).installed() }
+    val localModel = remember(resumeTick, localModelOpen, modelManagerOpen) { com.phoneuse.model.local.LocalModel.files(context).installed() }
 
     Column(
         modifier
@@ -266,6 +272,8 @@ fun SettingsScreen(
                 ValueRow(REASONING_EFFORT_LABEL, EFFORT_OPTIONS.first { it.first == effort }.second, onClick = onOpenModelSheet)
                 // The model file on this phone (K07): chosen above as a provider, set up here.
                 ValueRow(ModelProviders.localLabel(), localModel?.name ?: tr("Not set", "없음"), onClick = { localModelOpen = true })
+                // The model manager (K11): suggests a model for this phone, downloads it on the user's yes.
+                SubRow(tr("Download a model", "모델 다운로드"), tr("Gemma 4 for this phone, from Hugging Face", "이 휴대폰에 맞는 Gemma 4, Hugging Face에서"), onClick = { modelManagerOpen = true })
                 SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
                 SubRow(tr("Tone and name", "말투와 호칭"), styleSummary(memory.personalization), onClick = { styleDialog = true })
                 SubRow(

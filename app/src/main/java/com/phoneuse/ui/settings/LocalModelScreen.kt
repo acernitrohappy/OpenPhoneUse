@@ -2,6 +2,7 @@ package com.phoneuse.ui.settings
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -30,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +47,7 @@ import com.phoneuse.i18n.tr
 import com.phoneuse.model.InputItem
 import com.phoneuse.model.local.LocalModel
 import com.phoneuse.model.local.LocalModelFiles
+import com.phoneuse.model.manager.ModelManager
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuButton
@@ -58,9 +61,9 @@ import java.io.File
 import java.io.InputStream
 
 /**
- * Settings → "Local model (on this phone)": pick a `.litertlm` model file (system file picker, or a path typed in)
- * and copy it into the app's own storage; turn the GPU off for phones whose driver fails; load it once to test.
- * The model is never downloaded by the app: the user brings the file (Gemma 4 E2B: gemma-4-E2B-it.litertlm, 2.58 GB).
+ * Settings → "Local model (on this phone)": download a model with the model manager (K11, on the user's yes), or
+ * pick a `.litertlm` model file (system file picker, or a path typed in) and copy it into the app's own storage;
+ * turn the GPU off for phones whose driver fails; load it once to test.
  */
 @Composable
 fun LocalModelScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -73,6 +76,17 @@ fun LocalModelScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var path by remember { mutableStateOf("") }
+    var managerOpen by rememberSaveable { mutableStateOf(false) }
+
+    if (managerOpen) {
+        val close = {
+            managerOpen = false
+            installed = files.installed()
+        }
+        BackHandler(onBack = close)
+        ModelManagerScreen(onBack = close, modifier = modifier)
+        return
+    }
 
     fun copyIn(name: String, size: Long?, open: () -> InputStream?) {
         if (busy) return
@@ -133,10 +147,12 @@ fun LocalModelScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Text(
                 tr(
                     "The model runs on this phone: your requests and screens never leave it, and it works without internet. " +
-                        "Bring the model file yourself (Gemma 4 E2B, gemma-4-E2B-it.litertlm, 2.58 GB); it is copied into the app. " +
+                        "Download it here (the app suggests one for this phone), or bring the model file yourself " +
+                        "(Gemma 4 E2B, gemma-4-E2B-it.litertlm, 2.59 GB); it is copied into the app. " +
                         "Needs a phone with 8 GB of memory or more.",
                     "모델이 이 휴대폰에서 실행돼요. 요청과 화면이 휴대폰 밖으로 나가지 않고 인터넷 없이도 돼요. " +
-                        "모델 파일(Gemma 4 E2B, gemma-4-E2B-it.litertlm, 2.58GB)은 직접 준비해 주세요. 앱 안으로 복사돼요. " +
+                        "여기서 내려받거나(앱이 이 휴대폰에 맞는 모델을 추천해요) 모델 파일" +
+                        "(Gemma 4 E2B, gemma-4-E2B-it.litertlm, 2.59GB)을 직접 준비해 주세요. 앱 안으로 복사돼요. " +
                         "메모리 8GB 이상인 휴대폰이 필요해요.",
                 ),
                 fontSize = 13.sp, lineHeight = 19.5.sp, color = c.textSub,
@@ -144,12 +160,16 @@ fun LocalModelScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             val shape = RoundedCornerShape(14.dp)
             Column(Modifier.fillMaxWidth().background(c.surface, shape).border(1.dp, c.line, shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    installed?.let { it.name } ?: tr("No model yet", "아직 모델이 없어요"),
+                    installed?.let { ModelManager.installedLlm(context)?.title ?: it.name } ?: tr("No model yet", "아직 모델이 없어요"),
                     fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text,
                 )
                 installed?.let { Text(mb(it.bytes) + (LocalModel.lastBackend?.let { b -> " · $b" } ?: ""), fontSize = 13.sp, color = c.textSub) }
             }
-            PuButton(tr("Choose a .litertlm file", ".litertlm 파일 고르기"), { picker.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !busy, loading = busy)
+            PuButton(tr("Download a model", "모델 다운로드"), { managerOpen = true }, Modifier.fillMaxWidth(), enabled = !busy)
+            PuButton(
+                tr("Choose a .litertlm file", ".litertlm 파일 고르기"), { picker.launch(arrayOf("*/*")) },
+                Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, enabled = !busy, loading = busy,
+            )
 
             Text(tr("Or copy from a path on this phone", "또는 휴대폰의 경로에서 복사"), fontSize = 13.sp, color = c.textSub)
             BasicTextField(

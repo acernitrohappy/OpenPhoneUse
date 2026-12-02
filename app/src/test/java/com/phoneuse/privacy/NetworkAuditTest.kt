@@ -38,6 +38,9 @@ class NetworkAuditTest {
         // Places.
         "nominatim.openstreetmap.org" to "place search and reverse geocoding (get_location, geocode, places cards)",
         "www.google.com" to "Google Maps links handed to the maps app or browser (directions); never fetched by the app",
+        // Model manager (K11), only after the user agrees in the download dialog; redirects only to Hugging Face's
+        // file CDN (under hf.co), checked by ModelDownloader.isModelSource.
+        "huggingface.co" to "download of model files with the user's consent (Gemma 4 .litertlm, pinned revision)",
     )
 
     /** Every source file that makes or opens network connections, and what for. */
@@ -53,6 +56,7 @@ class NetworkAuditTest {
         "model/ChatCompletionsClient.kt" to "Grok, Gemini and OpenAI-compatible model calls",
         "model/ClaudeClient.kt" to "Anthropic SDK client (api.anthropic.com)",
         "model/OpenAiResponsesClient.kt" to "OpenAI model calls",
+        "model/manager/ModelDownloader.kt" to "download of model files with the user's consent (Hugging Face), no personal data",
         "phone/Geocoder.kt" to "Nominatim place search",
         "ui/cards/PlacesCardView.kt" to "osmdroid map: downloads OpenStreetMap tiles",
         "ui/routines/RoutineParts.kt" to "osmdroid map in the routine editor: downloads OpenStreetMap tiles",
