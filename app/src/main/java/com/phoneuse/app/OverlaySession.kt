@@ -69,7 +69,14 @@ internal class OverlaySession(private val onStop: () -> Unit, private val onStee
                 continue
             }
             // A retry builds the overlay anew on the instance connected now.
-            val manager = service.overlay?.takeUnless { it.isClosed || attempt > 0 } ?: service.rebuildOverlay()
+            // GOLOS 0.4.1 (K28 п. 6): a failure to build the overlay is recorded and retried, never a crash.
+            val manager = try {
+                service.overlay?.takeUnless { it.isClosed || attempt > 0 } ?: service.rebuildOverlay()
+            } catch (e: RuntimeException) {
+                com.phoneuse.crash.CrashJournal.record("engage.overlay", e)
+                delay(ENGAGE_RETRY_MS)
+                continue
+            }
             if (tryShow(manager, conversationId, firstLine, attempt)) return@withContext true
             delay(ENGAGE_RETRY_MS)
         }
