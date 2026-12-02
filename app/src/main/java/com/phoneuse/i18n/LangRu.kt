@@ -116,7 +116,6 @@ internal object LangRuData {
         m["Ask to leave at door"] = "Оставить у двери"
         m["Ask where my parcel is"] = "Спросить, где посылка"
         m["Ask with the photo"] = "Спросить с фото"
-        m["Asks before sending messages or mail, calling, posting, or changing alarms and wallpaper. A call, alarm or timer you asked for yourself, or a text you dictated word for word, goes ahead without asking. Off: still confirms in tasks that read SMS or outside content"] = "Спрашивает перед отправкой сообщений и писем, звонками, публикациями и сменой будильников и обоев. Звонок, будильник или таймер, о которых вы попросили сами, или текст, продиктованный дословно, выполняются без вопроса. Выкл.: всё равно подтверждает в задачах, читающих SMS или чужой контент"
         m["Asks when needed"] = "Спрашивает при необходимости"
         m["Attach screen, photo or file"] = "Прикрепить экран, фото или файл"
         m["Attached photo"] = "Прикреплённое фото"
@@ -125,6 +124,7 @@ internal object LangRuData {
         m["Auto · "] = "Авто · "
         m["Auto · always the newest"] = "Авто · всегда новейшая"
         m["Back"] = "Назад"
+        m["Based on the day's notifications"] = "По уведомлениям за день"
         m["Battery optimization exemption"] = "Без оптимизации батареи"
         m["Battery saver"] = "Энергосбережение"
         m["Bearer token"] = "Bearer-токен"
@@ -190,7 +190,6 @@ internal object LangRuData {
         m["Confirm alarm"] = "Подтвердите будильник"
         m["Confirm before deleting"] = "Подтверждать удаление"
         m["Confirm before payments and transfers"] = "Подтверждать платежи и переводы"
-        m["Confirm before sending messages"] = "Подтверждать отправку сообщений"
         m["Confirm call"] = "Подтвердите звонок"
         m["Confirm change"] = "Подтвердите изменение"
         m["Confirm delete"] = "Подтвердите удаление"
@@ -270,10 +269,10 @@ internal object LangRuData {
         m["Delete all"] = "Удалить всё"
         m["Delete all chats and memory"] = "Удалить все чаты и память"
         m["Delete all chats and memory?"] = "Удалить все чаты и память?"
+        m["Delete and change"] = "Удалить и изменить"
     }
 
     private fun exact2(m: HashMap<String, String>) {
-        m["Delete and change"] = "Удалить и изменить"
         m["Delete chat"] = "Удалить чат"
         m["Delete routine"] = "Удалить рутину"
         m["Delete this chat?"] = "Удалить этот чат?"
@@ -393,10 +392,10 @@ internal object LangRuData {
         m["If the phone is locked, it doesn't run and sends a 'Run after unlocking' notification instead."] = "Если телефон заблокирован, рутина не запустится, а придёт уведомление «Запустить после разблокировки»."
         m["Important notifications"] = "Важные уведомления"
         m["In Korean"] = "По-английски"
+        m["In Settings, change the location permission to \"Allow all the time\" so arrivals and departures are noticed even when the app isn't in use."] = "В настройках смените разрешение геолокации на «Разрешить в любом режиме», чтобы приходы и уходы замечались, даже когда приложение не используется."
     }
 
     private fun exact3(m: HashMap<String, String>) {
-        m["In Settings, change the location permission to \"Allow all the time\" so arrivals and departures are noticed even when the app isn't in use."] = "В настройках смените разрешение геолокации на «Разрешить в любом режиме», чтобы приходы и уходы замечались, даже когда приложение не используется."
         m["In transit"] = "В пути"
         m["Instruct differently"] = "Указать иначе"
         m["Invalid format"] = "Неверный формат"
@@ -516,10 +515,10 @@ internal object LangRuData {
         m["Nothing else on your calendar today."] = "Больше ничего в календаре на сегодня."
         m["Nothing left on your schedule today."] = "На сегодня в планах больше ничего."
         m["Nothing remembered yet. Tell me in a chat or add something yourself."] = "Пока ничего не запомнено. Расскажите в чате или добавьте сами."
+        m["Nothing running"] = "Ничего не выполняется"
     }
 
     private fun exact4(m: HashMap<String, String>) {
-        m["Nothing running"] = "Ничего не выполняется"
         m["Notification access"] = "Доступ к уведомлениям"
         m["Notification access is needed"] = "Нужен доступ к уведомлениям"
         m["Notification analysis"] = "Анализ уведомлений"
@@ -639,10 +638,10 @@ internal object LangRuData {
         m["Remove"] = "Убрать"
         m["Remove attachment"] = "Убрать вложение"
         m["Repeated request → routine suggestion"] = "Повторяющаяся просьба → предложить рутину"
+        m["Reply queued: sends when the current task ends"] = "Ответ в очереди: отправится, когда закончится текущая задача"
     }
 
     private fun exact5(m: HashMap<String, String>) {
-        m["Reply queued: sends when the current task ends"] = "Ответ в очереди: отправится, когда закончится текущая задача"
         m["Requests per day, last 7 days: "] = "Запросов в день за 7 дней: "
         m["Requests, last 7 days"] = "Запросы за 7 дней"
         m["Reset"] = "Сбросить"
@@ -762,10 +761,10 @@ internal object LangRuData {
         m["Stop task"] = "Остановить задачу"
         m["Stopped"] = "Остановлено"
         m["Storage cleanup"] = "Очистка памяти устройства"
+        m["Sum up alerts"] = "Свести уведомления"
     }
 
     private fun exact6(m: HashMap<String, String>) {
-        m["Sum up alerts"] = "Свести уведомления"
         m["Summarize my notifications from today"] = "Сведи мои уведомления за сегодня"
         m["Summarize my unread notifications"] = "Сведи мои непрочитанные уведомления"
         m["Summarize parcel info"] = "Свести данные о посылках"
@@ -822,6 +821,7 @@ internal object LangRuData {
         m["The auth server info doesn't match"] = "Данные сервера авторизации не совпадают"
         m["The call starts right away."] = "Звонок начнётся сразу."
         m["The client ID must end with '…apps.googleusercontent.com'"] = "Client ID должен заканчиваться на «…apps.googleusercontent.com»"
+        m["The daily report works only with the local model on this phone. Switch to it in Settings."] = "Доклад работает только на локальной модели в телефоне. Переключитесь на неё в настройках."
         m["The id is invalid"] = "Неверный id"
         m["The key is stored encrypted on this device."] = "Ключ хранится на этом устройстве в зашифрованном виде."
         m["The model is busy (rate limited). Please try again in a moment."] = "Модель перегружена (лимит запросов). Попробуйте чуть позже."
