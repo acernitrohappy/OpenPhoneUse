@@ -1,0 +1,115 @@
+package com.phoneuse.model.local
+
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.Properties
+
+/**
+ * The local model file in app-private storage ([dir], e.g. filesDir/local_model). The model is never bundled or
+ * fetched: the user picks a `.litertlm` file (system file picker or a path) and it is copied here, so it stays
+ * readable after the picker's permission ends. A small properties file keeps the original name and the GPU choice.
+ */
+class LocalModelFiles(private val dir: File) {
+    data class Info(val name: String, val bytes: Long)
+
+    val modelFile: File get() = File(dir, MODEL_NAME)
+    private val metaFile get() = File(dir, "model.properties")
+
+    /** The installed model, or null when there is none. */
+    fun installed(): Info? {
+        val f = modelFile
+        if (!f.isFile || f.length() == 0L) return null
+        return Info(meta().getProperty("name") ?: MODEL_NAME, f.length())
+    }
+
+    /** Use the GPU when loading (some phones' GPU drivers fail on large models; then turn it off). */
+    var gpu: Boolean
+        get() = meta().getProperty("gpu") != "false"
+        set(value) = saveMeta { setProperty("gpu", value.toString()) }
+
+    /**
+     * Copies [source] in as the model, replacing the one there. [name] is the file's name as the user saw it;
+     * [size] its length when known (to check free space first). The copy goes to a temporary file that replaces
+     * the model only when it is complete and starts like a LiteRT-LM file. [onProgress] gets the bytes copied.
+     */
+    fun install(source: InputStream, name: String, size: Long?, onProgress: (Long) -> Unit = {}): Info {
+        check(name, size)?.let { throw IOException(it) }
+        dir.mkdirs()
+        val tmp = File(dir, "$MODEL_NAME.part")
+        try {
+            var copied = 0L
+            val head = ByteArray(MAGIC.size)
+            var headFilled = 0
+            tmp.outputStream().buffered(BUFFER).use { out ->
+                val buf = ByteArray(BUFFER)
+                var lastReport = 0L
+                while (true) {
+                    if (Thread.currentThread().isInterrupted) throw IOException("Copy stopped")
+                    val n = source.read(buf)
+                    if (n < 0) break
+                    if (headFilled < head.size) {
+                        val take = minOf(n, head.size - headFilled)
+                        System.arraycopy(buf, 0, head, headFilled, take)
+                        headFilled += take
+                    }
+                    out.write(buf, 0, n)
+                    copied += n
+                    if (copied - lastReport >= REPORT_EVERY) {
+                        onProgress(copied)
+                        lastReport = copied
+                    }
+                }
+            }
+            if (headFilled < MAGIC.size || !head.contentEquals(MAGIC)) throw IOException("This is not a LiteRT-LM model file (.litertlm)")
+            if (size != null && size > 0 && copied != size) throw IOException("The copy is incomplete ($copied of $size bytes)")
+            val target = modelFile
+            if (target.exists() && !target.delete()) throw IOException("The old model file could not be replaced")
+            if (!tmp.renameTo(target)) throw IOException("The model file could not be saved")
+            saveMeta { setProperty("name", name) }
+            onProgress(copied)
+            return Info(name, copied)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    /** Why [name] / [size] cannot be installed, or null when it can. */
+    fun check(name: String, size: Long?): String? {
+        if (!name.lowercase().endsWith(".litertlm")) return "Choose a .litertlm file"
+        if (size != null && size > 0) {
+            dir.mkdirs()
+            val free = dir.usableSpace + (modelFile.takeIf { it.isFile }?.length() ?: 0L)
+            if (free in 1 until size + SPARE) return "Not enough free space: the model needs ${size / MB} MB"
+        }
+        return null
+    }
+
+    fun remove() {
+        modelFile.delete()
+        File(dir, "$MODEL_NAME.part").delete()
+        saveMeta { remove("name") }
+    }
+
+    private fun meta(): Properties = Properties().apply {
+        val f = metaFile
+        if (f.isFile) runCatching { f.inputStream().use { load(it) } }
+    }
+
+    private fun saveMeta(change: Properties.() -> Unit) {
+        dir.mkdirs()
+        val p = meta().apply(change)
+        metaFile.outputStream().use { p.store(it, null) }
+    }
+
+    companion object {
+        const val MODEL_NAME = "model.litertlm"
+        /** The first bytes of every .litertlm file (schema/core/litertlm_read.cc). */
+        val MAGIC = "LITERTLM".toByteArray(Charsets.US_ASCII)
+        private const val BUFFER = 1 shl 20
+        private const val REPORT_EVERY = 16L shl 20
+        private const val MB = 1L shl 20
+        /** Room left beside the model for the engine's cache files. */
+        private const val SPARE = 300L * MB
+    }
+}

@@ -116,6 +116,22 @@ object ModelProviders {
         AuthMode.COMPATIBLE -> tr("OpenAI-compatible", "OpenAI 호환")
     }
 
+    /** The on-device provider (model/local, LiteRT-LM): no key, no server, nothing leaves the phone. */
+    const val LOCAL_ID = "local"
+
+    /** The model the local provider is built and tested for; any .litertlm file the user picks is what runs. */
+    const val LOCAL_MODEL = "gemma-4-E2B-it"
+
+    fun localLabel(): String = tr("Local model (on this phone)", "로컬 모델 (휴대폰에서)")
+
+    /** A provider as Settings lists it; [mode] is null for the local model, which needs no [AuthMode] sign-in. */
+    data class Provider(val id: String, val label: String, val mode: AuthMode?, val online: Boolean)
+
+    /** Every provider: one per [AuthMode], then the local model. */
+    fun providers(): List<Provider> =
+        AuthMode.entries.map { Provider(it.name.lowercase(), label(it), it, online = true) } +
+            Provider(LOCAL_ID, localLabel(), null, online = false)
+
     /**
      * The model ids [mode]'s own models endpoint lists for [apiKey], chat models only; empty for OpenAI (its
      * presets are the list). [baseUrl] is [AuthMode.COMPATIBLE]'s server. Throws [com.phoneuse.model.ModelException]

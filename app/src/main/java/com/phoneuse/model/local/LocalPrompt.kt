@@ -1,0 +1,162 @@
+package com.phoneuse.model.local
+
+import com.phoneuse.model.Conversation
+import com.phoneuse.model.InputItem
+import com.phoneuse.model.ToolSpec
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.util.Base64
+
+/**
+ * How the agent's request becomes a local model's prompt. The agent sends the whole run every step; the local
+ * model has a small window ([LocalModelConfig.contextTokens]), so this also cuts what does not fit: long tool
+ * outputs are shortened, screenshots older than the newest are dropped, and the oldest messages go first.
+ */
+internal object LocalPrompt {
+    /** What one step sends: the conversation's [history] and the [last] message, which the model answers. */
+    data class Request(val system: String, val tools: List<LocalToolSpec>, val history: List<LocalMessage>, val last: LocalMessage)
+
+    /** Put in place of a screenshot that is no longer sent. */
+    const val IMAGE_DROPPED = "[earlier screenshot not shown]"
+
+    /** Appended to a tool output or text cut to fit. */
+    const val CUT = " …[cut to fit the local model]"
+
+    /** Sent when the input ends without a user or tool message (the model must answer something). */
+    const val CONTINUE = "Continue."
+
+    fun build(
+        instructions: String,
+        input: List<InputItem>,
+        tools: List<ToolSpec>,
+        config: LocalModelConfig,
+        images: Boolean,
+        turnOf: (String) -> String?,
+    ): Request {
+        val callNames = input.filterIsInstance<InputItem.FunctionCall>().associate { it.callId to it.name }
+        val grouped = Conversation.group(
+            input,
+            keepReasoning = { false },
+            sameTurn = { assistant, call ->
+                val t = turnOf(call.callId)
+                t != null && t == assistant.calls.lastOrNull()?.let { turnOf(it.callId) }
+            },
+        )
+        val messages = ArrayList<LocalMessage>()
+        for (m in grouped) when (m) {
+            is Conversation.Assistant -> {
+                val calls = m.calls.map { LocalCall(it.name, it.argumentsJson.ifBlank { "{}" }) }
+                if (m.texts.isNotEmpty() || calls.isNotEmpty()) messages += LocalMessage.Model(m.texts.joinToString("\n"), calls)
+            }
+            is Conversation.User -> {
+                if (m.results.isNotEmpty()) {
+                    messages += LocalMessage.Tool(
+                        m.results.map { LocalToolResponse(callNames[it.callId] ?: "tool", cut(it.output, config.maxToolOutputChars)) },
+                    )
+                }
+                val text = StringBuilder()
+                val pictures = ArrayList<ByteArray>()
+                for (p in m.parts) when (p) {
+                    is Conversation.Part.Text -> text.appendLine(p.text)
+                    is Conversation.Part.Context -> text.appendLine(Conversation.context(p.text))
+                    is Conversation.Part.Image -> if (images) decode(p.image.base64)?.let { pictures += it } else text.appendLine(IMAGE_DROPPED)
+                }
+                if (text.isNotBlank() || pictures.isNotEmpty()) messages += LocalMessage.User(text.toString().trim(), pictures)
+            }
+        }
+        if (messages.isEmpty() || messages.last() is LocalMessage.Model) messages += LocalMessage.User(CONTINUE)
+        keepNewestImages(messages, if (images) config.maxImages else 0)
+
+        val specs = tools.map { toolSpec(it, config) }
+        val last = messages.removeAt(messages.lastIndex)
+        val budget = config.contextTokens - config.replyTokens
+        val fixed = tokens(instructions) + specs.sumOf { tokens(it.descriptionJson) } + cost(last, config)
+        var room = budget - fixed
+        // The newest messages are kept; a message that does not fit ends the history there.
+        val kept = ArrayList<LocalMessage>()
+        for (m in messages.asReversed()) {
+            val c = cost(m, config)
+            if (c > room) break
+            kept += m
+            room -= c
+        }
+        kept.reverse()
+        // The history starts with a user message: a tool output or a reply without what led to it confuses the model.
+        while (kept.isNotEmpty() && kept.first() !is LocalMessage.User) kept.removeAt(0)
+        return Request(instructions, specs, kept, last)
+    }
+
+    /** Only the newest [max] screenshots stay; older ones become [IMAGE_DROPPED]. */
+    private fun keepNewestImages(messages: MutableList<LocalMessage>, max: Int) {
+        var left = max
+        for (i in messages.indices.reversed()) {
+            val m = messages[i] as? LocalMessage.User ?: continue
+            if (m.images.isEmpty()) continue
+            val keep = m.images.takeLast(left.coerceAtLeast(0))
+            left -= keep.size
+            if (keep.size < m.images.size) {
+                val note = (m.text + "\n" + IMAGE_DROPPED).trim()
+                messages[i] = LocalMessage.User(note, keep)
+            }
+        }
+    }
+
+    /** OpenPhoneUse's tool spec as the OpenAPI function description LiteRT-LM renders into Gemma's prompt. */
+    fun toolSpec(spec: ToolSpec, config: LocalModelConfig): LocalToolSpec {
+        val obj = buildJsonObject {
+            put("name", spec.name)
+            put("description", cut(spec.description, config.maxToolDescriptionChars))
+            put("parameters", schema(spec.parameters, config))
+        }
+        return LocalToolSpec(spec.name, obj.toString())
+    }
+
+    /** Keys the Gemma prompt has no use for are dropped; nested descriptions are shortened. */
+    private fun schema(e: JsonElement, config: LocalModelConfig): JsonElement = when (e) {
+        is JsonObject -> JsonObject(
+            e.filterKeys { it !in DROPPED_KEYS }.mapValues { (k, v) ->
+                if (k == "description" && v is JsonPrimitive && v.isString) JsonPrimitive(cut(v.content, config.maxParamDescriptionChars))
+                else schema(v, config)
+            },
+        )
+        is JsonArray -> JsonArray(e.map { schema(it, config) })
+        else -> e
+    }
+
+    private val DROPPED_KEYS = setOf("additionalProperties", "\$schema", "strict", "title", "examples")
+
+    fun cut(text: String, max: Int): String = if (text.length <= max) text else text.take(max) + CUT
+
+    private fun decode(base64: String): ByteArray? = runCatching { Base64.getDecoder().decode(base64) }.getOrNull()
+
+    /** A rough token count: about 3 characters a token, on the safe side for Korean and Russian text. */
+    fun tokens(text: String): Int = text.length / 3 + 1
+
+    fun cost(m: LocalMessage, config: LocalModelConfig): Int = when (m) {
+        is LocalMessage.User -> tokens(m.text) + m.images.size * config.imageTokens
+        is LocalMessage.Model -> tokens(m.text) + m.calls.sumOf { tokens(it.name) + tokens(it.argumentsJson) }
+        is LocalMessage.Tool -> m.responses.sumOf { tokens(it.name) + tokens(it.response) }
+    } + 4
+}
+
+/**
+ * Limits of the local provider. [contextTokens] is the engine's window (EngineConfig.maxNumTokens): Gemma 4 E2B
+ * takes up to 32K, but every token costs phone memory and prefill time, so the default is smaller.
+ */
+data class LocalModelConfig(
+    val contextTokens: Int = 16_384,
+    val replyTokens: Int = 1_024,
+    val maxImages: Int = 1,
+    /** What one image costs in the window (Gemma's default visual token budget). */
+    val imageTokens: Int = 280,
+    val maxToolOutputChars: Int = 6_000,
+    val maxToolDescriptionChars: Int = 600,
+    val maxParamDescriptionChars: Int = 240,
+    val temperature: Double = 0.6,
+    val topK: Int = 64,
+    val topP: Double = 0.95,
+)
