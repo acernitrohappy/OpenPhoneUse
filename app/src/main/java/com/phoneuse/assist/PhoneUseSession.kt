@@ -83,7 +83,6 @@ import com.phoneuse.app.FontSize
 import com.phoneuse.app.SettingsStore
 import com.phoneuse.app.Source
 import com.phoneuse.app.ThemeMode
-import com.phoneuse.model.ModelOptions
 import com.phoneuse.model.OpenAiResponsesClient
 import com.phoneuse.screen.TreeCompressor
 import com.phoneuse.service.AccessibilityTreeReader
@@ -389,11 +388,9 @@ private suspend fun loadSuggestions(): AssistSuggestions {
                 val bounds = service.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
                 TreeCompressor.compress(AccessibilityTreeReader(service).snapshot(bounds.width(), bounds.height())).text
             }
-            // A light call: the light preset, effort low, never the priority tier, whatever the chat uses.
-            val model = backend.client(
-                ModelOptions(backend.lightModel ?: AppGraph.settings.model.first(), fast = false, effort = "low"),
-                AppGraph.http,
-            )
+            // K08: only the on-phone model; the screen text never goes to a cloud provider unasked.
+            val model = com.phoneuse.privacy.BackgroundModels.suggestions(backend, AppGraph.settings.model.first(), AppGraph.http)
+                ?: return@suggest null
             model to screen
         }
     } catch (e: CancellationException) {

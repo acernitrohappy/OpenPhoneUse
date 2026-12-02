@@ -206,6 +206,8 @@ fun SettingsScreen(
     val readAloud by settings.readAloud.collectAsState(false)
     val voiceConfirm by settings.voiceConfirm.collectAsState(true)
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
+    val cloudAllowed by settings.cloudAllowed.collectAsState(false)
+    var cloudDialog by remember { mutableStateOf(false) }
 
     if (permissionsOpen) {
         BackHandler { permissionsOpen = false }
@@ -352,8 +354,17 @@ fun SettingsScreen(
 
             Section(tr("Privacy", "개인정보"))
             Group {
-                ValueRow(tr("Screen content sent to the model", "모델에 보내는 화면 내용"), label(SCREEN_LABELS, screenContent), onClick = { choice = Choice.SCREEN }, first = true)
-                SwitchRow(UnderstandText.TITLE, UnderstandText.subtitle(account.mode), understand) { v ->
+                // K08: off by default; turning it on shows what goes to the provider first.
+                SwitchRow(CloudPrivacyText.TITLE, CloudPrivacyText.SUBTITLE, cloudAllowed, first = true) { v ->
+                    if (v) {
+                        cloudDialog = true
+                    } else {
+                        scope.launch { settings.setCloudAllowed(false) }
+                    }
+                }
+                ValueRow(tr("Screen content sent to the model", "모델에 보내는 화면 내용"), label(SCREEN_LABELS, screenContent), onClick = { choice = Choice.SCREEN })
+                // K08: the analysis runs only on the local model; a cloud provider gets no notification text.
+                SwitchRow(UnderstandText.TITLE, if (account.mode == AuthMode.LOCAL) UnderstandText.subtitle(account.mode) else CloudPrivacyText.UNDERSTAND_LOCAL_ONLY, understand) { v ->
                     scope.launch { UnderstandScheduler.setEnabled(context, v) }
                 }
                 Row(
@@ -505,6 +516,15 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { shorten = null }) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
             },
+        )
+    }
+    if (cloudDialog) {
+        CloudConsentDialog(
+            onAllow = {
+                cloudDialog = false
+                scope.launch { settings.setCloudAllowed(true) }
+            },
+            onDismiss = { cloudDialog = false },
         )
     }
     if (deleteAllDialog) {

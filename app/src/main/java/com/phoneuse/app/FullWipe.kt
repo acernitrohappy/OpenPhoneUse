@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.content.Context
 import com.phoneuse.chat.ChatDb
 import com.phoneuse.chat.ChatDbSchema
+import com.phoneuse.digest.DigestDb
+import com.phoneuse.digest.DigestJournal
 import com.phoneuse.phone.NotificationStore
 import com.phoneuse.proactive.ProactiveSystem
 import com.phoneuse.routine.DeferredRun
@@ -17,7 +19,7 @@ import java.io.File
 
 /**
  * Settings "모든 데이터 지우기", all of it in one place and off the main thread: conversations, the
- * notification history, nudges and typed asks, usage counts, routines with their reminders, queued runs and
+ * notification history, the daily report's message journal (digest.db), nudges and typed asks, usage counts, routines with their reminders, queued runs and
  * geofences, memories and app tips, the "나에 대해" text, this app's notifications in the shade, the camera
  * cache, and finally the database file is compacted so deleted text leaves the disk. Connector sign-ins stay
  * (the dialog says so). Each part fails on its own, so one broken store never keeps the rest; the result names
@@ -36,6 +38,7 @@ object FullWipe {
                     for (c in AppGraph.chats.conversations().first()) AppGraph.chats.delete(c.id)
                 },
                 tr("Notification history", "알림 기록") to { NotificationStore.get(app).clear() },
+                digestPart { DigestDb.journal(app) },
                 tr("Proactive help", "알아서 챙기기") to { ProactiveSystem.get(app).clearNow() },
                 tr("Usage", "사용량") to { AppGraph.usage.clear() },
                 tr("Routines", "루틴") to {
@@ -67,6 +70,10 @@ object FullWipe {
             ),
         )
     }
+
+    /** The evening report's message journal (digest.db, K05): every message row goes, the file stays empty. */
+    internal fun digestPart(journal: () -> DigestJournal): Pair<String, suspend () -> Unit> =
+        tr("Daily report journal", "하루 보고 기록") to { journal().clear() }
 
     /** Runs each part in order whatever the others do; the names of the parts that threw. */
     suspend fun runParts(parts: List<Pair<String, suspend () -> Unit>>): List<String> =

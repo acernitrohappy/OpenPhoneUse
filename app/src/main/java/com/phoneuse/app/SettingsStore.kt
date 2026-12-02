@@ -207,6 +207,13 @@ class SettingsStore internal constructor(
     }
     val screenContent: Flow<ScreenContent> = store.data.map { prefs -> enumOf(prefs[SCREEN_CONTENT], ScreenContent.ALL) }
 
+    /**
+     * Settings "Allow the cloud model" (GOLOS K08): off by default. While off, a task on a cloud provider is refused
+     * (com.phoneuse.privacy.PrivacyPolicy); on, a task may send its request and the screen, and personal data only
+     * after a confirmation card. Background work never uses a cloud provider either way.
+     */
+    val cloudAllowed: Flow<Boolean> = store.data.map { it[CLOUD_ALLOWED] ?: false }
+
     val notificationsAsked: Flow<Boolean> = store.data.map { it[NOTIF_ASKED] ?: false }
 
     suspend fun markNotificationsAsked() {
@@ -428,6 +435,10 @@ class SettingsStore internal constructor(
         store.edit { it[SCREEN_CONTENT] = v.name }
     }
 
+    suspend fun setCloudAllowed(v: Boolean) {
+        store.edit { it[CLOUD_ALLOWED] = v }
+    }
+
     // Keystore AES-GCM is a Binder call (keystore2 / StrongBox): never on the caller's thread, which may be Main.
     private suspend fun openSecret(sealed: String): String? = withContext(Dispatchers.IO) { secrets.open(sealed) }
 
@@ -507,6 +518,7 @@ class SettingsStore internal constructor(
         private val VOICE_CONFIRM = booleanPreferencesKey("voice_confirm")
         private val APP_LANGUAGE = stringPreferencesKey("app_language")
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
+        private val CLOUD_ALLOWED = booleanPreferencesKey("cloud_allowed")
 
         private inline fun <reified E : Enum<E>> enumOf(name: String?, default: E): E =
             name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default
