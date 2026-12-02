@@ -23,8 +23,11 @@ import kotlinx.coroutines.withContext
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
-/** The model provider; [COMPATIBLE] is any OpenAI-compatible server at a base URL (see [CompatibleEndpoints]). */
-enum class AuthMode { CHATGPT, API_KEY, CLAUDE, GROK, GEMINI, COMPATIBLE }
+/**
+ * The model provider; [COMPATIBLE] is any OpenAI-compatible server at a base URL (see [CompatibleEndpoints]);
+ * [LOCAL] is the model file on this phone (model/local, no key and no server).
+ */
+enum class AuthMode { CHATGPT, API_KEY, CLAUDE, GROK, GEMINI, COMPATIBLE, LOCAL }
 
 enum class ReasoningEffort { LOW, MEDIUM, HIGH }
 
@@ -188,6 +191,20 @@ class SettingsStore internal constructor(
 
     /** Settings "답 소리 내어 읽기": replies are read aloud when a run ends; off by default. */
     val readAloud: Flow<Boolean> = store.data.map { it[READ_ALOUD] ?: false }
+
+    /**
+     * Settings "Voice confirmation": a confirmation card is also read out and answered by voice ("yes", "no",
+     * "stop"). On by default, whatever [readAloud] says: the user may not see the screen.
+     */
+    val voiceConfirm: Flow<Boolean> = store.data.map { it[VOICE_CONFIRM] ?: true }
+
+    /**
+     * Settings "App language": the language chosen in the app, or null to follow the device. Android 13+ keeps the
+     * choice itself (per-app language); this copy is for Android 11 and 12, which have none.
+     */
+    val appLanguage: Flow<com.phoneuse.i18n.AppLanguage?> = store.data.map { prefs ->
+        prefs[APP_LANGUAGE]?.let { n -> com.phoneuse.i18n.AppLanguage.entries.firstOrNull { it.name == n } }
+    }
     val screenContent: Flow<ScreenContent> = store.data.map { prefs -> enumOf(prefs[SCREEN_CONTENT], ScreenContent.ALL) }
 
     val notificationsAsked: Flow<Boolean> = store.data.map { it[NOTIF_ASKED] ?: false }
@@ -398,6 +415,15 @@ class SettingsStore internal constructor(
         store.edit { it[READ_ALOUD] = v }
     }
 
+    suspend fun setVoiceConfirm(v: Boolean) {
+        store.edit { it[VOICE_CONFIRM] = v }
+    }
+
+    /** null = follow the device. */
+    suspend fun setAppLanguage(v: com.phoneuse.i18n.AppLanguage?) {
+        store.edit { if (v == null) it.remove(APP_LANGUAGE) else it[APP_LANGUAGE] = v.name }
+    }
+
     suspend fun setScreenContent(v: ScreenContent) {
         store.edit { it[SCREEN_CONTENT] = v.name }
     }
@@ -478,6 +504,8 @@ class SettingsStore internal constructor(
         private val UNFOLDED = stringPreferencesKey("unfolded_layout")
         private val VOICE_LANG = stringPreferencesKey("voice_language")
         private val READ_ALOUD = booleanPreferencesKey("read_aloud")
+        private val VOICE_CONFIRM = booleanPreferencesKey("voice_confirm")
+        private val APP_LANGUAGE = stringPreferencesKey("app_language")
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
 
         private inline fun <reified E : Enum<E>> enumOf(name: String?, default: E): E =

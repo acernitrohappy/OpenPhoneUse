@@ -39,6 +39,7 @@ object ModelProviders {
         AuthMode.GROK -> KEY_XAI
         AuthMode.GEMINI -> KEY_GEMINI
         AuthMode.COMPATIBLE -> KEY_COMPATIBLE
+        AuthMode.LOCAL -> null
     }
 
     /** Both OpenAI modes share one chosen model; each other provider keeps its own. */
@@ -48,6 +49,7 @@ object ModelProviders {
         AuthMode.GROK -> MODEL_GROK
         AuthMode.GEMINI -> MODEL_GEMINI
         AuthMode.COMPATIBLE -> MODEL_COMPATIBLE
+        AuthMode.LOCAL -> MODEL_LOCAL
     }
 
     fun defaultModel(mode: AuthMode): String = when (mode) {
@@ -57,6 +59,7 @@ object ModelProviders {
         AuthMode.GEMINI -> GEMINI_DEFAULT
         // No id fits every server: the one model a server lists, or the one the user picks (see [upgrades]).
         AuthMode.COMPATIBLE -> ""
+        AuthMode.LOCAL -> LOCAL_MODEL
     }
 
     /** [defaultModel], or the newer one of its family the provider's own list showed last (see [ModelUpgrade]). */
@@ -67,7 +70,7 @@ object ModelProviders {
     fun lightModel(mode: AuthMode): String? = when (mode) {
         AuthMode.CHATGPT, AuthMode.API_KEY -> SettingsStore.ROUTINE_LIGHT_MODEL
         AuthMode.CLAUDE -> ClaudeClient.LIGHT_MODEL
-        AuthMode.GROK, AuthMode.GEMINI, AuthMode.COMPATIBLE -> null
+        AuthMode.GROK, AuthMode.GEMINI, AuthMode.COMPATIBLE, AuthMode.LOCAL -> null
     }
 
     /** [lightModel], or the newer one of its family the provider's own list showed last. */
@@ -85,6 +88,7 @@ object ModelProviders {
         AuthMode.CHATGPT, AuthMode.API_KEY -> MODEL_PRESETS
         AuthMode.CLAUDE -> ClaudeClient.MODELS
         AuthMode.GROK, AuthMode.GEMINI, AuthMode.COMPATIBLE -> emptyList()
+        AuthMode.LOCAL -> listOf(LOCAL_MODEL)
     }
 
     /** Fast mode is OpenAI's priority tier: the ChatGPT plan and an API key can ask for it, other providers have none. */
@@ -114,6 +118,7 @@ object ModelProviders {
         AuthMode.GROK -> "Grok"
         AuthMode.GEMINI -> "Gemini"
         AuthMode.COMPATIBLE -> tr("OpenAI-compatible", "OpenAI 호환")
+        AuthMode.LOCAL -> localLabel()
     }
 
     /** The on-device provider (model/local, LiteRT-LM): no key, no server, nothing leaves the phone. */
@@ -124,13 +129,12 @@ object ModelProviders {
 
     fun localLabel(): String = tr("Local model (on this phone)", "로컬 모델 (휴대폰에서)")
 
-    /** A provider as Settings lists it; [mode] is null for the local model, which needs no [AuthMode] sign-in. */
+    /** A provider as Settings lists it; [online] is false only for the local model ([AuthMode.LOCAL]). */
     data class Provider(val id: String, val label: String, val mode: AuthMode?, val online: Boolean)
 
-    /** Every provider: one per [AuthMode], then the local model. */
+    /** Every provider: one per [AuthMode], the local model ([LOCAL_ID]) last. */
     fun providers(): List<Provider> =
-        AuthMode.entries.map { Provider(it.name.lowercase(), label(it), it, online = true) } +
-            Provider(LOCAL_ID, localLabel(), null, online = false)
+        AuthMode.entries.map { Provider(it.name.lowercase(), label(it), it, online = it != AuthMode.LOCAL) }
 
     /**
      * The model ids [mode]'s own models endpoint lists for [apiKey], chat models only; empty for OpenAI (its
@@ -146,6 +150,8 @@ object ModelProviders {
                 // [apiKey] is the plan sign-in's access token: the account's own catalog, in the server's order.
                 AuthMode.CHATGPT -> com.phoneuse.auth.PlanModels.list(http, apiKey)
                 AuthMode.API_KEY -> com.phoneuse.auth.PlanModels.list(http, apiKey).filter(::openAiChatModel).sorted()
+                // The model file on the phone is the only one; nothing to ask a server for.
+                AuthMode.LOCAL -> listOf(LOCAL_MODEL)
             }
         }
 
@@ -172,6 +178,7 @@ object ModelProviders {
     private val MODEL_GROK = stringPreferencesKey("model_grok")
     private val MODEL_GEMINI = stringPreferencesKey("model_gemini")
     private val MODEL_COMPATIBLE = stringPreferencesKey("model_compatible")
+    private val MODEL_LOCAL = stringPreferencesKey("model_local")
 
     /** Where the newer default and light model found in [mode]'s own list are kept. */
     fun autoPref(mode: AuthMode): Preferences.Key<String> = stringPreferencesKey("auto_model_" + mode.name.lowercase())

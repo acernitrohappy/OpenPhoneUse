@@ -1,36 +1,29 @@
 package com.phoneuse.routine
 
-import com.phoneuse.agent.FixedSend
-import com.phoneuse.i18n.Lang
 import com.phoneuse.i18n.tr
 import java.time.Instant
 import java.time.ZoneId
 
 /**
- * How AgentRunner runs a routine's agent step. [trustSend]: the user switched on "확인 없이 보내기" for this
- * routine and the run was not started by text someone else wrote (a notification or a calendar event's title),
- * so a send the model marks user_authorized skips the confirm card. MONEY and SECURITY always ask regardless.
- * [thirdParty]: the prompt carries such text, so the run counts as having read third-party text from the start.
- * [onDone] gets the reply (null when none was stored).
+ * How AgentRunner runs a routine's agent step. Every send of a routine asks on the confirm card (K02: nobody
+ * wrote the request just now, and no saved message skips it). [thirdParty]: the prompt carries text someone else
+ * wrote (a notification or a calendar event's title), so the run counts as having read third-party text from the
+ * start. [onDone] gets the reply (null when none was stored).
  */
 data class RoutineRun(
     val routineId: Long,
     val title: String,
-    val trustSend: Boolean,
     val thirdParty: Boolean,
     val onDone: (String?) -> Unit = {},
-    /** With [trustSend]: the only recipient and text that skip the card; every other send confirms. */
-    val fixedSend: FixedSend? = null,
 ) {
     companion object {
         /**
-         * Text someone else wrote (a notification, a calendar event) taints the run and drops [trustSend]. A device
-         * name or Wi-Fi SSID is attacker-chosen too, so [RoutinePrompt] leaves it out of the prompt entirely.
+         * Text someone else wrote (a notification, a calendar event) taints the run. A device name or Wi-Fi SSID is
+         * attacker-chosen too, so [RoutinePrompt] leaves it out of the prompt entirely.
          */
         fun of(routine: Routine, event: RoutineEvent, onDone: (String?) -> Unit = {}): RoutineRun {
             val third = event is RoutineEvent.NotificationPosted || event is RoutineEvent.EventSoon
-            val fixed = routine.fixedSend?.takeIf { !third }
-            return RoutineRun(routine.id, routine.title, trustSend = fixed != null, thirdParty = third, onDone = onDone, fixedSend = fixed)
+            return RoutineRun(routine.id, routine.title, thirdParty = third, onDone = onDone)
         }
     }
 }
@@ -39,7 +32,7 @@ data class RoutineRun(
 object RoutinePrompt {
     private const val MAX_QUOTE = 300
 
-    fun build(routine: Routine, prompt: String, event: RoutineEvent, zone: ZoneId = ZoneId.systemDefault(), fixedSend: FixedSend? = null): String = buildString {
+    fun build(routine: Routine, prompt: String, event: RoutineEvent, zone: ZoneId = ZoneId.systemDefault()): String = buildString {
         // Every fixed line follows the app language: the message shows in the conversation, and the model answers
         // in the language it is written in.
         append(tr("[Routine '", "[루틴 '")).append(routine.title).append("' · ").append(RoutineText.whenText(routine.trigger)).append("]\n")
@@ -66,16 +59,6 @@ object RoutinePrompt {
             "\n\nThis routine ran automatically. The user may not be looking at the screen. When done, finish with the result in one or two sentences.",
             "\n\n자동으로 실행된 루틴이에요. 사용자는 지금 화면을 보고 있지 않을 수 있어요. 끝나면 결과를 한두 문장으로 finish 하세요.",
         ))
-        if (fixedSend != null) {
-            append(tr(" In this routine the user approved in advance only sending '", " 사용자가 이 루틴에서 '"))
-            if (Lang.korean) {
-                append(quote(fixedSend.to)).append("'에게 '").append(quote(fixedSend.body))
-                append("'를 보내는 것만 미리 허락했어요. 받는 사람과 내용이 정확히 이것일 때만 user_authorized=true를 쓰세요.")
-            } else {
-                append(quote(fixedSend.body)).append("' to '").append(quote(fixedSend.to))
-                append("'. Use user_authorized=true only when the recipient and text are exactly these.")
-            }
-        }
     }
 
     private fun quote(s: String): String {

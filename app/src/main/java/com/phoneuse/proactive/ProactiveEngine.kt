@@ -1,6 +1,8 @@
 package com.phoneuse.proactive
 
+import com.phoneuse.i18n.AppLanguage
 import com.phoneuse.i18n.Lang
+import com.phoneuse.i18n.LangFormat
 import com.phoneuse.i18n.tr
 import com.phoneuse.memory.MemoryKind
 import com.phoneuse.phone.StoredNotification
@@ -16,8 +18,6 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.TextStyle
-import java.util.Locale
 
 /**
  * "알아서 챙기기": which nudges to show now. Pure; the Android side reads [NudgeSources], posts what [plan] returns
@@ -372,12 +372,12 @@ object ProactiveEngine {
 
     fun hm(at: Long, zone: ZoneId): String = local(at, zone).let { "%02d:%02d".format(it.hour, it.minute) }
 
-    private fun weekday(d: LocalDate) = d.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.KOREAN)
-
-    /** "11월 5일 목요일", or "Thu, Nov 5". */
-    private fun dayText(day: LocalDate): String =
-        if (Lang.korean) "${day.monthValue}월 ${day.dayOfMonth}일 ${weekday(day)}"
-        else day.format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH))
+    /** "11월 5일 목요일", "Thu, Nov 5" or "5 ноября, четверг". */
+    private fun dayText(day: LocalDate): String = when (Lang.current) {
+        AppLanguage.KOREAN -> "${LangFormat.dayMonth(day)} ${LangFormat.weekdayFull(day.dayOfWeek)}"
+        AppLanguage.RUSSIAN -> "${LangFormat.dayMonth(day)}, ${LangFormat.weekdayFull(day.dayOfWeek)}"
+        AppLanguage.ENGLISH -> "${LangFormat.weekdayShort(day.dayOfWeek)}, ${LangFormat.dayMonth(day)}"
+    }
 
     /** AskKinds.band (kept Korean in the data) as "in the morning". */
     private fun bandEn(band: String): String = when (band) {
@@ -425,14 +425,19 @@ object BriefingText {
      * only. Nothing from notifications, messages or the calendar goes in, and the answer is only shown (cleaned by
      * [weatherLine]); it never enters a conversation, so the web text cannot steer anything.
      */
-    val WEATHER_INSTRUCTIONS: String get() = if (Lang.korean) {
-        "You write one short Korean line about today's weather for a phone notification: the sky, the low→high " +
-            "temperature in °C and whether an umbrella is needed, e.g. \"맑음 4°→13°, 우산 필요 없어요\". " +
-            "At most 40 characters. No links, no sources, no other text. Search the web for today's forecast."
-    } else {
-        "You write one short English line about today's weather for a phone notification: the sky, the low→high " +
-            "temperature in °C and whether an umbrella is needed, e.g. \"Sunny 4°→13°, no umbrella needed\". " +
-            "At most 40 characters. No links, no sources, no other text. Search the web for today's forecast."
+    val WEATHER_INSTRUCTIONS: String get() = when (Lang.current) {
+        AppLanguage.KOREAN ->
+            "You write one short Korean line about today's weather for a phone notification: the sky, the low→high " +
+                "temperature in °C and whether an umbrella is needed, e.g. \"맑음 4°→13°, 우산 필요 없어요\". " +
+                "At most 40 characters. No links, no sources, no other text. Search the web for today's forecast."
+        AppLanguage.RUSSIAN ->
+            "You write one short Russian line about today's weather for a phone notification: the sky, the low→high " +
+                "temperature in °C and whether an umbrella is needed, e.g. \"Ясно 4°→13°, зонт не нужен\". " +
+                "At most 40 characters. No links, no sources, no other text. Search the web for today's forecast."
+        AppLanguage.ENGLISH ->
+            "You write one short English line about today's weather for a phone notification: the sky, the low→high " +
+                "temperature in °C and whether an umbrella is needed, e.g. \"Sunny 4°→13°, no umbrella needed\". " +
+                "At most 40 characters. No links, no sources, no other text. Search the web for today's forecast."
     }
 
     fun weatherAsk(area: String, day: java.time.LocalDate) = "지역: $area\n날짜: $day"

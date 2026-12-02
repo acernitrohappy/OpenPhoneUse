@@ -80,9 +80,10 @@ sealed interface RoutineAction {
 }
 
 /**
- * A saved routine. [sendWithoutConfirm] is the builder's "확인 없이 보내기" switch (default off): only then may a
- * routine run send messages without the confirm card; routine JSON from the model never sets it. Results of
- * agent runs go to [conversationId] (created on the first run). [sentence] is what the user said to make it.
+ * A saved routine. Results of agent runs go to [conversationId] (created on the first run). [sentence] is what the
+ * user said to make it. [sendWithoutConfirm], [sendTo] and [sendBody] are the retired "확인 없이 보내기" switch:
+ * still read from storage, never used (every send of a routine asks, K02) and cleared when the routine is saved
+ * again in the builder.
  */
 data class Routine(
     val id: Long = 0,
@@ -97,21 +98,12 @@ data class Routine(
     val lastResult: String? = null,
     val conversationId: Long? = null,
     val sendWithoutConfirm: Boolean = false,
-    /** With [sendWithoutConfirm]: the one recipient and text that may go out without the card. */
     val sendTo: String? = null,
     val sendBody: String? = null,
     val sentence: String? = null,
     /** Set when saved from a make_routine preview card, so the card can show "저장됨". */
     val cardKey: String? = null,
 ) {
-    /** The saved message a run may send without the confirm card; null = every send confirms. */
-    val fixedSend: com.phoneuse.agent.FixedSend?
-        get() {
-            val to = sendTo?.trim().orEmpty()
-            val body = sendBody?.trim().orEmpty()
-            return if (sendWithoutConfirm && action is RoutineAction.Ask && to.isNotEmpty() && body.isNotEmpty()) com.phoneuse.agent.FixedSend(to, body) else null
-        }
-
     /** Whether a run operates the phone (must not run while it is locked). */
     val needsDevice: Boolean
         get() = when (action) {

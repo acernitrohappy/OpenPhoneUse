@@ -56,9 +56,6 @@ data class RoutineDraft(
     val notifyText: String = "",
     val appPackage: String = "",
     val appLabel: String = "",
-    val sendWithoutConfirm: Boolean = false,
-    val sendTo: String = "",
-    val sendBody: String = "",
     val sentence: String? = null,
     val base: Routine? = null,
 ) {
@@ -66,10 +63,6 @@ data class RoutineDraft(
 
     fun toRoutine(): RoutineParse {
         if (trigger == TriggerKind.PLACE && !hasPlace) return RoutineParse.Error(tr("Pick a place", "장소를 골라 주세요"))
-        val skipConfirm = sendWithoutConfirm && action == ActionKind.ASK
-        if (skipConfirm && (sendTo.isBlank() || sendBody.isBlank())) {
-            return RoutineParse.Error(tr("To send without confirming, enter a recipient and a message", "확인 없이 보내려면 받는 사람과 보낼 내용을 적어 주세요"))
-        }
         val t: Trigger = when (trigger) {
             TriggerKind.TIME -> Trigger.Time(hour, minute, timeDays)
             TriggerKind.PLACE -> Trigger.Place(placeName.trim().ifEmpty { tr("Place", "장소") }, lat!!, lng!!, radiusM, edge)
@@ -93,9 +86,10 @@ data class RoutineDraft(
             trigger = t,
             conditions = conditions,
             action = a,
-            sendWithoutConfirm = skipConfirm,
-            sendTo = sendTo.trim().takeIf { skipConfirm },
-            sendBody = sendBody.trim().takeIf { skipConfirm },
+            // The retired "확인 없이 보내기" switch: saving a routine clears what an older build stored.
+            sendWithoutConfirm = false,
+            sendTo = null,
+            sendBody = null,
             sentence = sentence ?: base?.sentence,
         )
         // The same checks as routine JSON (radius, package names, lengths…), then the stored fields back.
@@ -114,9 +108,6 @@ data class RoutineDraft(
                 weekdaysOnly = r.conditions.days == WEEKDAYS,
                 cooldownMin = r.conditions.cooldownMin,
                 onlyUnlocked = r.conditions.onlyWhenUnlocked,
-                sendWithoutConfirm = r.sendWithoutConfirm,
-                sendTo = r.sendTo.orEmpty(),
-                sendBody = r.sendBody.orEmpty(),
                 sentence = r.sentence,
                 base = r,
             )

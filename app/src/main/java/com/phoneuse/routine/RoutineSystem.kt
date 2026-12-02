@@ -406,7 +406,7 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         val conversation = existing ?: chats.createConversation(tr("Routine · ${r.title}", "루틴 · ${r.title}").take(TITLE_CHARS))
         if (r.id != 0L && existing == null) store.update(r.id) { it.copy(conversationId = conversation) }
         val run = RoutineRun.of(r, event) { reply -> record(r, reply ?: tr("No result", "결과 없음")) }
-        val text = RoutinePrompt.build(r, a.prompt, event, fixedSend = run.fixedSend)
+        val text = RoutinePrompt.build(r, a.prompt, event)
         // Lost a race with a run the user just started: wait for it like any busy runner.
         if (!AppGraph.runner.send(conversation, text, Source.ROUTINE, routine = run)) defer(r, event)
     }

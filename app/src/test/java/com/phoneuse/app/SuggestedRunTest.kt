@@ -20,8 +20,8 @@ class SuggestedRunTest {
     @Test fun userMessageCarryingOutsideTextFlagsTheConversation() {
         // The flag goes with the user message itself, so an early exit (signed out, no service) never
         // leaves third-party text stored in a clean conversation.
-        val quoted = RoutineRun(1, "택배 알림", trustSend = false, thirdParty = true)
-        val own = RoutineRun(2, "아침", trustSend = false, thirdParty = false)
+        val quoted = RoutineRun(1, "택배 알림", thirdParty = true)
+        val own = RoutineRun(2, "아침", thirdParty = false)
         assertTrue(Source.ROUTINE.messageIsThirdParty(quoted, suggested = false, attachments = emptyList()))
         assertFalse(Source.ROUTINE.messageIsThirdParty(own, suggested = false, attachments = emptyList()))
         assertTrue(Source.ASSIST.messageIsThirdParty(null, suggested = true, attachments = emptyList()))

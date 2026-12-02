@@ -1237,8 +1237,20 @@ class ToolExecutor(
 
         /** Swipes shorter than this land as taps, and the risk gate judges them as taps. */
         private const val TAP_SLOP_PX = 24.0
+        /**
+         * A dialog button that only says yes: its risk is judged by the dialog's text instead ("Удалить фото?" + "ОК").
+         * Korean, English, Russian, Ukrainian, Bulgarian and Spanish; matched whole, case ignored.
+         */
         private val GENERIC_AFFIRMATIVES = listOf(
             "확인", "예", "네", "계속", "동의", "허용", "OK", "Yes", "Continue", "Confirm", "Done", "Accept", "Allow",
+            // ru (also the Cyrillic "ОК")
+            "ОК", "Да", "Подтвердить", "Продолжить", "Готово", "Принять", "Разрешить",
+            // uk
+            "Так", "Підтвердити", "Продовжити", "Прийняти", "Дозволити",
+            // bg
+            "Потвърди", "Потвърждавам", "Продължи", "Приемам", "Разреши",
+            // es
+            "Aceptar", "Confirmar", "Sí", "Continuar", "Permitir",
         )
         private const val INTERRUPTED = "the user used voice input, so the screen may have changed and element numbers are stale."
         private val DIRECTIONS = setOf("up", "down", "left", "right")

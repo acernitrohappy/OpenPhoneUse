@@ -209,7 +209,7 @@ fun RoutineBuilderScreen(
                     Text(if (d.timeDays.isEmpty()) tr("Every day if no days are picked", "요일을 고르지 않으면 매일") else RoutineText.days(d.timeDays), fontSize = 12.5.sp, color = c.textSub)
                 }
                 TriggerKind.PLACE -> if (!placesSupported) {
-                    Text(tr("Not available on this device · place routines need Google Play services", "이 기기에서 못 씀 · 장소 루틴은 Google Play 서비스가 필요해요"), fontSize = 13.sp, color = c.danger)
+                    Text(com.phoneuse.routine.RoutinePermissions.PLACES_OFF, fontSize = 13.sp, color = c.danger)
                 } else {
                     val lat = d.lat
                     val lng = d.lng
@@ -321,17 +321,9 @@ fun RoutineBuilderScreen(
                     if (d.steps.isNotEmpty()) Steps(d.steps)
                     ToggleRow(tr("Needs phone control (opens and operates other apps)", "폰 조작 필요 (다른 앱을 열어 조작)"), d.needsDevice) { d = d.copy(needsDevice = it) }
                     if (d.needsDevice) Text(tr("If the phone is locked, it doesn't run and sends a 'Run after unlocking' notification instead.", "폰이 잠겨 있으면 실행하지 않고 '잠금 해제 후 실행' 알림을 보내요."), fontSize = 12.5.sp, color = c.textSub)
-                    ToggleRow(tr("Send without confirming", "확인 없이 보내기"), d.sendWithoutConfirm) { d = d.copy(sendWithoutConfirm = it) }
-                    if (d.sendWithoutConfirm) {
-                        Field(d.sendTo, { d = d.copy(sendTo = it) }, tr("Recipient (exactly as shown on screen)", "받는 사람 (화면에 보이는 이름 그대로)"), Modifier.fillMaxWidth())
-                        Field(d.sendBody, { d = d.copy(sendBody = it) }, tr("Message (only when it is exactly this text)", "보낼 내용 (이 글 그대로일 때만)"), Modifier.fillMaxWidth().heightIn(min = 56.dp), singleLine = false)
-                    }
+                    // No "send without confirming": every message a routine sends waits for the confirm card (K02).
                     Text(
-                        if (d.sendWithoutConfirm) {
-                            tr("Sends without a confirmation card only to this recipient with exactly this text. Other people or text, runs started by a notification or event, SMS (send_sms), and payments or security still need confirmation.", "이 받는 사람에게 이 내용 그대로 보낼 때만 확인 카드 없이 보내요. 다른 사람·다른 내용, 알림이나 일정으로 시작한 실행, 문자(send_sms), 결제·보안은 그래도 확인해요.")
-                        } else {
-                            tr("Shows a confirmation card before sending a message.", "메시지를 보내기 전에 확인 카드를 보여줘요.")
-                        },
+                        tr("Every message is confirmed on a card before it is sent, also in routines.", "루틴에서도 메시지는 보내기 전에 항상 카드로 확인해요."),
                         fontSize = 12.5.sp,
                         color = c.textSub,
                     )

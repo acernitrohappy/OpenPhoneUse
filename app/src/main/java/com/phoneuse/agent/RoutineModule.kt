@@ -21,7 +21,7 @@ import kotlinx.serialization.json.doubleOrNull
 /**
  * What make_routine may use. [places] geocodes a place name; [memories] are searched first for a PLACE memory
  * ("회사는 강남구 테헤란로 152"). [permissionFor] is the first permission the routine still needs.
- * [placesSupported] is false without Google Play services: place routines cannot work on this device.
+ * [placesSupported] is false when place routines cannot work (this build: never, it has no background location).
  */
 class RoutineAccess(
     val places: PlaceSearch?,
@@ -48,7 +48,7 @@ internal class RoutineModule(private val access: RoutineAccess?) : ToolModule {
         var placeAddress: String? = null
         val trigger = raw["trigger"] as? JsonObject
         if (trigger != null && trigger.text("type")?.lowercase() == "place") {
-            if (!a.placesSupported) return fail("이 기기에서 못 씀: 장소 루틴은 Google Play 서비스가 필요해요. 사용자에게 그렇게 말하고 다른 트리거(시간 등)를 제안하세요.")
+            if (!a.placesSupported) return fail("이 버전에서 못 씀: 장소 루틴은 백그라운드 위치 권한이 필요한데 이 앱은 요청하지 않아요. 사용자에게 그렇게 말하고 다른 트리거(시간, Wi-Fi, 블루투스 연결 등)를 제안하세요.")
             if (trigger.number("lat") == null || trigger.number("lng") == null) {
                 val name = trigger.text("name")?.trim()?.takeIf { it.isNotEmpty() } ?: return fail("루틴 오류: trigger.name이 비었어요")
                 val found = PlaceResolver(a.places, a.memories).resolve(name) ?: return fail(

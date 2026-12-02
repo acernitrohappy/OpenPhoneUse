@@ -185,9 +185,6 @@ fun RoutinesScreen(
                 if (missing != null && (r.trigger !is Trigger.Place || placesOk)) {
                     Column(Modifier.padding(top = 6.dp)) {
                         PermissionCardView(missing, onCardAction)
-                        if (missing.label == RoutinePermissions.ALWAYS_LABEL) {
-                            Text(RoutinePermissions.ALWAYS_HINT, Modifier.padding(4.dp), fontSize = 12.5.sp, color = c.textSub)
-                        }
                     }
                 }
             }
@@ -295,7 +292,7 @@ private fun RoutineRow(
             )
         }
         if (unsupported) {
-            Text(tr("Not available on this device · place routines need Google Play services", "이 기기에서 못 씀 · 장소 루틴은 Google Play 서비스가 필요해요"), Modifier.padding(top = 8.dp), fontSize = 12.5.sp, color = c.danger)
+            Text(RoutinePermissions.PLACES_OFF, Modifier.padding(top = 8.dp), fontSize = 12.5.sp, color = c.danger)
         }
         val last = r.lastRunAt
         if (last != null || onOpenConversation != null) {

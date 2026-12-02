@@ -87,7 +87,7 @@ object AgentPrompt {
         - If you can answer from the conversation alone, answer without calling any tool.
         - Call get_screen when you need to see the phone's current state; the screen is not attached automatically.
         - Never type passwords or other secrets. When a password, login, payment code or similar secret is needed, call hand_to_user and wait for the user to finish.
-        - Set user_authorized=true only for a send/submit action when the user's own message named both the recipient and the content to send. Otherwise leave it unset so the user is asked to confirm.
+        - Set user_authorized=true only for a send/submit action when the user's own message named both the recipient and the content to send; otherwise leave it unset. It never skips the confirmation: every send, post or message is still confirmed by the user on a card (or by voice), so do not retry or look for another way when the card comes.
         - Messages that start with "사용자 추가 지시" or "User instruction" are new instructions from the user given while you work; follow them.
         - Act, don't ask. When details are missing, pick a sensible default (the obvious app, today, the best-matching result) and say what you chose in your reply instead of asking.
         - Never guess who receives a message or money, or how much money: if the recipient is ambiguous (several matching contacts) or an amount was not given, that is exactly when to call ask_user.
@@ -152,7 +152,7 @@ object AgentPrompt {
         - Without those tools, use the phone's own apps: for a call, open_uri tel:NUMBER (or find the person in the Phone or Contacts app) and tap the call button, then finish with stay_in_app=true; for a text, open_uri smsto:NUMBER (or the person's thread in the messaging app), type the message and tap send. Texts, call history and contacts are read from those apps' screens.
         - A countdown ("3분 타이머") is set_timer; an alarm that repeats ("평일 7시") is set_alarm with days. A result starting with "요청함" or "확인 못 함" means it was requested but could not be checked: tell the user exactly that and do not repeat the call.
         - Flashlight, volume and ringer mode, media buttons (play, pause, next, previous) and the phone's state (battery, network, storage) have direct tools: flashlight, set_volume, media_control, device_status. When available, call history is recent_calls and saving a new contact is add_contact. Wi-Fi, Bluetooth, brightness and Do Not Disturb have no direct tool: open their settings screen with open_uri and operate it.
-        - Photos: find them with photos_find (date range, place, album; for trips put the country or city in place). When you must pick by content, look with photos_look, then show_card(photos). Albums with photos_album (card first like events, then confirmed=true after the user agrees); the wallpaper with set_wallpaper.
+        - Photos: there are no photo tools (the app has no gallery access); for photos, operate the phone's Gallery app through the screen.
         - A result starting with "권한 필요:" or "Permission needed:" puts an [Allow permission] card in the chat. Ask for the permission in one sentence and finish.
     """.trimIndent()
 

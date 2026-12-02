@@ -97,14 +97,18 @@ class RoutineScheduler(context: Context) {
 
 /**
  * Place routines as low-power geofences (Google Play services; the same mechanism map apps use, so it costs
- * little battery). Without Play services, place routines are "이 기기에서 못 씀". Needs precise and background
- * location; until both are granted nothing is registered and the routine screen shows the permission card.
+ * little battery). A geofence fires while the app is in the background, which needs background location: this
+ * build asks for none (GOLOS K06), so place routines are off ([available] is false) and only geofences left by an
+ * earlier build are removed. Saved place routines stay, shown as not available.
  */
 class RoutineGeofences(context: Context) {
     private val app = context.applicationContext
 
+    /** Whether place routines can work: never in this build (no background location). */
+    fun available(): Boolean = false
+
     /** Whether Google Play services can run geofences on this device. */
-    fun available(): Boolean = try {
+    private fun playServices(): Boolean = try {
         GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(app) == ConnectionResult.SUCCESS
     } catch (e: Exception) {
         false
@@ -119,7 +123,7 @@ class RoutineGeofences(context: Context) {
         PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun client(): GeofencingClient? = if (!available()) {
+    private fun client(): GeofencingClient? = if (!playServices()) {
         null
     } else {
         try {
@@ -143,8 +147,9 @@ class RoutineGeofences(context: Context) {
         val client = client() ?: return
         val places = places(routines)
         client.removeGeofences(pending()).addOnCompleteListener {
-            if (places.isEmpty()) return@addOnCompleteListener
-            if (!granted(Manifest.permission.ACCESS_FINE_LOCATION) || !granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
+            // Place routines are off in this build: old geofences go, none are added.
+            if (places.isEmpty() || !available()) return@addOnCompleteListener
+            if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
                 Log.i(TAG, "place routines waiting for location permission")
                 return@addOnCompleteListener
             }

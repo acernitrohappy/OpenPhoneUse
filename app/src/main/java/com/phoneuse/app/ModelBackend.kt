@@ -1,5 +1,6 @@
 package com.phoneuse.app
 
+import android.content.Context
 import com.phoneuse.auth.ApiKeyAuth
 import com.phoneuse.auth.SettingsPlanStore
 import com.phoneuse.model.ChatCompletionsClient
@@ -8,6 +9,7 @@ import com.phoneuse.model.ModelAuth
 import com.phoneuse.model.ModelClient
 import com.phoneuse.model.ModelOptions
 import com.phoneuse.model.OpenAiResponsesClient
+import com.phoneuse.model.local.LocalModel
 import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
 
@@ -44,13 +46,40 @@ sealed interface ModelBackend {
         override fun client(options: ModelOptions, http: OkHttpClient): ModelClient =
             ChatCompletionsClient(endpoint, apiKey, options.copy(fast = false, webSearch = false), http)
     }
+
+    /**
+     * The model file on this phone ([com.phoneuse.model.local.LocalModel]): no key, no server, no hosted tools, no
+     * light model. [screenshots] false = the "text only" screen setting. Every client shares the one loaded model.
+     */
+    class Local(private val model: LocalModelSource, val screenshots: Boolean) : ModelBackend {
+        override val mode get() = AuthMode.LOCAL
+        override val lightModel: String? get() = null
+
+        override fun client(options: ModelOptions, http: OkHttpClient): ModelClient = model.client(screenshots)
+    }
+}
+
+/** The on-device model as a backend needs it; [of] is the app's own ([com.phoneuse.model.local.LocalModel]). */
+interface LocalModelSource {
+    /** Whether a model file is in place. */
+    fun installed(): Boolean
+
+    fun client(screenshots: Boolean): ModelClient
+
+    companion object {
+        fun of(context: Context): LocalModelSource = object : LocalModelSource {
+            private val app = context.applicationContext
+            override fun installed() = LocalModel.isInstalled(app)
+            override fun client(screenshots: Boolean) = LocalModel.client(app, screenshots)
+        }
+    }
 }
 
 /**
- * The provider and sign-in these settings choose, or null when it has nothing configured (signed out, no key).
- * [planAuth] is the caller's one plan sign-in.
+ * The provider and sign-in these settings choose, or null when it has nothing configured (signed out, no key, no
+ * model file). [planAuth] is the caller's one plan sign-in; [local] the on-device model (null = none on this build).
  */
-internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth): ModelBackend? = when (val mode = authMode.first()) {
+internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth, local: LocalModelSource? = null): ModelBackend? = when (val mode = authMode.first()) {
     AuthMode.CHATGPT -> if (SettingsPlanStore(this).load() != null) ModelBackend.OpenAi(mode, planAuth, lightModel.first()) else null
     AuthMode.API_KEY -> apiKey.first().takeIf { it.isNotBlank() }?.let { ModelBackend.OpenAi(mode, ApiKeyAuth(it), lightModel.first()) }
     AuthMode.CLAUDE -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { ModelBackend.Claude(it, lightModel.first()) }
@@ -61,4 +90,5 @@ internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth): ModelBack
     AuthMode.COMPATIBLE -> compatibleBaseUrl.first().takeIf { it.isNotBlank() && model.first().isNotBlank() }?.let { base ->
         ModelBackend.Chat(mode, ModelProviders.compatibleEndpoint(base), providerKey(mode).first())
     }
+    AuthMode.LOCAL -> local?.takeIf { it.installed() }?.let { ModelBackend.Local(it, screenContent.first() == ScreenContent.ALL) }
 }

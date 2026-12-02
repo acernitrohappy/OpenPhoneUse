@@ -4,7 +4,6 @@ import android.content.Context
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.PhoneAccess
 import com.phoneuse.cards.CardSpec
-import com.phoneuse.model.ModelClient
 import com.phoneuse.routine.AlarmReminderScheduler
 import okhttp3.OkHttpClient
 
@@ -18,14 +17,16 @@ object AndroidPhone {
         }
 
     /**
-     * [priorCards] are the cards of the conversation's earlier replies, oldest first (calendar_add and photos_album
-     * check them). [vision] is a model client for photos_look (without hosted tools); null leaves it unable to see.
+     * [priorCards] are the cards of the conversation's earlier replies, oldest first (calendar_add checks them).
      * [trigger] says who started the run, for confirmed writes.
+     *
+     * No photo tools (photos_find, photos_look, photos_album, set_wallpaper): this build asks for no gallery or
+     * wallpaper permission (READ_MEDIA_IMAGES, ACCESS_MEDIA_LOCATION, SET_WALLPAPER). The agent uses the Gallery
+     * app through the screen instead.
      */
     fun access(
         context: Context,
         http: OkHttpClient,
-        vision: ModelClient? = null,
         trigger: RunTrigger = RunTrigger.Other,
         priorCards: suspend () -> List<CardSpec> = { emptyList() },
     ): PhoneAccess {
@@ -39,7 +40,7 @@ object AndroidPhone {
             contacts = if (contactsReadable) ContactsTool(AndroidContactsSource(context)) else null,
             calendar = CalendarTool(AndroidCalendarSource(context), priorCards),
             alarms = AlarmTool(AndroidAlarmSource(context)),
-            photos = PhotosTool(AndroidPhotoSource(context), vision?.let { ModelPhotoVision(it) }, priorCards, bounds = geo),
+            photos = null,
             calls = if (declares("CALL_PHONE")) CallTool(AndroidCallSource(context), RecipientResolver(AndroidContactsSource(context))) else null,
             controls = ControlsTool(AndroidControlsSource(context)),
             callLog = if (declares("READ_CALL_LOG")) CallLogTool(AndroidCallLogSource(context)) else null,

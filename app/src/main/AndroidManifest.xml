@@ -26,18 +26,10 @@
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- set_alarm (AlarmClock.ACTION_SET_ALARM). -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
-    <!-- Asked for only when the photo tools are first used. -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
-    <uses-permission
-        android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
-    <uses-permission android:name="android.permission.SET_WALLPAPER" />
-    <!-- Routines: alarms and geofences are set again after a reboot. -->
+    <!-- No gallery, photo-location, wallpaper or background-location permissions (GOLOS K06): the photo tools and
+         place routines are off in this build; the agent uses the Gallery app through the screen. -->
+    <!-- Routines: alarms are set again after a reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Place routines (geofences); asked for separately after location, only when a place routine is made. -->
-    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- Device routines: "when my car's Bluetooth connects", "when I join home Wi-Fi". -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -67,7 +59,12 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
+        android:localeConfig="@xml/locales_config"
         android:networkSecurityConfig="@xml/network_security_config">
+
+        <!-- The local model's GPU path (LiteRT-LM, OpenCL); without them it runs on the CPU. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
 
         <activity
             android:name=".ui.MainActivity"

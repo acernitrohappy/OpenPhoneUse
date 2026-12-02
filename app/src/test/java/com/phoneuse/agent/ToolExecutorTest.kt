@@ -953,6 +953,22 @@ class ToolExecutorTest {
         assertTrue(dev2.calls.any { it.startsWith("tap") })
     }
 
+    @Test fun genericConfirmUsesDialogContextInOtherLanguages() = runTest {
+        // K06 (from K02): a dialog's yes button in ru / uk / bg / es is judged by the dialog's own text.
+        for ((question, yes) in listOf(
+            "Удалить фото?" to "ОК", "Удалить фото навсегда?" to "Да", "Видалити фото?" to "Так",
+            "Изтриване на снимката?" to "Потвърди", "¿Eliminar la foto?" to "Aceptar",
+        )) {
+            val dialog = ScreenSnapshot("com.gallery", 1080, 2400, listOf(text(question, 100), button(yes, 300)))
+            val (dev, gate, ex) = setup(dialog)
+            gate.confirmResult = false
+            val r = ex.execute(call("tap", """{"index":2}"""), screenOf(dialog))
+            assertEquals("$question / $yes", "CANCELLED by user", r.output)
+            assertEquals("$question / $yes", RiskCategory.DELETE, gate.confirms.single().first)
+            assertTrue(dev.calls.none { it.startsWith("tap") })
+        }
+    }
+
     // ---- Task 5 -------------------------------------------------------------------------------
 
     @get:Rule val tmp = TemporaryFolder()

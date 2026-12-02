@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import com.phoneuse.routine.RoutineRun
 
 class ReturnPolicyTest {
     @Test fun appRunThatUsedTheDeviceReturnsOnEveryEnding() {
@@ -48,13 +47,11 @@ class ReturnPolicyTest {
     }
 
     @Test fun onlyChatRunsTrustUserAuthorized() {
-        assertTrue(Source.APP.trustsUserAuthorized(null))
-        assertTrue(Source.ASSIST.trustsUserAuthorized(null))
-        assertFalse(Source.CARD.trustsUserAuthorized(null))
-        // A routine sends without the confirm card only when the user switched that on for it.
-        assertFalse(Source.ROUTINE.trustsUserAuthorized(null))
-        assertFalse(Source.ROUTINE.trustsUserAuthorized(RoutineRun(1, "t", trustSend = false, thirdParty = false)))
-        assertTrue(Source.ROUTINE.trustsUserAuthorized(RoutineRun(1, "t", trustSend = true, thirdParty = false)))
+        assertTrue(Source.APP.trustsUserAuthorized())
+        assertTrue(Source.ASSIST.trustsUserAuthorized())
+        assertFalse(Source.CARD.trustsUserAuthorized())
+        // A routine never counts as the user's own request (the retired "확인 없이 보내기" switch is gone, K06).
+        assertFalse(Source.ROUTINE.trustsUserAuthorized())
         assertTrue(Source.ROUTINE.allowed(listOf()).isEmpty())
     }
 
