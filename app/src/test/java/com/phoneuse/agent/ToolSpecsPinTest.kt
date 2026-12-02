@@ -79,9 +79,6 @@ class ToolSpecsPinTest {
         return MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
     }
 
-    /** TEMPORARY (K12 probe, removed in the next commit): the full list's hash, read from the probe test's name. */
-    internal fun fullHashForProbe(): String = hash(full().specs)
-
     @Test fun fullToolListIsPinned() {
         val specs = full().specs
         assertEquals(FULL_NAMES, specs.map { it.name })
@@ -120,6 +117,7 @@ class ToolSpecsPinTest {
             "mcp__notion__search",
         )
         const val BARE_HASH = "fb0622c7fc37c0ae14fe1c126ca8c622bd1c70c6f47f642f9a7414819c46322d"
-        const val FULL_HASH = "72215cea19dc914720c95eb6c01603ce2e79453ac5a1883908b47c723bef70d4"
+        // K12: the call tool's description says the confirmation card always comes (K09).
+        const val FULL_HASH = "393ea504a4e968ae0b61efbfedd924c327525f50bdb0cef553e5454604ecab08"
     }
 }
