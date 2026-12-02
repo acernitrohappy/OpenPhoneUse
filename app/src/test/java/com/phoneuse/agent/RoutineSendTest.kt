@@ -14,8 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A routine's "확인 없이 보내기" skips the SEND card only when the live screen is the saved recipient's
- * chat (header title equal to the name) and its one filled message field holds exactly the saved text.
+ * A routine's "확인 없이 보내기" used to skip the SEND card when the live screen was the saved recipient's chat with
+ * exactly the saved text. K02: a send always asks, so every case here confirms, the saved match included
+ * ([FixedSend.matches] itself is still checked directly).
  */
 class RoutineSendTest {
     private fun node(
@@ -76,29 +77,28 @@ class RoutineSendTest {
         return dev to gate
     }
 
-    private fun skipped(r: Pair<FakeDeviceController, FakeUserGate>) {
-        assertTrue(r.second.confirms.toString(), r.second.confirms.isEmpty())
-        assertTrue(r.first.calls.any { it.startsWith("tap") })
-    }
-
     private fun confirmed(r: Pair<FakeDeviceController, FakeUserGate>) {
         assertEquals(RiskCategory.SEND, r.second.confirms.single().first)
         assertTrue(r.first.calls.none { it.startsWith("tap") })
     }
 
     @Test
-    fun savedRecipientAndTextSkipTheCard() = runTest {
-        skipped(typeThenSend(chat("엄마"), "집 왔어요"))
+    fun savedRecipientAndTextStillConfirm() = runTest {
+        // The screen is exactly the saved send...
+        val typed = chat("엄마", draft = "집 왔어요")
+        assertTrue(mom.matches(TreeCompressor.compress(typed)))
+        // ...and the card shows all the same (K02).
+        confirmed(typeThenSend(chat("엄마"), "집 왔어요"))
     }
 
     @Test
-    fun submitWithTheSavedTextSkipsTheCard() = runTest {
+    fun submitWithTheSavedTextStillConfirms() = runTest {
         val screen = chat("엄마")
         val gate = FakeUserGate().apply { confirmResult = false }
         val field = index(screen, ::isMessageField)
         ToolExecutor(FakeDeviceController(listOf(screen)), gate, fixedSend = mom)
             .execute(call("type_text", """{"index":$field,"text":"집 왔어요","submit":true,"user_authorized":true}"""), TreeCompressor.compress(screen))
-        assertTrue(gate.confirms.toString(), gate.confirms.isEmpty())
+        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
         val other = chat("김부장")
         val gate2 = FakeUserGate().apply { confirmResult = false }
         ToolExecutor(FakeDeviceController(listOf(other)), gate2, fixedSend = mom)
@@ -164,13 +164,13 @@ class RoutineSendTest {
     }
 
     @Test
-    fun routineRunInATaintedConversationStillSendsTheSavedMessage() = runTest {
+    fun routineRunInATaintedConversationStillConfirmsTheSavedMessage() = runTest {
         // The conversation's third_party_seen flag is set (an earlier run read screens), but a routine run gets no
-        // history, so the flag does not taint it and the matching saved send still skips the card.
+        // history, so the flag does not taint it; the matching saved send asks all the same (K02).
         assertFalse(Source.ROUTINE.usesHistory())
         val routineTaint = Source.ROUTINE.historyTainted(conversationFlag = true)
         assertFalse(routineTaint)
-        skipped(typeThenSend(chat("엄마"), "집 왔어요", historyTainted = routineTaint))
+        confirmed(typeThenSend(chat("엄마"), "집 왔어요", historyTainted = routineTaint))
         // A chat run in the same conversation stays tainted and confirms.
         assertTrue(Source.APP.historyTainted(conversationFlag = true))
         confirmed(typeThenSend(chat("엄마"), "집 왔어요", fixed = null, historyTainted = true))

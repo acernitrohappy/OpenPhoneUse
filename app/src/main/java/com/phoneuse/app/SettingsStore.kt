@@ -153,8 +153,9 @@ class SettingsStore internal constructor(
     val retentionDays: Flow<Int> = store.data.map { prefs -> prefs[RETENTION]?.takeIf { it in RETENTION_OPTIONS } ?: 0 }
 
     /**
-     * Settings "메시지 보내기 전 확인": SEND (messages, mail, posts) and CHANGE (alarm, wallpaper) ask first; on by
-     * default. MONEY, SECURITY and DELETE always ask, and send_sms always asks, whatever this says.
+     * Settings "알람 · 배경화면 바꾸기 전 확인" (stored under the old "confirm_send" key, so a choice made before stays):
+     * CHANGE (alarm, wallpaper) asks first; on by default. SEND (messages, mail, posts), MONEY, SECURITY and DELETE
+     * always ask, whatever this says (see agent/ConfirmPolicyGate.kt).
      */
     val confirmSend: Flow<Boolean> = store.data.map { it[CONFIRM_SEND] ?: true }
 
