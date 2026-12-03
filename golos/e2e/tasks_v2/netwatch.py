@@ -286,6 +286,7 @@ class Watch:
         self.marks = []
         self.notes = []
         self.ok_iptables = False
+        self.control_packets = None
 
     def start(self):
         self.uid = uid_of(self.pkg)
@@ -302,6 +303,7 @@ class Watch:
                 self.ok_iptables = "inserted" in said
                 if not self.ok_iptables:
                     self.notes.append(f"iptables owner rule refused: {said.strip()[:200]}")
+        self.control()
         local = os.path.join(self.out, "k33-net.sh")
         with open(local, "w", encoding="utf-8", newline="\n") as f:
             f.write(POLLER_SCRIPT)
@@ -314,6 +316,25 @@ class Watch:
         if not running:
             self.notes.append("socket poller did not start")
         return True
+
+    def control(self):
+        """Positive control of the owner match: the same rule for root (uid 0), a ping from root, the counter must move."""
+        _adb("shell", "iptables -w -N k33ctl")
+        _adb("shell", "iptables -w -F k33ctl")
+        _adb("shell", "iptables -w -A k33ctl -j RETURN")
+        _adb("shell", "iptables -w -I OUTPUT 1 ! -o lo -m owner --uid-owner 0 -j k33ctl")
+        _adb("shell", "ping -c 2 -W 2 10.0.2.2")
+        text = _adb("shell", "iptables -w -L OUTPUT -v -n -x")
+        _adb("shell", "iptables -w -D OUTPUT ! -o lo -m owner --uid-owner 0 -j k33ctl")
+        pk = 0
+        for line in text.splitlines():
+            parts = line.split()
+            if len(parts) >= 3 and parts[2] == "k33ctl" and parts[0].isdigit():
+                pk += int(parts[0])
+        self.control_packets = pk
+        if pk == 0:
+            self.notes.append("positive control FAILED: a ping from root was not counted by the owner rule")
+        return pk
 
     def counters(self):
         if not self.ok_iptables:
@@ -354,7 +375,8 @@ class Watch:
             f.write(log)
         with open(os.path.join(self.out, "net-marks.json"), "w", encoding="utf-8") as f:
             json.dump({"uid": self.uid, "pkg": self.pkg, "marks": self.marks, "notes": self.notes,
-                       "total": self.counters()}, f, ensure_ascii=False, indent=1)
+                       "total": self.counters(), "control_packets": self.control_packets,
+                       "poller_looks": log.count("\nT ") + (1 if log.startswith("T ") else 0)}, f, ensure_ascii=False, indent=1)
         return log
 
 
@@ -405,7 +427,9 @@ def report(pcap_path, proc_log, marks_path, out_md, allow=()):
     lines = ["## Сетевые обращения приложения ГОЛОС (облако выключено, K33)", "",
              f"uid приложения: {uid}; {cap_note}; снимков сокетов: {len(conns)} строк.",
              f"Счётчик iptables (все пакеты приложения наружу, без loopback): **{total.get('packets', 'нет данных')}** пакетов, "
-             f"{total.get('bytes', 'нет данных')} байт за весь прогон.", ""]
+             f"{total.get('bytes', 'нет данных')} байт за весь прогон.",
+             f"Самопроверка стенда: то же правило для root посчитало ping — {marks.get('control_packets', 'нет данных')} пакетов "
+             f"(должно быть больше 0); опросов сокетов: {marks.get('poller_looks', 'нет данных')} (раз в 0,25 с).", ""]
     if marks.get("notes"):
         lines += ["Замечания стенда: " + "; ".join(marks["notes"]), ""]
     lines += ["### Адреса, к которым подключалось само приложение (по его uid)", ""]

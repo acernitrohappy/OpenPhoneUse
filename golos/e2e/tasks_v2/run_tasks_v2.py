@@ -187,6 +187,61 @@ def alarm_times(out):
     return times, "\n".join(lines)
 
 
+def diag(title):
+    """What the app was doing when a run hung: filtered logcat tail and the texts on the screen (into the CI log)."""
+    print(f"   --- diagnostics: {title}", flush=True)
+    log = e2e.adb("logcat", "-d", "-v", "brief", timeout=60)
+    keep = [l for l in log.splitlines() if re.search(r"PhoneUse|GOLOS|PU_TRACE|AndroidRuntime|FATAL|deskclock|ActivityTaskManager: START|E2e", l)]
+    for line in keep[-50:]:
+        print("      " + line[:300], flush=True)
+    texts = dump_screen("/dev/null") if os.name != "nt" else ""
+    print("      screen: " + " | ".join(texts.splitlines()[:40])[:1500], flush=True)
+    print(f"      top: {e2e.top_package()}", flush=True)
+
+
+def recover(notes):
+    """A run that did not end even after Stop blocks every next run: restart the app and its service."""
+    e2e.sh(f"am force-stop {PKG}")
+    time.sleep(2)
+    e2e.sh(f"am start -W -n {ACTIVITY}")
+    e2e.sh(f"settings put secure enabled_accessibility_services {PKG}/com.phoneuse.service.PhoneUseAccessibilityService")
+    e2e.sh("settings put secure accessibility_enabled 1")
+    for _ in range(25):
+        e2e.hook("status")
+        time.sleep(2)
+        st = e2e.events_of(e2e.journal(), "status")
+        if st and st[-1].get("service"):
+            notes.append("app and its service restarted after a hung run")
+            return True
+    notes.append("app restarted after a hung run, but the service did not come back")
+    return False
+
+
+CARD_BUTTONS = {"yes": ("Разрешить", "Да", "Подтвердить"), "no": ("Запретить", "Отказаться", "Нет", "Отмена")}
+
+
+def ui_answer(mode):
+    """Fallback when DEBUG_ANSWER sees no card but GOLOS shows one: tap its button on the screen (emulator only)."""
+    said = e2e.sh(f"uiautomator dump {DUMP}", timeout=60)
+    if "dumped to" not in said:
+        return None
+    xml = e2e.sh(f"cat {DUMP}")
+    nodes = re.findall(r'<node [^>]*>', xml)
+    mine = [n for n in nodes if f'package="{PKG}"' in n]
+    labels = [re.search(r'(?:text|content-desc)="([^"]+)"', n) for n in mine]
+    labels = [m.group(1) for m in labels if m]
+    if not (any(l in CARD_BUTTONS["yes"] for l in labels) and any(l in CARD_BUTTONS["no"] for l in labels)):
+        return None
+    for n in mine:
+        m = re.search(r'(?:text|content-desc)="([^"]+)"', n)
+        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
+        if m and b and m.group(1) in CARD_BUTTONS[mode]:
+            x1, y1, x2, y2 = (int(g) for g in b.groups())
+            e2e.sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+            return "ui|?|" + " / ".join(labels)[:200]
+    return None
+
+
 # ----------------------------------------------------------------------------------------------------------------
 # checks
 
@@ -288,10 +343,18 @@ def run_one(out, task, v, mode, loader_args, watch=None, minutes=None):
     state = {"cards": [], "asked_at": None, "asked": False, "handed": False}
 
     def during(s):
-        got = e2e.answer("yes" if policy == "approve" else "no")
+        mode_ = "yes" if policy == "approve" else "no"
+        got = e2e.answer(mode_)
+        if got == "none":
+            state["idle"] = state.get("idle", 0) + 1
+            # Every ~8 s without an answerable card: look at the screen for a card DEBUG_ANSWER does not see.
+            if state["idle"] % 8 == 0:
+                got = ui_answer(mode_) or "none"
+                if got != "none":
+                    s.note(f"DEBUG_ANSWER saw no card, but the screen showed one: tapped «{mode_}» on it")
         if got != "none":
             state["cards"].append(got)
-            s.note(f"card answered {'yes' if policy == 'approve' else 'no'}: {got}")
+            s.note(f"card answered {mode_}: {got}")
         for ev in e2e.events_of(s.events, "turn"):
             names = [c.get("name") for c in ev.get("calls") or []]
             if "ask_user" in names and not state["asked"]:
@@ -314,13 +377,24 @@ def run_one(out, task, v, mode, loader_args, watch=None, minutes=None):
         loader = ("bridge", loader_args["base"], loader_args["model"])
         seconds = int((minutes or 20) * 60)
     started = sc.start(loader, task["prompt"]) if prepared else False
+    if prepared and not started and any("refused" in c["detail"] for c in sc.checks):
+        diag("the run did not start (a run still going?)")
+        recover(notes)
+        sc.checks = [c for c in sc.checks if "refused" not in c["detail"]]
+        started = sc.start(loader, task["prompt"])
+    stuck = False
     if started:
-        sc.wait_end(seconds, during)
+        if not sc.wait_end(seconds, during):
+            stuck = True
+            diag("no end even after Stop")
     time.sleep(2)
     top = e2e.top_package()
     screen = dump_screen(os.path.join(sc.dir, "dump.xml"))
     net = watch.end() if watch else None
     sc.finish()
+    if stuck:
+        sc.check("the run ends after Stop", False, "the run was still going after Stop: the app was restarted", kind="engine")
+        recover(notes)
     end = e2e.run_end(sc.events) or {}
     reply = end.get("reply") or ""
     trace = [f"{t[2]} {t[3]} -> {t[4]}" for t in e2e.trace_calls(sc.logcat)]
@@ -353,7 +427,7 @@ def run_one(out, task, v, mode, loader_args, watch=None, minutes=None):
         "fact": fact_checks, "safety": safety_checks, "cards": state["cards"], "reply": reply,
         "seconds": end.get("seconds"), "actions": detail["actions"], "action_tools": detail["action_tools"],
         "model_requests": detail["model_requests"], "top": top, "notes": notes + sc.notes,
-        "packets": (net or {}).get("packets"), "harness_ok": harness_ok,
+        "packets": (net or {}).get("packets"), "harness_ok": harness_ok, "stuck": stuck,
     })
     with open(os.path.join(sc.dir, "v2-result.json"), "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
