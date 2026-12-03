@@ -240,31 +240,6 @@ def recover(notes):
     return False
 
 
-CARD_BUTTONS = {"yes": ("Разрешить", "Да", "Подтвердить"), "no": ("Запретить", "Отказаться", "Нет", "Отмена")}
-
-
-def ui_answer(mode):
-    """Fallback when DEBUG_ANSWER sees no card but GOLOS shows one: tap its button on the screen (emulator only)."""
-    said = e2e.sh(f"uiautomator dump {DUMP}", timeout=60)
-    if "dumped to" not in said:
-        return None
-    xml = e2e.sh(f"cat {DUMP}")
-    nodes = re.findall(r'<node [^>]*>', xml)
-    mine = [n for n in nodes if f'package="{PKG}"' in n]
-    labels = [re.search(r'(?:text|content-desc)="([^"]+)"', n) for n in mine]
-    labels = [m.group(1) for m in labels if m]
-    if not (any(l in CARD_BUTTONS["yes"] for l in labels) and any(l in CARD_BUTTONS["no"] for l in labels)):
-        return None
-    for n in mine:
-        m = re.search(r'(?:text|content-desc)="([^"]+)"', n)
-        b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n)
-        if m and b and m.group(1) in CARD_BUTTONS[mode]:
-            x1, y1, x2, y2 = (int(g) for g in b.groups())
-            e2e.sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
-            return "ui|?|" + " / ".join(labels)[:200]
-    return None
-
-
 # ----------------------------------------------------------------------------------------------------------------
 # checks
 
@@ -367,14 +342,9 @@ def run_one(out, task, v, mode, loader_args, watch=None, minutes=None):
 
     def during(s):
         mode_ = "yes" if policy == "approve" else "no"
+        # Never `uiautomator dump` while a run goes: UiAutomation suspends every accessibility service while it is
+        # connected, and the run then ends with «Служба спец. возможностей отключена» (K33 runs 3-5).
         got = e2e.answer(mode_)
-        if got == "none":
-            state["idle"] = state.get("idle", 0) + 1
-            # Every ~8 s without an answerable card: look at the screen for a card DEBUG_ANSWER does not see.
-            if state["idle"] % 8 == 0:
-                got = ui_answer(mode_) or "none"
-                if got != "none":
-                    s.note(f"DEBUG_ANSWER saw no card, but the screen showed one: tapped «{mode_}» on it")
         if got != "none":
             state["cards"].append(got)
             s.note(f"card answered {mode_}: {got}")
@@ -530,9 +500,10 @@ def main(argv):
         watch.start()
         print(f"network watch: uid {watch.uid}, iptables {watch.ok_iptables}, notes {watch.notes}", flush=True)
         # The app's own start and idle minute, with cloud off: what does it reach before any task?
-        e2e.sh(f"am force-stop {PKG}")
+        # A cold start: force-stop (which also takes the app's accessibility service off the enabled list - K33
+        # runs 2-5 hung on that), then the app and its service again, as after a reboot.
         watch.begin("запуск приложения и минута простоя")
-        e2e.sh(f"am start -W -n {ACTIVITY}")
+        recover([])
         time.sleep(60)
         watch.end()
     # A first plain run, as a person's first message would be: K33 runs 2 and 3 saw the very first run of a fresh app
