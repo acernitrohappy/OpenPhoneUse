@@ -42,6 +42,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.phoneuse.chat.ChatExport
+import com.phoneuse.ui.cards.OnlineMap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Color
@@ -169,8 +173,11 @@ fun SettingsScreen(
     onOpenDigest: () -> Unit = {},
     /** Board NudgeSettings (알아서 챙기기). */
     onOpenNudges: () -> Unit = {},
-    /** "대화 내보내기": writes the JSON to Downloads and returns the file name; throws when it could not. */
-    onExport: suspend () -> String = { error("export unavailable") },
+    /**
+     * "대화 내보내기": writes the JSON into the document the user created in the system file picker; throws when it
+     * could not. K29 (audit finding 19): a warning comes first, and the user picks the place (no shared Downloads).
+     */
+    onExport: suspend (Uri) -> Unit = { error("export unavailable") },
     /** How many conversations a retention of this many days would delete right now (asked before shortening). */
     countExpired: suspend (Int) -> Int = { 0 },
 ) {
@@ -190,6 +197,25 @@ fun SettingsScreen(
     var modelManagerOpen by rememberSaveable { mutableStateOf(false) }
     var appLanguage by remember { mutableStateOf(AppLanguageChoice.current(context)) }
     var exporting by remember { mutableStateOf(false) }
+    var exportWarning by remember { mutableStateOf(false) }
+    // The system file picker: the user chooses where the open file goes (Storage Access Framework).
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ChatExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        exporting = true
+        scope.launch {
+            val message = try {
+                onExport(uri)
+                tr("Chats exported", "대화를 내보냈어요")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                tr("Couldn't export", "내보내지 못했어요")
+            } finally {
+                exporting = false
+            }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
     // A shorter retention that would delete conversations at once: (days, how many) until confirmed.
     var shorten by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val modelAuto by settings.modelAuto.collectAsState(true)
@@ -209,6 +235,7 @@ fun SettingsScreen(
     val localVoiceOnly by settings.localVoiceOnly.collectAsState(SettingsStore.LOCAL_VOICE_ONLY_DEFAULT)
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
+    val mapsOnline by settings.mapsOnline.collectAsState(SettingsStore.MAPS_ONLINE_DEFAULT)
     var cloudDialog by remember { mutableStateOf(false) }
 
     if (permissionsOpen) {
@@ -382,6 +409,8 @@ fun SettingsScreen(
                     }
                 }
                 ValueRow(tr("Screen content sent to the model", "모델에 보내는 화면 내용"), label(SCREEN_LABELS, screenContent), onClick = { choice = Choice.SCREEN })
+                // K29 (audit finding 11): off by default; maps load only after a tap on "Show map".
+                SwitchRow(OnlineMap.SETTING_TITLE, OnlineMap.SETTING_SUBTITLE, mapsOnline) { v -> scope.launch { settings.setMapsOnline(v) } }
                 // K08: the analysis runs only on the local model; a cloud provider gets no notification text.
                 SwitchRow(UnderstandText.TITLE, if (account.mode == AuthMode.LOCAL) UnderstandText.subtitle(account.mode) else CloudPrivacyText.UNDERSTAND_LOCAL_ONLY, understand) { v ->
                     scope.launch { UnderstandScheduler.setEnabled(context, v) }
@@ -390,21 +419,8 @@ fun SettingsScreen(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
-                        .clickable(role = Role.Button, enabled = !exporting) {
-                            exporting = true
-                            scope.launch {
-                                val message = try {
-                                    tr("Saved to Downloads · ${onExport()}", "다운로드 폴더에 저장했어요 · ${onExport()}")
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    tr("Couldn't export", "내보내지 못했어요")
-                                } finally {
-                                    exporting = false
-                                }
-                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                            }
-                        }
+                        // The warning first; the picker opens only after "Choose where to save".
+                        .clickable(role = Role.Button, enabled = !exporting) { exportWarning = true }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -544,6 +560,28 @@ fun SettingsScreen(
                 scope.launch { settings.setCloudAllowed(true) }
             },
             onDismiss = { cloudDialog = false },
+        )
+    }
+    if (exportWarning) {
+        AlertDialog(
+            onDismissRequest = { exportWarning = false },
+            containerColor = c.surface,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text(tr("Export chats as an open file?", "대화를 열린 파일로 내보낼까요?"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+            text = { Text(ChatExport.WARNING, fontSize = 14.5.sp, lineHeight = 21.sp, color = c.text2) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportWarning = false
+                    try {
+                        exportPicker.launch(ChatExport.fileName(System.currentTimeMillis()))
+                    } catch (e: ActivityNotFoundException) {
+                        Toast.makeText(context, tr("Couldn't export", "내보내지 못했어요"), Toast.LENGTH_LONG).show()
+                    }
+                }) { Text(tr("Choose where to save", "저장할 곳 고르기"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportWarning = false }) { Text(tr("Cancel", "취소"), color = c.text, fontSize = 15.sp) }
+            },
         )
     }
     if (deleteAllDialog) {

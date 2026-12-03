@@ -15,6 +15,7 @@ import com.phoneuse.model.ModelException
 import com.phoneuse.model.ModelTurn
 import com.phoneuse.model.WebSearchCall
 import com.phoneuse.screen.CompressedScreen
+import com.phoneuse.screen.UiNode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
@@ -776,8 +777,8 @@ class AgentLoop(
                 val node = (args?.get("index") as? JsonPrimitive)?.intOrNull?.let { screen?.elements?.get(it) }
                 val hay = listOfNotNull(node?.hint, node?.contentDescription, node?.viewId).joinToString(" ")
                 if (node?.password == true || SECRET_FIELD.containsMatchIn(hay)) return null
-                val label = listOfNotNull(node?.hint, node?.contentDescription).firstOrNull { it.isNotBlank() }
-                    ?: node?.viewId?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                // The field's hint or id says what it is for; its description may be a person (finding 9).
+                val label = node?.hint?.takeIf { it.isNotBlank() } ?: tipRole(node, withClass = false)
                 if (label != null) "입력: ${label.trim().take(30)}" else "입력"
             }
             "open_uri" -> {
@@ -787,8 +788,29 @@ class AgentLoop(
             }
             // A batch may type; keep only that it was one.
             "batch" -> VERBS["batch"]?.second
-            else -> description
+            else -> {
+                // Audit 0.2 finding 9: a step keeps the element's role (its id or kind), never its label, which is
+                // often a contact's name or a message ("탭: 엄마"). Typed text in any argument is never kept.
+                val verb = VERBS[call.name]?.second ?: return description
+                val index = (args?.get("index") as? JsonPrimitive)?.intOrNull
+                when {
+                    index != null -> tipRole(screen?.elements?.get(index))?.let { "$verb: $it" } ?: verb
+                    args?.containsKey("text") == true -> verb
+                    else -> description
+                }
+            }
         }
+    }
+
+    /**
+     * What an element is for, without what it says: the last part of its view id ("send_button"), or else its
+     * kind ("Button") when [withClass]. Null when neither is known.
+     */
+    private fun tipRole(node: UiNode?, withClass: Boolean = true): String? {
+        node ?: return null
+        node.viewId?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }?.let { return it.take(30) }
+        if (!withClass) return null
+        return node.className?.substringAfterLast('.')?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     private fun describe(call: InputItem.FunctionCall, current: CompressedScreen?, lang: AppLanguage = Lang.current): String {

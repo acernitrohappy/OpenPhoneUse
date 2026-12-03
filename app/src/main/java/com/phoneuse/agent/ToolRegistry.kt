@@ -38,7 +38,8 @@ internal object ToolRegistry {
             d.context?.let { c ->
                 com.phoneuse.digest.DigestModule.forPhone(c, modelIsLocal ?: com.phoneuse.digest.ModelLocality.SETTINGS)
             },
-            ConnectorModule(d.connectors, d.confirming),
+            // K29 (audit finding 10): on the local model, or after third-party text, every connector call asks.
+            ConnectorModule(d.connectors, d.confirming, modelIsLocal) { d.historyTainted || d.runTainted() },
         )
     }
 }

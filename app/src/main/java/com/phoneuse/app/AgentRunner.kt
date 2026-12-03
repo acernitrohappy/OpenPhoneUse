@@ -455,7 +455,7 @@ class AgentRunner(
             val runIsLocal: suspend () -> Boolean = { onPhone }
             // Memory for this message: the prompt's "기억" block, and the chips of the ones that match it.
             val memoryOn = settings.memoryEnabled.first()
-            val policy = RunMemoryPolicy.of(memoryOn, settings.autoRemember.first(), source)
+            val policy = RunMemoryPolicy.of(memoryOn, settings.autoRemember.first(), source, onPhone)
             st.tipsOn = policy.appTips
             // A cloud model gets no memories in its prompt: it asks for them with recall, behind the privacy card.
             val chosen = if (policy.inject && onPhone) {
@@ -583,7 +583,8 @@ class AgentRunner(
                 onTimings = { Log.i(TAG, "timing ${it.format()}") },
                 helperModel = helperModel,
                 appTips = if (policy.appTips) {
-                    { pkg -> AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) }
+                    // Recorded in every run that keeps tips; shown to the model only on the phone (finding 9).
+                    { pkg -> if (policy.tipHints) AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) else null }
                 } else {
                     null
                 },

@@ -119,9 +119,17 @@ private fun Tile(context: Context, tile: QuickTile, modifier: GlanceModifier) {
     }
 }
 
-/** The tile editor, opened from the widget's pencil (no widget id: the tiles are shared by every grid). */
+/**
+ * The tile editor, opened from the widget's pencil (no widget id: the tiles are shared by every grid). The editor
+ * is exported for the launcher, so the pencil signs its intent (K29, audit finding 21).
+ */
 fun configIntent(context: Context): Intent =
-    Intent(context, QuickActionsConfigActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    Intent(context, QuickActionsConfigActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        .putExtra(
+            com.phoneuse.ui.LaunchToken.EXTRA,
+            com.phoneuse.ui.LaunchToken.of(context).sign(com.phoneuse.ui.LaunchToken.widgetAction(QuickActionsConfigAccess.PENCIL)),
+        )
 
 class QuickActionsWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = QuickActionsWidget()

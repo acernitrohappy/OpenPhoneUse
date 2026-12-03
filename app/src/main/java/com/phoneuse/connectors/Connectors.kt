@@ -151,6 +151,10 @@ class Connectors(
 
         override fun handles(name: String): Boolean = name in byName || (google != null && name in google.names)
 
+        // A risky MCP tool asks on its own card; so do gmail_send and gmail_draft (see GoogleTools.ASKS_FIRST).
+        override fun asksFirst(name: String, args: JsonObject): Boolean =
+            byName[name]?.let { it.risk != null } ?: (name in GoogleTools.ASKS_FIRST)
+
         override suspend fun call(name: String, args: JsonObject, gate: UserGate): ToolResult {
             byName[name]?.let { return callMcp(it, args, gate) }
             return google?.call(name, args, gate) ?: fail("unknown tool $name")

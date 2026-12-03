@@ -210,11 +210,19 @@ internal class PhoneModule(
     }
 
     private suspend fun geocode(places: PlaceSearch, args: JsonObject): ToolResult {
-        val query = args.str("query")?.trim()?.takeIf { it.isNotEmpty() } ?: throw IllegalArgumentException("query required")
+        val query = args.str("query")?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() } ?: throw IllegalArgumentException("query required")
         val lat = args.num("near_lat")
         val lng = args.num("near_lng")
         if ((lat == null) != (lng == null)) throw IllegalArgumentException("near_lat and near_lng go together")
         if (lat != null && lat !in -90.0..90.0 || lng != null && lng !in -180.0..180.0) throw IllegalArgumentException("near_lat/near_lng out of range")
+        // K29 (audit finding 17): the query goes to OpenStreetMap's server, so it must look like a place, not a message.
+        geocodeRefusal(query)?.let { return fail(it) }
+        // After third-party text the model may have been told what to "look up": the user sees the query first.
+        if ((tainted() || historyTainted) &&
+            (asks ?: gate)?.confirm(RiskCategory.SEND, tr("Look up a place on OpenStreetMap: \"$query\"", "OpenStreetMap에서 장소 찾기: \"$query\"")) != true
+        ) {
+            return ok("CANCELLED by user")
+        }
         val hits = places.search(query, lat, lng)
         if (hits.isEmpty()) return ok("결과 없음. 더 정확한 이름이나 주소로 다시 찾아보세요.")
         return ok(
@@ -280,6 +288,25 @@ internal class PhoneModule(
 
     companion object {
         private const val ROUTE = "open_route"
+
+        /** Longest place query sent to OpenStreetMap (a name with a full address fits). */
+        const val MAX_GEOCODE_QUERY = 120
+
+        /** Seven or more digits in a row: a phone, card or document number, never part of a place name. */
+        private val LONG_NUMBER = Regex("\\d{7,}")
+        private val NOT_A_PLACE = Regex("(?i)https?:|www\\.|[@<>{}\\[\\]|\\\\=]")
+
+        /**
+         * Why [query] is not sent as a place search (finding 17), or null when it may go: too long, a link or an
+         * email address, markup, or a long number. Output is for the model.
+         */
+        fun geocodeRefusal(query: String): String? = when {
+            query.length > MAX_GEOCODE_QUERY -> "query too long for a place search (at most $MAX_GEOCODE_QUERY characters): give only the place name or address"
+            query.any { it.isISOControl() } -> "query must be a place name or address"
+            NOT_A_PLACE.containsMatchIn(query) -> "query must be a place name or address, not a link, an email or code"
+            LONG_NUMBER.containsMatchIn(query) -> "query must not contain long numbers (phone, card or document numbers); give only the place name or address"
+            else -> null
+        }
         const val DEFAULT_RADIUS_KM = 1.0
 
         /** Tools whose output is the user's own data or the app's words, so it does not mark the run third-party. */

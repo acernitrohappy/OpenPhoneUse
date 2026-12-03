@@ -82,7 +82,9 @@ fun PlacesCardView(card: PlacesCard, onAction: (CardAction) -> Unit, modifier: M
     CardBox(modifier, padding = PaddingValues(0.dp), label = card.title) {
         // MapView draws past its bounds unless clipped. The unfolded result pane gives the map most of its height (board Unfolded).
         val mapHeight = if (LocalCardStage.current == CardStage.PANE) PANE_MAP_HEIGHT else 200.dp
-        Box(Modifier.fillMaxWidth().height(mapHeight).clipToBounds()) {
+        // K29 (audit finding 11): no tiles are fetched until the user taps "Show map" or allows maps in Settings.
+        OnlineMapGate(Modifier.fillMaxWidth().height(mapHeight)) {
+        Box(Modifier.fillMaxSize().clipToBounds()) {
             PinMap(card.items, card.center, sel, interactive = false, Modifier.fillMaxSize().clipToBounds())
             // Covers the map so the list keeps scrolling over it; a tap opens the large map.
             Box(
@@ -106,6 +108,7 @@ fun PlacesCardView(card: PlacesCard, onAction: (CardAction) -> Unit, modifier: M
             ) {
                 Icon(PuIcons.Expand, null, tint = pu.text, modifier = Modifier.size(18.dp))
             }
+        }
         }
         card.items.forEachIndexed { i, place ->
             PlaceRow(i, place, i == sel, onSelect = { selected = i }, onAction)
