@@ -164,7 +164,32 @@ def setup(task, v, notes):
     return ok
 
 
+def own_dump():
+    """The screen as GOLOS's own service reads it (debug DEBUG_DUMP -> logcat PhoneUse), or "" when it cannot.
+
+    Preferred to `uiautomator dump`: UiAutomation without FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES (uiautomator has no
+    option for it) suspends every accessibility service while it is connected (K33, OTCHET-K33 п. 5.1)."""
+    e2e.sh("am broadcast -a com.phoneuse.DEBUG_DUMP")
+    time.sleep(2)
+    lines = e2e.adb("logcat", "-d", "-v", "raw", "-s", "PhoneUse:D", timeout=60).splitlines()
+    starts = [i for i, l in enumerate(lines) if l.startswith("app: ")]
+    if not starts:
+        return ""
+    body = []
+    for l in lines[starts[-1]:]:
+        if l.startswith("DEBUG_"):
+            break
+        body.append(l)
+    return "\n".join(body)
+
+
 def dump_screen(path):
+    own = own_dump()
+    if own:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(own)
+        return "\n".join(re.findall(r'"([^"]+)"', own))
+    # Fallback, only between runs: uiautomator suspends the accessibility service while it dumps.
     said = e2e.sh(f"uiautomator dump {DUMP}", timeout=90)
     xml = e2e.sh(f"cat {DUMP}") if "dumped to" in said else ""
     with open(path, "w", encoding="utf-8") as f:

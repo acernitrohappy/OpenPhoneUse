@@ -110,6 +110,13 @@ if [ "${K22_CONTROL:-}" = "1" ] && [ "$MODE" = "script" ]; then
     python3 -I "$HERE/../agent/agent_e2e.py" level-a "$OUT/k22" || true
 fi
 
+if [ "${SERVICE_PROBE:-}" = "1" ] && [ "$MODE" = "script" ]; then
+    # The accessibility service next to UiAutomation clients (service_probe.py): a, b1-b3, c, d.
+    echo "== Service probe"
+    [ -n "${PROBE_APK:-}" ] && [ -f "$PROBE_APK" ] && adb install -r "$PROBE_APK" 2>&1 | tail -1
+    python3 -I "$HERE/service_probe.py" "$OUT/probe" || true
+fi
+
 adb logcat -d -b crash > "$OUT/logs/logcat-crash.txt" 2>&1 || true
 if grep -A3 "FATAL EXCEPTION" "$OUT/logs/logcat-crash.txt" 2>/dev/null | grep -q "Process: $PKG\b"; then
     echo "fail" > "$OUT/results/v2-crashes.status"
