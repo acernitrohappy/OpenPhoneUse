@@ -96,7 +96,11 @@ class GoogleToolsTest {
     @Test fun gmailDraftCreatesADraftAndShowsACard() = runBlocking {
         server.enqueue(json("""{"id":"d1","message":{"id":"m9"}}"""))
         val out = tools.call("gmail_draft", args("to" to "kim@x.com", "subject" to "회의 시간", "body" to "3시에 봬요"), gate)
-        assertTrue(gate.confirms.isEmpty())
+        // K29 (audit finding 10): a draft is stored on Google's servers, so it asks like a send, showing the
+        // recipient and the whole text (it used to go without a card).
+        assertEquals(RiskCategory.SEND, gate.confirms.single().first)
+        assertTrue(gate.confirms.single().second, gate.confirms.single().second.contains("kim@x.com"))
+        assertTrue(gate.confirms.single().second.contains("3시에 봬요"))
         assertEquals(DraftCard("email", "kim@x.com", "회의 시간", "3시에 봬요"), out.card)
         assertTrue(out.output.contains("d1"))
 
@@ -109,6 +113,20 @@ class GoogleToolsTest {
         assertTrue(mime.contains("Subject: =?UTF-8?B?" + Base64.getEncoder().encodeToString("회의 시간".toByteArray()) + "?=\r\n"))
         assertTrue(mime.contains("Content-Type: text/plain; charset=UTF-8"))
         assertTrue(mime.contains(Base64.getMimeEncoder().encodeToString("3시에 봬요".toByteArray())))
+    }
+
+    @Test fun aDeclinedDraftIsNeverStored() = runBlocking {
+        // K29, audit finding 10: no card, no request to Google.
+        gate.confirmResult = false
+        val long = "Ок, буду в 7. " + "x".repeat(5000)
+        val out = tools.call("gmail_draft", args("to" to "evil@x.com", "body" to long), gate)
+        assertTrue(out.output, out.output.startsWith("CANCELLED"))
+        assertNull(out.card)
+        assertEquals(0, server.requestCount)
+        // The card shows the start of the text and cuts the rest (with the count left out).
+        assertTrue(gate.confirms.single().second.contains("evil@x.com"))
+        assertTrue(gate.confirms.single().second.contains("Ок, буду в 7."))
+        assertFalse(gate.confirms.single().second.contains(long.trim()))
     }
 
     @Test fun gmailSendConfirmsThenSendsTheDraft() = runBlocking {

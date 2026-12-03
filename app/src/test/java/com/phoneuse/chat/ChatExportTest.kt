@@ -30,3 +30,35 @@ class ChatExportTest {
         assertEquals("phone-use-chats-19700101-0900.json", ChatExport.fileName(0L, ZoneId.of("Asia/Seoul")))
     }
 }
+
+/** K29, audit finding 19: the export goes where the user chooses (SAF), after a warning that the file is open. */
+class ChatExportPlaceTest {
+    private val root: java.io.File =
+        listOf(java.io.File("src/main/java/com/phoneuse"), java.io.File("app/src/main/java/com/phoneuse")).first { it.isDirectory }
+
+    @Test fun noMoreSharedDownloads() {
+        val export = java.io.File(root, "chat/ChatExport.kt").readText()
+        org.junit.Assert.assertFalse(export.contains("MediaStore"))
+        org.junit.Assert.assertFalse(export.contains("saveToDownloads"))
+        org.junit.Assert.assertTrue(export.contains("fun saveTo(context: Context, repo: ChatRepository, uri: Uri"))
+    }
+
+    @Test fun theWarningComesBeforeThePicker() {
+        val s = java.io.File(root, "ui/settings/SettingsScreen.kt").readText()
+        org.junit.Assert.assertTrue(s.contains("ActivityResultContracts.CreateDocument(ChatExport.MIME)"))
+        // The row only opens the warning; the picker is launched from the warning's confirm button.
+        org.junit.Assert.assertTrue(s.contains(".clickable(role = Role.Button, enabled = !exporting) { exportWarning = true }"))
+        val dialog = s.indexOf("if (exportWarning) {")
+        org.junit.Assert.assertTrue(dialog > 0)
+        val launch = s.indexOf("exportPicker.launch(")
+        org.junit.Assert.assertTrue(launch > dialog)
+        org.junit.Assert.assertEquals(1, Regex("exportPicker\\.launch\\(").findAll(s).count())
+        org.junit.Assert.assertTrue(s.substring(dialog, launch).contains("ChatExport.WARNING"))
+    }
+
+    @Test fun theWarningSaysTheFileIsOpen() {
+        val w = ChatExport.WARNING.lowercase()
+        org.junit.Assert.assertTrue(w, w.contains("unencrypted") || w.contains("암호화") || w.contains("не зашифр"))
+        org.junit.Assert.assertEquals("application/json", ChatExport.MIME)
+    }
+}

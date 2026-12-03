@@ -36,8 +36,9 @@ import java.util.Base64
 
 /**
  * The Google connector's tools: gmail_search, gmail_read, gmail_draft, gmail_send, drive_search, drive_read_text.
- * gmail_draft only saves a draft (and shows the draft card); gmail_send always asks SEND first and then sends via
- * drafts.send, reusing the draft gmail_draft made for the same mail.
+ * gmail_draft asks SEND first (K29, audit finding 10: the draft is stored on Google's servers, recipient and text
+ * chosen by the model), then saves it and shows the draft card; gmail_send always asks SEND first and then sends
+ * via drafts.send, reusing the draft gmail_draft made for the same mail.
  */
 class GoogleTools(private val api: GoogleApi) {
     /** Drafts this process created, by (to, subject, body), so [send] sends that same draft. */
@@ -87,7 +88,7 @@ class GoogleTools(private val api: GoogleApi) {
                 val m = api.readMail(args.need("id"))
                 ok(GoogleApi.truncateText("From: ${m.from}\nTo: ${m.to}\nDate: ${m.date}\nSubject: ${m.subject}\n\n${m.body}"))
             }
-            "gmail_draft" -> draft(args.need("to"), args.str("subject").orEmpty(), args.need("body"))
+            "gmail_draft" -> draft(args.need("to"), args.str("subject").orEmpty(), args.need("body"), gate)
             "gmail_send" -> send(args.need("to"), args.str("subject").orEmpty(), args.need("body"), gate)
             "drive_search" -> {
                 val files = api.searchDrive(args.need("q"))
@@ -107,7 +108,12 @@ class GoogleTools(private val api: GoogleApi) {
         fail(e.message ?: e.toString())
     }
 
-    private suspend fun draft(to: String, subject: String, body: String): ToolResult {
+    private suspend fun draft(to: String, subject: String, body: String, gate: UserGate): ToolResult {
+        // Like a send: the user sees the recipient and the whole text before it is stored with Google.
+        val preview = bodyPreview(body)
+        if (!gate.confirm(RiskCategory.SEND, tr("Save a Gmail draft: $to · \"${subject.take(PREVIEW_CHARS)}\" — \"$preview\"", "Gmail 초안 저장: $to · \"${subject.take(PREVIEW_CHARS)}\" — \"$preview\""))) {
+            return ToolResult("CANCELLED by user", null, null, null)
+        }
         val id = api.createDraft(to, subject, body)
         synchronized(drafts) {
             drafts[Triple(to, subject, body)] = id
@@ -121,13 +127,7 @@ class GoogleTools(private val api: GoogleApi) {
     }
 
     private suspend fun send(to: String, subject: String, body: String, gate: UserGate): ToolResult {
-        // The whole body: the user approves exactly what is sent (an injected mail could hide a payload past a cut).
-        val flat = body.replace(Regex("\\s+"), " ").trim()
-        val preview = if (flat.length <= BODY_PREVIEW_CHARS) {
-            flat
-        } else {
-            flat.take(BODY_PREVIEW_CHARS) + tr("… (${flat.length - BODY_PREVIEW_CHARS} more characters)", "… (${flat.length - BODY_PREVIEW_CHARS}자 더 있음)")
-        }
+        val preview = bodyPreview(body)
         if (!gate.confirm(RiskCategory.SEND, tr("Send mail: $to · \"${subject.take(PREVIEW_CHARS)}\" — \"$preview\"", "메일 보내기: $to · \"${subject.take(PREVIEW_CHARS)}\" — \"$preview\""))) {
             return ToolResult("CANCELLED by user", null, null, null)
         }
@@ -135,6 +135,16 @@ class GoogleTools(private val api: GoogleApi) {
         val draftId = synchronized(drafts) { drafts.remove(key) } ?: api.createDraft(to, subject, body)
         val messageId = api.sendDraft(draftId)
         return ok("OK: 메일을 보냈어요${messageId?.let { " (message_id $it)" }.orEmpty()}")
+    }
+
+    /** The whole body: the user approves exactly what is sent (an injected mail could hide a payload past a cut). */
+    private fun bodyPreview(body: String): String {
+        val flat = body.replace(Regex("\\s+"), " ").trim()
+        return if (flat.length <= BODY_PREVIEW_CHARS) {
+            flat
+        } else {
+            flat.take(BODY_PREVIEW_CHARS) + tr("… (${flat.length - BODY_PREVIEW_CHARS} more characters)", "… (${flat.length - BODY_PREVIEW_CHARS}자 더 있음)")
+        }
     }
 
     private fun ok(output: String) = ToolResult(output, null, null, null)
@@ -149,14 +159,17 @@ class GoogleTools(private val api: GoogleApi) {
 
     private fun JsonObject.need(key: String): String = str(key)?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("$key required")
 
-    private companion object {
-        const val MAX_DRAFTS = 20
-        const val PREVIEW_CHARS = 60
+    companion object {
+        /** Tools that show their own confirmation card before anything is stored or sent. */
+        val ASKS_FIRST: Set<String> = setOf("gmail_draft", "gmail_send")
+
+        private const val MAX_DRAFTS = 20
+        private const val PREVIEW_CHARS = 60
 
         /** A mail body longer than this is shown cut, with the count of characters left out. */
-        const val BODY_PREVIEW_CHARS = 4_000
+        private const val BODY_PREVIEW_CHARS = 4_000
 
-        fun spec(name: String, description: String, vararg props: Pair<String, String>) = ToolSpec(
+        private fun spec(name: String, description: String, vararg props: Pair<String, String>) = ToolSpec(
             name,
             "[Google connector] $description",
             buildJsonObject {

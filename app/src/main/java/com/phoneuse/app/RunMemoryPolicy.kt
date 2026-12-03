@@ -19,6 +19,12 @@ data class RunMemoryPolicy(
     /** remember/forget stay in the tool list (refused when not allowed), so card runs keep the prompt cache. */
     val offerRemember: Boolean = remember,
     val offerForget: Boolean = forget,
+    /**
+     * Audit 0.2 finding 9: earlier app tips go into the model input only in a run on the phone. A tip's task and
+     * steps come from local runs (contact names, what was done), and local history never reaches a cloud model.
+     * A cloud run still records new tips (on the phone), it just gets none.
+     */
+    val tipHints: Boolean = false,
 ) {
     fun access(
         store: MemoryStore,
@@ -37,7 +43,7 @@ data class RunMemoryPolicy(
     )
 
     companion object {
-        fun of(memoryOn: Boolean, autoRemember: Boolean, source: Source): RunMemoryPolicy {
+        fun of(memoryOn: Boolean, autoRemember: Boolean, source: Source, onPhone: Boolean = false): RunMemoryPolicy {
             val userWords = source != Source.CARD && source != Source.ROUTINE
             return RunMemoryPolicy(
                 inject = memoryOn,
@@ -47,6 +53,7 @@ data class RunMemoryPolicy(
                 appTips = memoryOn,
                 offerRemember = memoryOn && autoRemember,
                 offerForget = memoryOn,
+                tipHints = memoryOn && onPhone,
             )
         }
     }

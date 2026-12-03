@@ -43,6 +43,7 @@ import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.cards.OsmAttribution
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.cards.OnlineMapGate
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
@@ -57,8 +58,10 @@ import kotlin.math.ln
 fun RadiusMap(lat: Double, lng: Double, radiusM: Int, modifier: Modifier = Modifier) {
     val dark = pu.dark
     val accent = pu.accent.toArgb()
+    // K29 (audit finding 11): no tiles are fetched until the user taps "Show map" or allows maps in Settings.
+    OnlineMapGate(modifier) {
     // osmdroid draws its tiles past the view's own bounds, over the card's title and rows, unless the box clips.
-    Box(modifier.clipToBounds()) {
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         AndroidView(
             factory = { ctx ->
                 MapView(ctx).apply {
@@ -101,6 +104,7 @@ fun RadiusMap(lat: Double, lng: Double, radiusM: Int, modifier: Modifier = Modif
             modifier = Modifier.fillMaxSize(),
         )
         OsmAttribution(Modifier.align(Alignment.BottomStart))
+    }
     }
 }
 

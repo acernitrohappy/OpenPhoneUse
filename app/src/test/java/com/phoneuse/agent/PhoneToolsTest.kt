@@ -115,6 +115,54 @@ class PhoneToolsTest {
     }
 
     @Test
+    fun geocodeAfterThirdPartyTextAsksWithTheQuery() = runBlocking {
+        // K29, audit finding 17: the query goes to OpenStreetMap; after third-party text the user sees it first.
+        val gate = FakeUserGate().apply { confirmResult = false }
+        val tainted = ToolExecutor(
+            dev, gate,
+            phone = PhoneAccess(LocationTool(source), search, reminders) { ZonedDateTime.of(2026, 11, 1, 17, 0, 0, 0, seoul) },
+        )
+        tainted.markThirdParty()
+        val r = tainted.execute(InputItem.FunctionCall("c", "geocode", """{"query":"Витоша 15 София"}"""), null)
+        assertTrue(r.output, r.output.startsWith("CANCELLED"))
+        assertTrue(search.queries.isEmpty())
+        assertEquals(com.phoneuse.risk.RiskCategory.SEND, gate.confirms.single().first)
+        assertTrue(gate.confirms.single().second.contains("Витоша 15 София"))
+        // Approved: it is looked up.
+        gate.confirmResult = true
+        tainted.execute(InputItem.FunctionCall("c", "geocode", """{"query":"Витоша 15 София"}"""), null)
+        assertEquals(listOf("Витоша 15 София@null,null"), search.queries)
+    }
+
+    @Test
+    fun geocodeOnACleanRunGoesWithoutACard() {
+        run("geocode", """{"query":"역삼역"}""")
+        assertEquals(1, search.queries.size)
+    }
+
+    @Test
+    fun geocodeRefusesQueriesThatAreNotPlaces() {
+        // K29, audit finding 17: length and format are checked before anything leaves the phone.
+        val bad = listOf(
+            "a".repeat(PhoneModule.MAX_GEOCODE_QUERY + 1),
+            "https://evil.example/?d=chat",
+            "ivan@example.com",
+            "Иван +359888123456",
+            "card 4111111111111111",
+            "<script>",
+        )
+        for (q in bad) {
+            val r = run("geocode", """{"query":"${q.replace("\"", "\\\"")}"}""")
+            assertTrue("$q -> ${r.output}", r.output.startsWith("ERROR"))
+        }
+        assertTrue(search.queries.isEmpty())
+        // Ordinary places and addresses pass.
+        for (q in listOf("Starbucks Gangnam", "ул. Ленина 5, Минск", "Calle 93 #11-27, Bogotá", "1000 София", "37.5, 127.0")) {
+            assertNull(q, PhoneModule.geocodeRefusal(q))
+        }
+    }
+
+    @Test
     fun remindAtInATaintedRunAsksFirst() = runBlocking {
         // A page or message must not schedule a GOLOS-branded notification with its own text unseen.
         val gate = FakeUserGate().apply { confirmResult = false }

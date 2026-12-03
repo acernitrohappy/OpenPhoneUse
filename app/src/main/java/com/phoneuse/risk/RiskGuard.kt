@@ -374,6 +374,16 @@ object RiskGuard {
         "com.viber.voip", "org.thoughtcrime.securesms", // Viber, Signal
         "com.google.android.apps.messaging", "com.samsung.android.messaging", // Google Messages, Samsung Messages
         "com.google.android.gm", "com.microsoft.office.outlook", // Gmail, Outlook
+        // K29 (audit finding 13). Package names as published in Google Play / RuStore; the send buttons' own view ids
+        // could not be confirmed without the phones, so these apps get the same id rule as the others (an id with a
+        // "send" part) and the short send label ("Send", "Отправить"): both catch an unlabeled send icon, which the
+        // row heuristic alone may miss.
+        "com.facebook.orca", // Facebook Messenger
+        "com.instagram.android", // Instagram (Direct)
+        "com.discord", // Discord
+        "com.slack", // Slack (published as com.Slack; matched lowercased)
+        "com.vkontakte.android", "com.vk.im", // VK, VK Messenger
+        "ru.oneme.app", // MAX
     )
 
     /** A label short enough to be a button's own name, not a message bubble that mentions sending. */

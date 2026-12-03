@@ -233,6 +233,13 @@ class SettingsStore internal constructor(
      */
     val cloudAllowed: Flow<Boolean> = store.data.map { it[CLOUD_ALLOWED] ?: false }
 
+    /**
+     * Settings "Maps from the internet" (K29, audit finding 11): off by default. While off, a places card or a
+     * routine's area shows no map until the user taps "Show map" on it (tiles come from tile.openstreetmap.org,
+     * which sees the area, the IP and the app). On, maps load by themselves.
+     */
+    val mapsOnline: Flow<Boolean> = store.data.map { it[MAPS_ONLINE] ?: MAPS_ONLINE_DEFAULT }
+
     val notificationsAsked: Flow<Boolean> = store.data.map { it[NOTIF_ASKED] ?: false }
 
     suspend fun markNotificationsAsked() {
@@ -469,6 +476,10 @@ class SettingsStore internal constructor(
         store.edit { it[CLOUD_ALLOWED] = v }
     }
 
+    suspend fun setMapsOnline(v: Boolean) {
+        store.edit { it[MAPS_ONLINE] = v }
+    }
+
     // Keystore AES-GCM is a Binder call (keystore2 / StrongBox): never on the caller's thread, which may be Main.
     private suspend fun openSecret(sealed: String): String? = withContext(Dispatchers.IO) { secrets.open(sealed) }
 
@@ -489,6 +500,8 @@ class SettingsStore internal constructor(
         const val DEFAULT_FAST_MODE = true
         /** "Only local voice" until the user turns it off (K20, audit finding 5). */
         const val LOCAL_VOICE_ONLY_DEFAULT = true
+        /** Maps load tiles from the internet only after a tap, until the user turns this on (K29, audit finding 11). */
+        const val MAPS_ONLINE_DEFAULT = false
         /** Dictation follows the device language until the user picks one. */
         val DEFAULT_VOICE_LANGUAGE: VoiceLanguage = VoiceLanguage.SYSTEM
         /** The lighter preset routines use when "루틴은 가벼운 모델로" is on. */
@@ -553,6 +566,7 @@ class SettingsStore internal constructor(
         private val APP_LANGUAGE = stringPreferencesKey("app_language")
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
         private val CLOUD_ALLOWED = booleanPreferencesKey("cloud_allowed")
+        private val MAPS_ONLINE = booleanPreferencesKey("maps_online")
 
         private inline fun <reified E : Enum<E>> enumOf(name: String?, default: E): E =
             name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default

@@ -721,7 +721,7 @@ private fun AppRoot(
             connectorsSummary = connectorsSummary,
             onOpenDigest = { openDigest(Screen.SETTINGS) },
             onOpenNudges = { screen = Screen.NUDGES },
-            onExport = { com.phoneuse.chat.ChatExport.saveToDownloads(context, AppGraph.chats) },
+            onExport = { uri -> com.phoneuse.chat.ChatExport.saveTo(context, AppGraph.chats, uri) },
             countExpired = { days -> AppGraph.expiredConversations(days) },
         )
 

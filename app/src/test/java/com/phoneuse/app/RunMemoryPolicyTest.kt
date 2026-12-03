@@ -60,4 +60,17 @@ class RunMemoryPolicyTest {
         assertFalse(noAuto.remember)
         assertTrue(noAuto.forget)
     }
+
+    @Test fun appTipsReachTheModelOnlyOnThePhone() {
+        // K29, audit finding 9: tips from local runs never go into a cloud model's input.
+        val user = Source.entries.first { it != Source.CARD && it != Source.ROUTINE }
+        val cloud = RunMemoryPolicy.of(memoryOn = true, autoRemember = true, source = user, onPhone = false)
+        assertTrue(cloud.appTips) // still recorded
+        assertFalse(cloud.tipHints)
+        val local = RunMemoryPolicy.of(memoryOn = true, autoRemember = true, source = user, onPhone = true)
+        assertTrue(local.appTips && local.tipHints)
+        assertFalse(RunMemoryPolicy.of(memoryOn = false, autoRemember = true, source = user, onPhone = true).tipHints)
+        // Without saying where the run is, no hints: the safe default.
+        assertFalse(RunMemoryPolicy.of(memoryOn = true, autoRemember = true, source = user).tipHints)
+    }
 }

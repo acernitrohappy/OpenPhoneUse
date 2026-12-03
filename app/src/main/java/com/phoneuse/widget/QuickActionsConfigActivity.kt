@@ -1,6 +1,7 @@
 package com.phoneuse.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -46,6 +47,7 @@ import androidx.compose.material3.Icon
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.ThemeMode
 import com.phoneuse.i18n.tr
+import com.phoneuse.ui.LaunchToken
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PhoneUseTheme
@@ -66,9 +68,18 @@ class QuickActionsConfigActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        // Exported for the launcher: only configure a widget that really is one of ours.
-        val owner = AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider?.packageName
-        if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID || owner != packageName) {
+        // Exported for the launcher (K29, audit finding 21): only configure a widget id that AppWidgetManager says is
+        // a quick-actions grid of ours, or open from our own pencil (signed with the install's LaunchToken).
+        val provider = if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            null
+        } else {
+            runCatching { AppWidgetManager.getInstance(this).getAppWidgetInfo(widgetId)?.provider }.getOrNull()
+        }
+        val pencil = runCatching {
+            LaunchToken.of(this).verify(LaunchToken.widgetAction(QuickActionsConfigAccess.PENCIL), intent.getStringExtra(LaunchToken.EXTRA))
+        }.getOrDefault(false)
+        val ours = ComponentName(this, QuickActionsWidgetReceiver::class.java)
+        if (!QuickActionsConfigAccess.allowed(widgetId, provider?.flattenToString(), ours.flattenToString(), pencil)) {
             setResult(RESULT_CANCELED)
             finish()
             return
@@ -101,6 +112,24 @@ class QuickActionsConfigActivity : ComponentActivity() {
         setResult(RESULT_OK, result())
         finish()
     }
+}
+
+/** Who may open the tile editor (K29, audit finding 21); pure, so the rule is tested without a launcher. */
+object QuickActionsConfigAccess {
+    /** The signed action of the widget's own pencil button. */
+    const val PENCIL = "edit-tiles"
+
+    /** AppWidgetManager.INVALID_APPWIDGET_ID. */
+    const val INVALID_ID = 0
+
+    /**
+     * [widgetId] is the intent's EXTRA_APPWIDGET_ID, [provider] the provider AppWidgetManager reports for it (as a
+     * flattened component name, null when it knows none), [ours] the quick-actions receiver. Allowed: our pencil
+     * ([pencil] = its LaunchToken checked out), or a valid id whose provider is exactly [ours] (another app's
+     * widget, another widget of ours or a made-up id are not).
+     */
+    fun allowed(widgetId: Int, provider: String?, ours: String, pencil: Boolean): Boolean =
+        pencil || (widgetId != INVALID_ID && provider != null && provider == ours)
 }
 
 @Composable

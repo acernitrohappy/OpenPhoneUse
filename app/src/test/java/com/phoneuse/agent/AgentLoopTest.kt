@@ -652,8 +652,41 @@ class AgentLoopTest {
         assertTrue(model.inputs[0].any { it is InputItem.UserText && it.text.startsWith("[앱 조작 요령 · com.app]") })
         val done = events.filterIsInstance<AgentEvent.DeviceTaskDone>().single()
         assertEquals("com.app", done.packageName)
-        assertEquals(listOf("탭: A", "탭: A"), done.actions)
+        // K29 (audit finding 9): the step keeps the element's kind, not its label "A".
+        assertEquals(listOf("탭: Button", "탭: Button"), done.actions)
         assertTrue(events.indexOf(done) < events.indexOfFirst { it is AgentEvent.Finished })
+    }
+
+    @Test fun tipStepsKeepTheRoleNotTheContactName() = runTest {
+        // K29, audit finding 9: "tap: Мама Оля" must not be stored; the view id (or kind) is kept instead.
+        val contact = UiNode(
+            windowId = 0, path = listOf(1), className = "android.widget.TextView", text = "Мама Оля",
+            contentDescription = "Мама Оля, фото", hint = null, viewId = "org.telegram:id/dialog_name",
+            bounds = Bounds(100, 100, 900, 200), clickable = true,
+        )
+        val noId = UiNode(
+            windowId = 0, path = listOf(2), className = "android.widget.LinearLayout", text = "Иван Петров",
+            contentDescription = null, hint = null, viewId = null,
+            bounds = Bounds(100, 300, 900, 400), clickable = true,
+        )
+        val box = UiNode(
+            windowId = 0, path = listOf(3), className = "android.widget.EditText", text = null,
+            contentDescription = "Чат с Мама Оля", hint = null, viewId = null,
+            bounds = Bounds(100, 500, 900, 600), clickable = true, editable = true,
+        )
+        val screen = ScreenSnapshot("com.example.chat", 1080, 2400, listOf(contact, noId, box))
+        val model = FakeModelClient(
+            listOf(
+                turn(call("tap", """{"index":1}""")),
+                turn(call("long_press", """{"index":2}""")),
+                turn(call("type_text", """{"index":3,"text":"буду в 7"}""")),
+                turn(call("finish", """{"summary":"Готово."}""")),
+            ),
+        )
+        val loop = AgentLoop(model, ToolExecutor(FakeDeviceController(listOf(screen)), FakeUserGate()), SteeringQueue(), appTips = { null }, checkResults = false)
+        val done = loop.run(emptyList(), "t", observeFirst = true).toList().filterIsInstance<AgentEvent.DeviceTaskDone>().single()
+        assertEquals(listOf("탭: dialog_name", "길게 누르기: LinearLayout", "입력"), done.actions)
+        assertTrue(done.toString(), done.actions.none { "Мама" in it || "Иван" in it || "буду" in it })
     }
 
     @Test fun failedFinishIsNotATip() = runTest {
