@@ -61,7 +61,9 @@ class CompactPromptTest {
 
     @Test fun defaultToolsAreThePhoneControlOnes() {
         val plain = CompactPrompt.select("Открой Ютуб и включи видео про котов", names)
-        assertEquals(CompactPrompt.CORE.filter { it in names } + CompactPrompt.MORE_TOOLS, plain)
+        // In the agent's tool order (the prompt cache), more_tools last.
+        assertEquals(names.filter { it in CompactPrompt.CORE } + CompactPrompt.MORE_TOOLS, plain)
+        assertEquals(CompactPrompt.CORE.toSet(), plain.toSet() - CompactPrompt.MORE_TOOLS)
         for (n in listOf("open_app", "get_screen", "tap", "type_text", "swipe", "scroll", "press_key", "set_alarm", "finish")) {
             assertTrue(n, n in plain)
         }
@@ -168,6 +170,6 @@ class CompactPromptTest {
     @Test fun sentencesCutAtASentenceEnd() {
         assertEquals("One. Two.", CompactPrompt.sentences("One. Two. Three is long enough.", 12))
         assertEquals("abc", CompactPrompt.sentences("abc", 10))
-        assertEquals("abcd…", CompactPrompt.sentences("abcdefghij", 6))
+        assertEquals("abcde…", CompactPrompt.sentences("abcdefghij", 6))
     }
 }

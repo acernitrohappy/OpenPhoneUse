@@ -46,7 +46,7 @@ import java.util.concurrent.TimeUnit
  *   load    script64=<base64 JSON>  the scripted model (ScriptedModel.kt) becomes the "local model" of the next runs
  *   bridge  base=<url> model=<name> a model server (Ollama on the emulator's host) stands in as the "local model"
  *           (both take prompt=auto|compact|full, GOLOS K31 Settings "Instruction"; load defaults to full, as in K22,
- *           bridge to auto, which is compact for this "local model")
+ *           bridge to auto, which is compact for this "local model"; bridge also takes timeout_min=<minutes per request>)
  *   run     task64=<base64 text>    starts a task as if typed in a new conversation; its end and reply go to the journal
  *   status                          writes whether the accessibility service is connected and a run is going
  *   clear                           back to the app's own local model
@@ -93,9 +93,10 @@ object E2eHarness {
                 val prompt = promptMode(intent, InstructionMode.AUTO)
                 AppGraph.settings.setInstructionMode(prompt)
                 // A small model on the CI runner's CPU takes minutes for a long prompt: far longer than the app's own timeouts.
+                val timeoutMin = intent.getStringExtra("timeout_min")?.toLongOrNull()?.coerceIn(1L, 120L) ?: BRIDGE_TIMEOUT_MIN
                 val http = AppGraph.http.newBuilder()
-                    .readTimeout(BRIDGE_TIMEOUT_MIN, TimeUnit.MINUTES)
-                    .callTimeout(BRIDGE_TIMEOUT_MIN, TimeUnit.MINUTES)
+                    .readTimeout(timeoutMin, TimeUnit.MINUTES)
+                    .callTimeout(timeoutMin, TimeUnit.MINUTES)
                     .apply { if (intent.getStringExtra("strip_effort") != "false") addInterceptor(Interceptor { stripEffort(it) }) }
                     .build()
                 useAsLocal { TimedClient(ChatCompletionsClient(ModelProviders.compatibleEndpoint(base), "", options(model), http)) { write(app, it) } }

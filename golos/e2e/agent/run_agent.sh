@@ -4,6 +4,7 @@
 #
 #   bash golos/e2e/agent/run_agent.sh <debug.apk> <output dir> level-a
 #   bash golos/e2e/agent/run_agent.sh <debug.apk> <output dir> level-b <base url> <model> [minutes]
+#   bash golos/e2e/agent/run_agent.sh <debug.apk> <output dir> compare --models M --modes compact,full ...  (GOLOS K31)
 #
 # The APK must be a debug build made with -Pgolos.trace=true (the engine's action journal, logcat tag PU_TRACE).
 # Steps: locale ru-RU -> install -> accessibility service on -> the debug hook answers -> a look at the contacts and
@@ -120,7 +121,12 @@ endlog
 
 log "Agent scenarios ($LEVEL)"
 shift 3
-python3 -I "$HERE/agent_e2e.py" "$LEVEL" "$OUT" "$@"
+if [ "$LEVEL" = compare ]; then
+    # GOLOS K31: the model comparison stand (bench/compare_models.py), same device preparation as above.
+    python3 -I "$HERE/../../../bench/compare_models.py" --out "$OUT/compare" "$@"
+else
+    python3 -I "$HERE/agent_e2e.py" "$LEVEL" "$OUT" "$@"
+fi
 rc=$?
 endlog
 

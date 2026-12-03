@@ -1,0 +1,181 @@
+name: GOLOS model bench
+
+# GOLOS K31: the model comparison stand (bench/compare_models.py) on an Android emulator. The same tasks (agent e2e
+# scenarios 1-8 in free wording and five new multi-step tasks) on small Ollama models running on the runner's CPU,
+# each with the compact and the full agent instruction (Settings "Instruction"). One job per model x instruction,
+# each with its own emulator; the last job merges their tables into one. A measurement, not a pass mark: a job is red
+# only when the stand itself could not run. GOLOS build (golos-build.yml) stays the build of record.
+
+on:
+  push:
+    branches: ['golos/k31-*']
+    # Only what changes the measurement: the app, the stand, the e2e hooks, this file. A report alone runs nothing.
+    paths:
+      - 'app/**'
+      - 'bench/compare_models.py'
+      - 'bench/test_compare_models.py'
+      - 'golos/e2e/agent/**'
+      - '.github/workflows/golos-model-bench.yml'
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Ollama models, comma-separated
+        default: 'qwen2.5:3b,qwen3:4b,gemma3:4b'
+      modes:
+        description: Instruction modes, comma-separated (compact, full)
+        default: 'compact,full'
+
+concurrency:
+  group: golos-model-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Ollama (MIT, ollama/ollama), pinned as in golos-agent-e2e.yml; the archive is checked against GitHub's SHA-256 digest.
+  OLLAMA_VERSION: 'v0.12.11'
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          MODELS: ${{ inputs.models || 'qwen2.5:3b,qwen3:4b,gemma3:4b' }}
+          MODES: ${{ inputs.modes || 'compact,full' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          models = [m.strip() for m in os.environ["MODELS"].split(",") if re.fullmatch(r"[A-Za-z0-9._:/-]+", m.strip())]
+          modes = [m.strip() for m in os.environ["MODES"].split(",") if m.strip() in ("compact", "full", "auto")]
+          print("matrix=" + json.dumps({"include": [{"model": a, "mode": b} for a in models for b in modes]}))
+          PY
+
+  bench:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: bench ${{ matrix.model }} ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Self-test of the stand
+        run: python3 -I bench/test_compare_models.py
+
+      # golos.trace: the engine logs each tool call it ran (logcat PU_TRACE), which the stand's checks read.
+      - name: Debug build with the action journal
+        run: |
+          ./gradlew assembleDebug -Pgolos.trace=true --console=plain
+          mkdir -p out
+          cp "$(ls app/build/outputs/apk/debug/*.apk | head -1)" out/GOLOS-debug-trace.apk
+
+      - name: Install Ollama (pinned version, SHA-256 checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=ollama-linux-amd64.tgz
+          digest=$(gh api "repos/ollama/ollama/releases/tags/${OLLAMA_VERSION}" --jq ".assets[] | select(.name == \"$asset\") | .digest // \"\"")
+          echo "GitHub asset digest: ${digest:-none}"
+          test -n "$digest"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$asset" "https://github.com/ollama/ollama/releases/download/${OLLAMA_VERSION}/$asset"
+          echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ollama"
+          tar -C "$RUNNER_TEMP/ollama" -xzf "$RUNNER_TEMP/$asset"
+          rm -f "$RUNNER_TEMP/$asset"
+          echo "$RUNNER_TEMP/ollama/bin" >> "$GITHUB_PATH"
+
+      - name: Start Ollama and pull the model
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          # Loopback only: the emulator reaches it as 10.0.2.2. A context large enough for the full prompt.
+          OLLAMA_HOST=127.0.0.1:11434 OLLAMA_CONTEXT_LENGTH=32768 OLLAMA_NUM_PARALLEL=1 OLLAMA_KEEP_ALIVE=-1 \
+            nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 2; done
+          ollama pull "$MODEL"
+          ollama show "$MODEL" | head -30
+          time curl -fsS http://127.0.0.1:11434/api/generate -d "{\"model\":\"$MODEL\",\"prompt\":\"ok\",\"stream\":false}" | head -c 300; echo
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator run, model bench (API 34, x86_64)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 2
+          ram-size: 4096M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          disable-spellchecker: true
+          script: bash golos/e2e/agent/run_agent.sh out/GOLOS-debug-trace.apk bench-out compare --models ${{ matrix.model }} --modes ${{ matrix.mode }} --base http://10.0.2.2:11434/v1/ --minutes 12 --request-minutes 25 --warmup-minutes 45
+
+      - name: Table
+        if: always()
+        run: |
+          cp "$RUNNER_TEMP/ollama.log" bench-out/ollama.log 2>/dev/null || true
+          cat bench-out/compare/COMPARE.md 2>/dev/null || echo "no table"
+          cat bench-out/compare/COMPARE.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Artifact name
+        if: always()
+        id: name
+        env:
+          COMBO: ${{ matrix.model }}-${{ matrix.mode }}
+        run: echo "name=GOLOS-bench-$(echo "$COMBO" | tr -c 'A-Za-z0-9._\n-' '_')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload journals and table
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.name.outputs.name }}-${{ github.run_number }}
+          path: bench-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  merge:
+    needs: bench
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: One table for all models and instructions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          mkdir -p parts
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'GOLOS-bench-*' --dir parts || true
+          python3 -I bench/compare_models.py --merge parts --out compare | tee compare.txt
+          cat compare/COMPARE.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Upload the merged table
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GOLOS-bench-merged-${{ github.run_number }}
+          path: compare/
+          if-no-files-found: warn
+          retention-days: 30
