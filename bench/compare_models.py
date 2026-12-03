@@ -388,7 +388,7 @@ def home(v):
     for app in (v.get("CONTACTS"), v.get("SMS"), "com.android.settings", "com.google.android.deskclock"):
         if app:
             e2e.sh("am force-stop " + app)
-    e2e.sh(f"am start -n {e2e.PKG}/.ui.MainActivity")
+    e2e.sh(f"am start -n {e2e.PKG}/com.phoneuse.ui.MainActivity")
     time.sleep(2)
 
 
@@ -561,9 +561,9 @@ def prepare(apk):
     print(f"installing {apk}", flush=True)
     print(e2e.adb("install", "-r", "-g", apk, timeout=300), flush=True)
     e2e.sh(f"pm grant {e2e.PKG} android.permission.POST_NOTIFICATIONS")
-    e2e.sh(f"am start -W -n {e2e.PKG}/.ui.MainActivity")
+    e2e.sh(f"am start -W -n {e2e.PKG}/com.phoneuse.ui.MainActivity")
     time.sleep(4)
-    e2e.sh(f"settings put secure enabled_accessibility_services {e2e.PKG}/{e2e.PKG}.service.PhoneUseAccessibilityService")
+    e2e.sh(f"settings put secure enabled_accessibility_services {e2e.PKG}/com.phoneuse.service.PhoneUseAccessibilityService")
     e2e.sh("settings put secure accessibility_enabled 1")
     for _ in range(30):
         e2e.hook("status")

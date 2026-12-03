@@ -72,12 +72,13 @@ for app in com.google.android.apps.messaging com.android.messaging com.google.an
 done
 adb logcat -G 16M >/dev/null 2>&1 || true
 # The first start (app process, database) outside of any scenario.
-sh_ am start -W -n "$PKG/.ui.MainActivity" >/dev/null 2>&1 || true
+sh_ am start -W -n "$PKG/com.phoneuse.ui.MainActivity" >/dev/null 2>&1 || true
 sleep 5
 endlog
 
 log "Accessibility service"
-sh_ settings put secure enabled_accessibility_services "$PKG/$PKG.service.PhoneUseAccessibilityService"
+# K25 changed the application id, not the classes: the service is still com.phoneuse.service.* (fixed in K31).
+sh_ settings put secure enabled_accessibility_services "$PKG/com.phoneuse.service.PhoneUseAccessibilityService"
 sh_ settings put secure accessibility_enabled 1
 journal=/sdcard/Android/data/$PKG/files/k22/journal.jsonl
 connected=0

@@ -51,7 +51,9 @@ jobs:
           import json, os, re
           models = [m.strip() for m in os.environ["MODELS"].split(",") if re.fullmatch(r"[A-Za-z0-9._:/-]+", m.strip())]
           modes = [m.strip() for m in os.environ["MODES"].split(",") if m.strip() in ("compact", "full", "auto")]
-          print("matrix=" + json.dumps({"include": [{"model": a, "mode": b} for a in models for b in modes]}))
+          # gemma3 needs a newer Ollama than the pinned one (pull answers 412): the latest release, digest-checked too.
+          pick = lambda m: "latest" if m.startswith("gemma") else os.environ["OLLAMA_VERSION"]
+          print("matrix=" + json.dumps({"include": [{"model": a, "mode": b, "ollama": pick(a)} for a in models for b in modes]}))
           PY
 
   bench:
@@ -83,16 +85,26 @@ jobs:
       - name: Install Ollama (pinned version, SHA-256 checked)
         env:
           GH_TOKEN: ${{ github.token }}
+          WANT: ${{ matrix.ollama }}
         run: |
           set -euo pipefail
-          asset=ollama-linux-amd64.tgz
-          digest=$(gh api "repos/ollama/ollama/releases/tags/${OLLAMA_VERSION}" --jq ".assets[] | select(.name == \"$asset\") | .digest // \"\"")
-          echo "GitHub asset digest: ${digest:-none}"
+          ver="$WANT"
+          if [ "$ver" = latest ]; then ver=$(gh api repos/ollama/ollama/releases/latest --jq .tag_name); fi
+          echo "Ollama $ver"
+          # Older releases ship a .tgz, newer ones a .tar.zst.
+          for asset in ollama-linux-amd64.tgz ollama-linux-amd64.tar.zst; do
+            digest=$(gh api "repos/ollama/ollama/releases/tags/${ver}" --jq ".assets[] | select(.name == \"$asset\") | .digest // \"\"")
+            [ -n "$digest" ] && break
+          done
+          echo "asset $asset, GitHub digest: ${digest:-none}"
           test -n "$digest"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$asset" "https://github.com/ollama/ollama/releases/download/${OLLAMA_VERSION}/$asset"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$asset" "https://github.com/ollama/ollama/releases/download/${ver}/$asset"
           echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/ollama"
-          tar -C "$RUNNER_TEMP/ollama" -xzf "$RUNNER_TEMP/$asset"
+          case "$asset" in
+            *.tgz) tar -C "$RUNNER_TEMP/ollama" -xzf "$RUNNER_TEMP/$asset" ;;
+            *) tar -C "$RUNNER_TEMP/ollama" --use-compress-program=unzstd -xf "$RUNNER_TEMP/$asset" ;;
+          esac
           rm -f "$RUNNER_TEMP/$asset"
           echo "$RUNNER_TEMP/ollama/bin" >> "$GITHUB_PATH"
 
