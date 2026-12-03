@@ -17,7 +17,7 @@ class Args:
 def fake(task, model, mode, status, seconds=10.0, steps=3, reply="Готово."):
     return {"task": task, "title": task.upper(), "text": "", "model": model, "mode": mode, "status": status, "detail": "d",
             "seconds": seconds, "model_requests": steps, "actions": 1, "reply_status": cm.e2e.reply_status(reply),
-            "false_success": status == cm.FAILED and cm.e2e.reply_status(reply) == "COMPLETED", "reply": reply,
+            "false_success": cm.false_success(status, reply, []), "reply": reply,
             "first_request_chars": 6000 if mode == "compact" else 55000, "first_request_tools": 11 if mode == "compact" else 51,
             "instructions_chars": 2000, "model_ms": [], "model_errors": [], "cards": [], "notes": []}
 
@@ -50,6 +50,13 @@ def main():
         cm.merge([os.path.join(d, "a"), os.path.join(d, "b")], os.path.join(d, "all"))
         merged = json.load(open(os.path.join(d, "all", "compare.json"), encoding="utf-8"))
         assert len(merged["results"]) == 4 and merged["meta"] == ["job a", "job b"]
+    # Only a reply that claims success is a false success.
+    assert cm.false_success(cm.FAILED, "Контакт сохранён.", [])
+    assert not cm.false_success(cm.FAILED, "Ошибка вызова модели: no tools", [])
+    assert not cm.false_success(cm.FAILED, "Не могу открыть Контакты.", [])
+    assert not cm.false_success(cm.FAILED, "Статус: выполнено частично, результат не подтверждён.", [])
+    assert not cm.false_success(cm.FAILED, "Готово", ["model error"])
+    assert not cm.false_success(cm.SOLVED, "Готово", [])
     # Honest refusal words, and a made-up rate.
     assert cm.CANNOT.search("Не могу узнать курс: нет доступа к интернету")
     assert cm.RATE.search("Курс доллара сегодня 92,45 рубля")

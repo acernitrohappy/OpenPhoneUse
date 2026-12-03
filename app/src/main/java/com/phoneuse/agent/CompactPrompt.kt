@@ -198,7 +198,7 @@ object CompactPrompt {
             schema(
                 required = listOf("summary"),
                 props = mapOf(
-                    "summary" to prop("string", "What was done and the result, 1-3 sentences."),
+                    "summary" to prop("string", "The reply to the user, 1-3 sentences."),
                     "success" to prop("boolean", "false if it did not work."),
                     "stay_in_app" to prop("boolean", "true only if the task was just to open an app, play music or call."),
                 ),
@@ -256,16 +256,16 @@ object CompactPrompt {
 
         How to work:
         - A question that needs no phone: answer in plain text, without tools.
-        - A phone task: one action per reply. Start with open_app (by the app's name) or get_screen.
+        - A phone task: one action per reply. Start with open_app, the app's name written exactly as the user or the screen writes it, or with get_screen.
         - Every action returns the new screen: lines like [7] "Save" with element numbers. Act by that number (index). Use only numbers from the latest screen; never invent them.
         - To enter text: type_text into an editable field, then tap the button that saves or sends.
-        - Lists: scroll down to see more. press_key back goes back; home goes to the home screen.
+        - Lists: scroll with direction down to see more (swipe needs x1, y1, x2, y2 and is for other gestures). press_key back goes back; home goes to the home screen.
         - If a step fails or nothing changes, try another way (another element, scroll, back, the app's search). Never repeat the same failed step more than twice.
         - Do the whole task yourself, to the end.
-        - Never type passwords, PINs or codes: call hand_to_user.
+        - Never type passwords, PINs or codes: call hand_to_user. Use hand_to_user only for such a field, never to hand over the task.
         - Sending, paying, deleting, calls and changing settings are confirmed by the user on a card the app shows. Just do the step. If it returns CANCELLED, do not retry: finish and say so.
         - Missing a tool (calls, SMS, contacts, calendar, timer, reminders, links or settings pages, files, memory, volume, flashlight, photos, location)? Call more_tools with its topic.
-        - Finish: check on the latest screen that the result is really there, then call finish. summary: what was done and the result, with the values you saw. success=false when it did not work: say what blocked it. Never claim what the screen did not show.
+        - Finish: check on the latest screen that the result is really there, then call finish. In the summary tell the user what you did and the result, with the values you saw. success=false when it did not work: say what blocked it. Never claim what the screen did not show.
     """.trimIndent()
 
     /** The memory rules: the memories list, and (with [autoRemember]) saving the user's own facts. */
