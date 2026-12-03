@@ -286,5 +286,47 @@ class NetwatchTest(unittest.TestCase):
             self.assertIn("huggingface.co", text)  # the DNS list of the whole device
 
 
+class PhoneAcceptanceSafetyTest(unittest.TestCase):
+    """K33-4: the acceptance kit reads only; its new commands are exact and limited to the test contact / number."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "phone"))
+        import run_acceptance  # noqa: E402
+        import safe_adb  # noqa: E402
+        self.ra, self.safe = run_acceptance, safe_adb
+
+    def shell(self, command):
+        return ["shell"] + command.split(" ")
+
+    def test_every_command_of_the_kit_passes_safe_adb(self):
+        for q in (self.ra.Q_CONTACT, self.ra.Q_SMS, self.ra.Q_CALLS, "dumpsys alarm", "dumpsys activity activities",
+                  "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.APP_CALCULATOR",
+                  "cmd package resolve-activity --brief -a android.settings.SETTINGS"):
+            self.safe.check_command(self.shell(q))
+
+    def test_other_contacts_messages_or_calls_are_refused(self):
+        for q in ("content query --uri content://sms/sent --projection address:body",
+                  "content query --uri content://sms/inbox --projection address:body --where \"address LIKE '%0000000001'\"",
+                  "content query --uri content://com.android.contacts/data/phones --projection display_name:data1",
+                  "content query --uri content://com.android.contacts/data/phones --projection display_name:data1 --where \"display_name='Мама'\"",
+                  "content query --uri content://call_log/calls --projection number:date",
+                  "content insert --uri content://sms/sent --bind address:s:1",
+                  "dumpsys alarm --all-users; rm -rf /sdcard",
+                  "am broadcast -a com.phoneuse.DEBUG_ANSWER --es mode yes"):
+            with self.assertRaises(self.safe.Refused, msg=q):
+                self.safe.check_command(self.shell(q))
+
+    def test_kit_has_tasks_for_all_six_abilities_and_never_says_yes_to_send_or_call(self):
+        self.assertEqual({a for t in self.ra.TASKS for a in t["abilities"]}, {1, 2, 3, 4, 5, 6})
+        for t in self.ra.TASKS:
+            if t.get("asks_card"):
+                self.assertIn("НЕТ", t["card"])
+            self.assertNotRegex(t["phrase"].lower(), "банк|перевед|оплат")
+        with open(os.path.join(os.path.dirname(HERE), "phone", "PRIEMKA-0.4.md"), encoding="utf-8") as f:
+            doc = f.read()
+        self.assertIn("Без компьютера", doc)
+        self.assertIn("priemka.ps1", doc)
+
+
 if __name__ == "__main__":
     unittest.main()

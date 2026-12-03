@@ -34,6 +34,15 @@ ALLOWED = [
     r"input keyevent (KEYCODE_BACK|KEYCODE_WAKEUP)",
     r"input swipe \d{1,5} \d{1,5} \d{1,5} \d{1,5} \d{2,4}",
     r"input tap \d{1,5} \d{1,5}",  # only from tap_label()
+    # K33 acceptance (run_acceptance.py): read-only looks at what an agent task left behind.
+    r"dumpsys alarm",  # the next alarm clock
+    r"dumpsys activity activities",  # the app in front
+    r"cmd package resolve-activity --brief -a android\.intent\.action\.MAIN -c android\.intent\.category\.APP_CALCULATOR",
+    r"cmd package resolve-activity --brief -a android\.settings\.SETTINGS",
+    # Only rows of the test contact / test number (never the owner's other contacts, messages or calls).
+    r'content query --uri content://com\.android\.contacts/data/phones --projection display_name:data1 --where "display_name=\'ГОЛОС-Тест\'"',
+    r'content query --uri content://sms/sent --projection address:date --where "address LIKE \'%0000000001\'"',
+    r'content query --uri content://call_log/calls --projection number:date --where "number LIKE \'%0000000001\'"',
 ]
 
 # Never, whatever else the command looks like.
