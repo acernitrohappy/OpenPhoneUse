@@ -53,6 +53,12 @@ enum class UnfoldedLayout { SIDE_BY_SIDE, CHAT_ONLY }
 /** Settings "모델에 보내는 화면 내용": the screen tree and screenshots, or the tree (text) only. */
 enum class ScreenContent { ALL, TEXT_ONLY }
 
+/**
+ * GOLOS K31, Settings "Instruction": which agent prompt a run sends. [AUTO] = compact for a local model (the one on
+ * the phone, or an OpenAI-compatible server on this phone or the local network) and full for the cloud.
+ */
+enum class InstructionMode { AUTO, COMPACT, FULL }
+
 /** Settings "음성으로 말하기": the speech recognizer's language; [tag] null = the system's. */
 enum class VoiceLanguage(val tag: String?) { KOREAN("ko-KR"), ENGLISH("en-US"), SYSTEM(null) }
 
@@ -225,6 +231,9 @@ class SettingsStore internal constructor(
         prefs[APP_LANGUAGE]?.let { n -> com.phoneuse.i18n.AppLanguage.entries.firstOrNull { it.name == n } }
     }
     val screenContent: Flow<ScreenContent> = store.data.map { prefs -> enumOf(prefs[SCREEN_CONTENT], ScreenContent.ALL) }
+
+    /** GOLOS K31: the agent prompt to send (see [InstructionMode]); [InstructionMode.AUTO] by default. */
+    val instructionMode: Flow<InstructionMode> = store.data.map { prefs -> enumOf(prefs[INSTRUCTION_MODE], InstructionMode.AUTO) }
 
     /**
      * Settings "Allow the cloud model" (GOLOS K08): off by default. While off, a task on a cloud provider is refused
@@ -472,6 +481,10 @@ class SettingsStore internal constructor(
         store.edit { it[SCREEN_CONTENT] = v.name }
     }
 
+    suspend fun setInstructionMode(v: InstructionMode) {
+        store.edit { it[INSTRUCTION_MODE] = v.name }
+    }
+
     suspend fun setCloudAllowed(v: Boolean) {
         store.edit { it[CLOUD_ALLOWED] = v }
     }
@@ -567,6 +580,7 @@ class SettingsStore internal constructor(
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
         private val CLOUD_ALLOWED = booleanPreferencesKey("cloud_allowed")
         private val MAPS_ONLINE = booleanPreferencesKey("maps_online")
+        private val INSTRUCTION_MODE = stringPreferencesKey("instruction_mode")
 
         private inline fun <reified E : Enum<E>> enumOf(name: String?, default: E): E =
             name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: default

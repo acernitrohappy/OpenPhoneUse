@@ -328,7 +328,8 @@ class ChatCompletionsClient(
         private const val ERROR_BODY_LIMIT = 500
 
         /** "does not support thinking", "thinking is not supported", "thinking not supported" … */
-        private val NO_THINKING = Regex("""(?i)(does not|doesn't|do not) support (thinking|reasoning)|(thinking|reasoning)( is)? not supported""")
+        // GOLOS K31: Ollama 0.12 answers a model that thinks only on/off (qwen3) with 'think value "low" is not supported'.
+        private val NO_THINKING = Regex("""(?i)(does not|doesn't|do not) support (thinking|reasoning)|(thinking|reasoning)( is)? not supported|think value\b[^\n]{0,40}not supported""")
 
         /** baseUrl|model pairs that rejected reasoning_effort; it is not sent to them again this session. */
         private val noEffort: MutableSet<String> = ConcurrentHashMap.newKeySet()

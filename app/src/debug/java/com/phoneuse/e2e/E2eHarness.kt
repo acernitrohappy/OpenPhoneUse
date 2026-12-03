@@ -7,6 +7,7 @@ import android.util.Base64
 import android.util.Log
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AuthMode
+import com.phoneuse.app.InstructionMode
 import com.phoneuse.app.LocalModelSource
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.app.ScreenContent
@@ -44,6 +45,8 @@ import java.util.concurrent.TimeUnit
  * shell (and the system), never another app. Commands, by the extra "cmd":
  *   load    script64=<base64 JSON>  the scripted model (ScriptedModel.kt) becomes the "local model" of the next runs
  *   bridge  base=<url> model=<name> a model server (Ollama on the emulator's host) stands in as the "local model"
+ *           (both take prompt=auto|compact|full, GOLOS K31 Settings "Instruction"; load defaults to full, as in K22,
+ *           bridge to auto, which is compact for this "local model"; bridge also takes timeout_min=<minutes per request>)
  *   run     task64=<base64 text>    starts a task as if typed in a new conversation; its end and reply go to the journal
  *   status                          writes whether the accessibility service is connected and a run is going
  *   clear                           back to the app's own local model
@@ -77,6 +80,8 @@ object E2eHarness {
             "load" -> {
                 val script = Script.parse(decode(intent.getStringExtra("script64")) ?: error("script64 required"))
                 reset(app)
+                // The level A scripts expect the full tool list (K22); a script may ask for another prompt.
+                AppGraph.settings.setInstructionMode(promptMode(intent, InstructionMode.FULL))
                 useAsLocal { ScriptedModelClient(script, { write(app, it) }) }
                 write(app, buildJsonObject { put("ev", "loaded"); put("script", script.name); put("steps", script.steps.size) })
             }
@@ -85,14 +90,17 @@ object E2eHarness {
                 val model = intent.getStringExtra("model") ?: error("model required")
                 reset(app)
                 AppGraph.settings.setModel(model)
+                val prompt = promptMode(intent, InstructionMode.AUTO)
+                AppGraph.settings.setInstructionMode(prompt)
                 // A small model on the CI runner's CPU takes minutes for a long prompt: far longer than the app's own timeouts.
+                val timeoutMin = intent.getStringExtra("timeout_min")?.toLongOrNull()?.coerceIn(1L, 120L) ?: BRIDGE_TIMEOUT_MIN
                 val http = AppGraph.http.newBuilder()
-                    .readTimeout(BRIDGE_TIMEOUT_MIN, TimeUnit.MINUTES)
-                    .callTimeout(BRIDGE_TIMEOUT_MIN, TimeUnit.MINUTES)
+                    .readTimeout(timeoutMin, TimeUnit.MINUTES)
+                    .callTimeout(timeoutMin, TimeUnit.MINUTES)
                     .apply { if (intent.getStringExtra("strip_effort") != "false") addInterceptor(Interceptor { stripEffort(it) }) }
                     .build()
                 useAsLocal { TimedClient(ChatCompletionsClient(ModelProviders.compatibleEndpoint(base), "", options(model), http)) { write(app, it) } }
-                write(app, buildJsonObject { put("ev", "loaded"); put("script", "bridge"); put("model", model) })
+                write(app, buildJsonObject { put("ev", "loaded"); put("script", "bridge"); put("model", model); put("prompt", prompt.name.lowercase()) })
             }
             "run" -> run(app, decode(intent.getStringExtra("task64")) ?: error("task64 required"))
             "status" -> write(app, status())
@@ -100,6 +108,10 @@ object E2eHarness {
             else -> write(app, buildJsonObject { put("ev", "error"); put("message", "unknown cmd $cmd") })
         }
     }
+
+    /** The extra "prompt" (auto, compact, full) as Settings "Instruction", or [default]. */
+    private fun promptMode(intent: Intent, default: InstructionMode): InstructionMode =
+        intent.getStringExtra("prompt")?.let { p -> InstructionMode.entries.firstOrNull { it.name.equals(p, ignoreCase = true) } } ?: default
 
     /** Settings for a repeatable run: the local route, text-only screens, no spoken confirmation or reading aloud. */
     private suspend fun useAsLocal(make: () -> ModelClient) {
@@ -234,7 +246,13 @@ class TimedClient(private val inner: ModelClient, private val journal: (JsonObje
             }
         } + tools.sumOf { it.description.length + it.parameters.toString().length }
         val start = System.currentTimeMillis()
-        journal(buildJsonObject { put("ev", "request"); put("request", n); put("chars", chars); put("tools", tools.size) })
+        journal(
+            buildJsonObject {
+                put("ev", "request"); put("request", n); put("chars", chars); put("tools", tools.size)
+                // GOLOS K31: what the model was offered (the compact list grows with more_tools).
+                put("instructions_chars", instructions.length); put("tool_names", tools.joinToString(",") { it.name })
+            },
+        )
         val turn = try {
             inner.next(instructions, input, tools, onTextDelta)
         } catch (e: Exception) {

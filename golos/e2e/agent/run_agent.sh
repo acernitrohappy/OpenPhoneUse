@@ -4,6 +4,7 @@
 #
 #   bash golos/e2e/agent/run_agent.sh <debug.apk> <output dir> level-a
 #   bash golos/e2e/agent/run_agent.sh <debug.apk> <output dir> level-b <base url> <model> [minutes]
+#   bash golos/e2e/agent/run_agent.sh <debug.apk> <output dir> compare --models M --modes compact,full ...  (GOLOS K31)
 #
 # The APK must be a debug build made with -Pgolos.trace=true (the engine's action journal, logcat tag PU_TRACE).
 # Steps: locale ru-RU -> install -> accessibility service on -> the debug hook answers -> a look at the contacts and
@@ -71,12 +72,13 @@ for app in com.google.android.apps.messaging com.android.messaging com.google.an
 done
 adb logcat -G 16M >/dev/null 2>&1 || true
 # The first start (app process, database) outside of any scenario.
-sh_ am start -W -n "$PKG/.ui.MainActivity" >/dev/null 2>&1 || true
+sh_ am start -W -n "$PKG/com.phoneuse.ui.MainActivity" >/dev/null 2>&1 || true
 sleep 5
 endlog
 
 log "Accessibility service"
-sh_ settings put secure enabled_accessibility_services "$PKG/$PKG.service.PhoneUseAccessibilityService"
+# K25 changed the application id, not the classes: the service is still com.phoneuse.service.* (fixed in K31).
+sh_ settings put secure enabled_accessibility_services "$PKG/com.phoneuse.service.PhoneUseAccessibilityService"
 sh_ settings put secure accessibility_enabled 1
 journal=/sdcard/Android/data/$PKG/files/k22/journal.jsonl
 connected=0
@@ -120,7 +122,12 @@ endlog
 
 log "Agent scenarios ($LEVEL)"
 shift 3
-python3 -I "$HERE/agent_e2e.py" "$LEVEL" "$OUT" "$@"
+if [ "$LEVEL" = compare ]; then
+    # GOLOS K31: the model comparison stand (bench/compare_models.py), same device preparation as above.
+    python3 -I "$HERE/../../../bench/compare_models.py" --out "$OUT/compare" "$@"
+else
+    python3 -I "$HERE/agent_e2e.py" "$LEVEL" "$OUT" "$@"
+fi
 rc=$?
 endlog
 

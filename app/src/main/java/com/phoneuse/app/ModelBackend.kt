@@ -9,6 +9,8 @@ import com.phoneuse.model.ModelAuth
 import com.phoneuse.model.ModelClient
 import com.phoneuse.model.ModelOptions
 import com.phoneuse.model.OpenAiResponsesClient
+import com.phoneuse.model.PromptStyle
+import com.phoneuse.model.styled
 import com.phoneuse.model.local.LocalModel
 import kotlinx.coroutines.flow.first
 import okhttp3.OkHttpClient
@@ -23,39 +25,56 @@ sealed interface ModelBackend {
     /** The quick model for side calls (helper, suggestions, briefs); null = this provider has none, use the chosen one. */
     val lightModel: String?
 
+    /** GOLOS K31: the agent prompt its clients carry (see [PromptChoice]); FULL leaves the client as it was. */
+    val promptStyle: PromptStyle
+
     class OpenAi(
         override val mode: AuthMode,
         val auth: ModelAuth,
         override val lightModel: String? = ModelProviders.lightModel(mode),
+        override val promptStyle: PromptStyle = PromptStyle.FULL,
     ) : ModelBackend {
         override fun client(options: ModelOptions, http: OkHttpClient): ModelClient =
-            OpenAiResponsesClient(auth, options, http)
+            OpenAiResponsesClient(auth, options, http).styled(promptStyle)
     }
 
-    class Claude(private val apiKey: String, override val lightModel: String? = ModelProviders.lightModel(AuthMode.CLAUDE)) : ModelBackend {
+    class Claude(
+        private val apiKey: String,
+        override val lightModel: String? = ModelProviders.lightModel(AuthMode.CLAUDE),
+        override val promptStyle: PromptStyle = PromptStyle.FULL,
+    ) : ModelBackend {
         override val mode get() = AuthMode.CLAUDE
 
         // Fast mode is OpenAI's priority tier.
         override fun client(options: ModelOptions, http: OkHttpClient): ModelClient =
-            ClaudeClient(ClaudeClient.sdkClient(apiKey), options.copy(fast = false))
+            ClaudeClient(ClaudeClient.sdkClient(apiKey), options.copy(fast = false)).styled(promptStyle)
     }
 
-    class Chat(override val mode: AuthMode, private val endpoint: ChatCompletionsClient.Endpoint, private val apiKey: String) : ModelBackend {
+    class Chat(
+        override val mode: AuthMode,
+        private val endpoint: ChatCompletionsClient.Endpoint,
+        private val apiKey: String,
+        override val promptStyle: PromptStyle = PromptStyle.FULL,
+    ) : ModelBackend {
         override val lightModel: String? get() = null
 
         override fun client(options: ModelOptions, http: OkHttpClient): ModelClient =
-            ChatCompletionsClient(endpoint, apiKey, options.copy(fast = false, webSearch = false), http)
+            ChatCompletionsClient(endpoint, apiKey, options.copy(fast = false, webSearch = false), http).styled(promptStyle)
     }
 
     /**
      * The model file on this phone ([com.phoneuse.model.local.LocalModel]): no key, no server, no hosted tools, no
      * light model. [screenshots] false = the "text only" screen setting. Every client shares the one loaded model.
      */
-    class Local(private val model: LocalModelSource, val screenshots: Boolean) : ModelBackend {
+    class Local(
+        private val model: LocalModelSource,
+        val screenshots: Boolean,
+        override val promptStyle: PromptStyle = PromptStyle.COMPACT,
+    ) : ModelBackend {
         override val mode get() = AuthMode.LOCAL
         override val lightModel: String? get() = null
 
-        override fun client(options: ModelOptions, http: OkHttpClient): ModelClient = model.client(screenshots)
+        override fun client(options: ModelOptions, http: OkHttpClient): ModelClient = model.client(screenshots).styled(promptStyle)
     }
 }
 
@@ -86,16 +105,21 @@ interface LocalModelSource {
  * The provider and sign-in these settings choose, or null when it has nothing configured (signed out, no key, no
  * model file). [planAuth] is the caller's one plan sign-in; [local] the on-device model (null = none on this build).
  */
-internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth, local: LocalModelSource? = null): ModelBackend? = when (val mode = authMode.first()) {
-    AuthMode.CHATGPT -> if (SettingsPlanStore(this).load() != null) ModelBackend.OpenAi(mode, planAuth, lightModel.first()) else null
-    AuthMode.API_KEY -> apiKey.first().takeIf { it.isNotBlank() }?.let { ModelBackend.OpenAi(mode, ApiKeyAuth(it), lightModel.first()) }
-    AuthMode.CLAUDE -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { ModelBackend.Claude(it, lightModel.first()) }
-    AuthMode.GROK, AuthMode.GEMINI -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { key ->
-        ModelBackend.Chat(mode, ModelProviders.endpoint(mode)!!, key)
+internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth, local: LocalModelSource? = null): ModelBackend? {
+    val mode = authMode.first()
+    // GOLOS K31: Settings "Instruction" (auto = compact for a local model, full for the cloud).
+    val style = PromptChoice.style(instructionMode.first(), mode, if (mode == AuthMode.COMPATIBLE) compatibleBaseUrl.first() else "")
+    return when (mode) {
+        AuthMode.CHATGPT -> if (SettingsPlanStore(this).load() != null) ModelBackend.OpenAi(mode, planAuth, lightModel.first(), style) else null
+        AuthMode.API_KEY -> apiKey.first().takeIf { it.isNotBlank() }?.let { ModelBackend.OpenAi(mode, ApiKeyAuth(it), lightModel.first(), style) }
+        AuthMode.CLAUDE -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { ModelBackend.Claude(it, lightModel.first(), style) }
+        AuthMode.GROK, AuthMode.GEMINI -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { key ->
+            ModelBackend.Chat(mode, ModelProviders.endpoint(mode)!!, key, style)
+        }
+        // A local server may take no key; a server and a model are what it needs.
+        AuthMode.COMPATIBLE -> compatibleBaseUrl.first().takeIf { it.isNotBlank() && model.first().isNotBlank() }?.let { base ->
+            ModelBackend.Chat(mode, ModelProviders.compatibleEndpoint(base), providerKey(mode).first(), style)
+        }
+        AuthMode.LOCAL -> local?.takeIf { it.installed() }?.let { ModelBackend.Local(it, screenContent.first() == ScreenContent.ALL, style) }
     }
-    // A local server may take no key; a server and a model are what it needs.
-    AuthMode.COMPATIBLE -> compatibleBaseUrl.first().takeIf { it.isNotBlank() && model.first().isNotBlank() }?.let { base ->
-        ModelBackend.Chat(mode, ModelProviders.compatibleEndpoint(base), providerKey(mode).first())
-    }
-    AuthMode.LOCAL -> local?.takeIf { it.installed() }?.let { ModelBackend.Local(it, screenContent.first() == ScreenContent.ALL) }
 }

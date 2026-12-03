@@ -20,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
+import com.phoneuse.model.promptStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -77,7 +78,10 @@ class LocalBackendTest {
         assertTrue("$backend", backend is ModelBackend.Local)
         assertEquals(AuthMode.LOCAL, backend!!.mode)
         assertNull(backend.lightModel)
-        assertSame(local.model, backend.client(ModelOptions(ModelProviders.LOCAL_MODEL, false, "low"), OkHttpClient()))
+        // GOLOS K31: the local model's client carries the compact prompt (Settings "Instruction: auto").
+        val client = backend.client(ModelOptions(ModelProviders.LOCAL_MODEL, false, "low"), OkHttpClient())
+        assertEquals(com.phoneuse.model.PromptStyle.COMPACT, client.promptStyle)
+        assertSame(local.model, (client as com.phoneuse.model.StyledModelClient).inner)
         // Screenshots follow "Screen content sent to the model".
         assertEquals(listOf(true), local.clients)
         settings.setScreenContent(ScreenContent.TEXT_ONLY)

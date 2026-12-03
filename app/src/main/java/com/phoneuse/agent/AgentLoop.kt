@@ -13,7 +13,10 @@ import com.phoneuse.model.InputItem
 import com.phoneuse.model.ModelClient
 import com.phoneuse.model.ModelException
 import com.phoneuse.model.ModelTurn
+import com.phoneuse.model.PromptStyle
+import com.phoneuse.model.ToolSpec
 import com.phoneuse.model.WebSearchCall
+import com.phoneuse.model.promptStyle
 import com.phoneuse.screen.CompressedScreen
 import com.phoneuse.screen.UiNode
 import kotlinx.coroutines.CancellationException
@@ -164,10 +167,36 @@ class AgentLoop(
     private val helper = helperModel?.let { Helper(it, executor) }
 
     /**
-     * The tools offered to the main model: delegate whenever there is a helper. It stays listed after the helper
-     * fails (it then answers with an error), so the tool list, and with it the prompt cache, never changes mid-run.
+     * GOLOS K31: a local model gets the compact prompt and tool list ([CompactPrompt]); every other model the full
+     * [instructions] and every tool, exactly as before. Only what is sent differs: the executor, its gates, the
+     * repeat limit and the result check below run the same for both.
      */
-    private val tools = executor.specs.filter { it.name != "delegate" || helper != null }
+    private val compactPrompt = model.promptStyle == PromptStyle.COMPACT
+
+    /** The system prompt sent: [instructions], or their compact form. */
+    private val prompt: String = if (compactPrompt) CompactPrompt.instructions(instructions) else instructions
+
+    /**
+     * Every tool this run has: delegate whenever there is a helper. It stays listed after the helper fails (it then
+     * answers with an error), so the tool list, and with it the prompt cache, never changes mid-run.
+     */
+    private val allTools = executor.specs.filter { it.name != "delegate" || helper != null }
+
+    /**
+     * The tools offered to the main model: [allTools]; with the compact prompt the ones offered so far, in short
+     * form. That list grows only when the user's words or the model's more_tools call ask for more.
+     */
+    private var tools: List<ToolSpec> = if (compactPrompt) emptyList() else allTools
+
+    /** Compact prompt: the names offered so far (see [offerCompact]). */
+    private val offeredNames = LinkedHashSet<String>()
+
+    /** Compact prompt: adds [names] to the offered tools; the list keeps [allTools]' order, more_tools last. */
+    private fun offerCompact(names: Collection<String>) {
+        if (!offeredNames.addAll(names) && tools.isNotEmpty()) return
+        tools = allTools.filter { it.name in offeredNames && it.name != "delegate" }.map(CompactPrompt::spec) +
+            listOfNotNull(CompactPrompt.moreToolsSpec.takeIf { CompactPrompt.MORE_TOOLS in offeredNames })
+    }
 
     /**
      * Runs one user [message] on top of the earlier conversation [history]. With [observeFirst] the current
@@ -195,6 +224,10 @@ class AgentLoop(
             // The user's own words, which a send's user_authorized is checked against once the run read other text.
             // A message with attachments may carry file text the user did not write, so it does not count.
             if (!attached) executor.userSaid(message)
+            if (compactPrompt) {
+                offerCompact(CompactPrompt.select(message, allTools.map { it.name }))
+                if (TRACE_ON) TRACE.info("prompt=compact chars=${CompactPrompt.size(prompt, tools)} tools=${tools.joinToString(",") { it.name }}")
+            }
             loop(history, message, observeFirst, images, note)
             return@flow
         } catch (e: CancellationException) {
@@ -385,7 +418,7 @@ class AgentLoop(
             turn.usage?.let { emit(AgentEvent.Usage(step, it.inputTokens, it.outputTokens, millis, it.cachedTokens)) }
             val timing = StepTimings(
                 step, millis, turn.firstByteMs, turn.firstOutputMs, turn.usage?.inputTokens,
-                instructions.length + textSize(input), restarts = restarts,
+                prompt.length + textSize(input), restarts = restarts,
             )
             executor.clock.reset()
             val toolsStarted = System.nanoTime()
@@ -438,6 +471,15 @@ class AgentLoop(
                     addOutput(InputItem.FunctionOutput(call.callId, if (ended) AFTER_FINISH else ONE_ACTION), null)
                     continue
                 }
+                // K31: the compact prompt's more_tools only widens the tool list; it never reaches the executor.
+                if (compactPrompt && call.name == CompactPrompt.MORE_TOOLS) {
+                    val (text, added) = CompactPrompt.more(parseArgs(call), allTools.map { it.name }, offeredNames)
+                    offerCompact(added)
+                    if (TRACE_ON) TRACE.info("step=$step call=${call.name} args=${call.argumentsJson.take(300)} -> $text")
+                    input += call
+                    addOutput(InputItem.FunctionOutput(call.callId, text), null)
+                    continue
+                }
                 if (!deviceUsed && (call.name in ToolExecutor.DEVICE_TOOLS || call.name == "delegate")) {
                     // Before the helper's first look as well: the touch blocker and the service check come first.
                     emit(AgentEvent.DeviceUse)
@@ -481,6 +523,8 @@ class AgentLoop(
                     continue
                 }
                 val result = executor.execute(call, current)
+                // K31: a tool of this run that the compact list left out ran through the same checks; offer it from now on.
+                if (compactPrompt && call.name !in offeredNames && allTools.any { it.name == call.name }) offerCompact(listOf(call.name))
                 // Only a build made with the trace flag (K20): arguments and outputs carry typed text, messages and
                 // screen contents, and logcat ends up in bug reports.
                 if (TRACE_ON) {
@@ -545,9 +589,17 @@ class AgentLoop(
         val texts = steering.drain()
         for (text in texts) {
             executor.userSaid(text)
+            if (compactPrompt) offerCompact(CompactPrompt.select(text, allTools.map { it.name }))
             input += InputItem.UserText(STEERING_PREFIX + text)
         }
         return texts.size
+    }
+
+    /** [call]'s arguments, or null when they are not a JSON object. */
+    private fun parseArgs(call: InputItem.FunctionCall): JsonObject? = try {
+        Json.parseToJsonElement(call.argumentsJson) as? JsonObject
+    } catch (e: Exception) {
+        null
     }
 
     /** A string argument of [call], or null. */
@@ -715,7 +767,7 @@ class AgentLoop(
         onSearch: (WebSearchCall) -> Unit,
         onRetry: () -> Unit,
     ): ModelTurn = try {
-        ModelRetry.call(onRetry, random) { model.next(instructions, input, tools, onTextDelta, onSearch) }
+        ModelRetry.call(onRetry, random) { model.next(prompt, input, tools, onTextDelta, onSearch) }
     } catch (e: ModelException) {
         val status = e.status
         when {

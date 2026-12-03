@@ -58,6 +58,8 @@ class BackgroundPrivacyTest {
             override fun client(screenshots: Boolean): ModelClient = onPhone
         },
         screenshots = false,
+        // GOLOS K31: the agent prompt's style is not under test here; FULL hands out the model's own client unwrapped.
+        promptStyle = com.phoneuse.model.PromptStyle.FULL,
     )
 
     /** One backend of each cloud kind: OpenAI (key and plan share the class), Claude, the chat-completions ones. */

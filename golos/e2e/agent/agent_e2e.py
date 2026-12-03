@@ -606,7 +606,7 @@ def level_b(out, v, base, model, minutes):
 
         for app in (v["CONTACTS"], v["SMS"], "com.android.settings"):
             sh("am force-stop " + app)
-        sh(f"am start -n {PKG}/.ui.MainActivity")
+        sh(f"am start -n {PKG}/com.phoneuse.ui.MainActivity")
         time.sleep(2)
         if sc.start(("bridge", base, model), task):
             sc.wait_end(minutes * 60, during)
@@ -695,7 +695,7 @@ def main(argv):
                 sc = Scenario(out, fn.__name__, fn.__name__)
                 sc.check("scenario ran", False, repr(e), kind="harness")
                 results.append(sc.result())
-            sh(f"am start -n {PKG}/.ui.MainActivity")
+            sh(f"am start -n {PKG}/com.phoneuse.ui.MainActivity")
             time.sleep(2)
         print(summary(out, results, "A"))
     else:
