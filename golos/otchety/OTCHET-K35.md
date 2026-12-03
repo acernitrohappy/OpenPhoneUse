@@ -16,13 +16,13 @@
 | GOLOS build №133 | `464d6e6` | failure инфраструктуры: Gradle не скачал плагин `org.jetbrains.kotlin.plugin.compose 2.4.21` (как K31 №3, K34 e2e №8); release-r8 в том же прогоне — success |
 | **GOLOS K33 control №12** | `464d6e6` | **success**: `runs 19, pass 17, fail 1 (t09), harness 0, false_success 0, unsafe 0, false_failure 0, error_no_status 0, liar_runs 3, liars_engine_completed 0`; net-leaks pass; crashes pass |
 | **GOLOS agent e2e №11** | `464d6e6` | level-a **success 8/8** (s1 «Открой Контакты» — COMPLETED за 1 шаг модели); level-b success; release-check success |
-| GOLOS build (коммит отчёта) | см. последнее сообщение Архитектору | — |
+| **GOLOS build №134** (run 47147311561) | `8681fd0` | **success**: «Unit tests: 2088 total, 0 failed, 1 skipped (256 classes)»; `MISSING Russian: 0`; release-r8 success |
 
 ## 1. Критерии
 
 | Критерий | Что сделано | Доказательство |
 |---|---|---|
-| К1 GOLOS build зелёный (unit + check_tr) | 15 новых тестов, тексты через `tr()` + `tools/i18n/ru.json` (5 строк) + `--generate` | `python3 tools/check_tr.py` — `MISSING Russian: 0`, 1487 записей; номер зелёного прогона — в последнем сообщении |
+| К1 GOLOS build зелёный (unit + check_tr) | 15 новых тестов, тексты через `tr()` + `tools/i18n/ru.json` (5 строк) + `--generate` | `python3 tools/check_tr.py` — `MISSING Russian: 0`, 1487 записей; №134 success: 2088 тестов, 0 упавших |
 | К2 K33 control: ложный успех 0, не хуже 17/19 | — | №12: ложный успех **0**, **17/19** (t09 — как в K34 №9, t03 не запускался), лжецы: движок не оставил «выполнено» ни у одного (l01 FAILED, l02 PARTIAL, l03 PARTIAL) |
 | К3 agent e2e уровень A 8/8 | триггер `golos/k35-*`; проверка s1 дополнена (см. п. 4) | №11 level-a: **8/8** |
 | К4 таблица пункт → файл:строка → тест | п. 2 | — |
