@@ -158,7 +158,8 @@ class ChatCompletionsClientTest {
         assertEquals(1, server.requestCount)
         // The wording the client recognizes.
         val c = client("k24-words")
-        for (m in listOf("\"x\" does not support thinking", "thinking is not supported for this model", "model doesn't support reasoning")) {
+        // GOLOS K31 (bench run 3): qwen3 in Ollama 0.12.11 answers reasoning_effort "low" with this.
+        for (m in listOf("\"x\" does not support thinking", "thinking is not supported for this model", "model doesn't support reasoning", "think value \"low\" is not supported for this model")) {
             assertTrue(m, c.rejectsEffort(m))
         }
         assertFalse(c.rejectsEffort("invalid tool schema"))

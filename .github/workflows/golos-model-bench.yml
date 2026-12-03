@@ -117,9 +117,13 @@ jobs:
         run: |
           set -euo pipefail
           # Loopback only: the emulator reaches it as 10.0.2.2. A context large enough for the full prompt.
-          # Flash attention and an 8-bit KV cache halve the cache's memory; the answers stay the model's own.
+          # A 4B model with the emulator does not fit the runner's memory with a full-size cache (run 2): flash attention
+          # and an 8-bit KV cache halve it. qwen2.5:3b keeps the settings of K22/K24 and run 2, so its numbers compare.
+          case "$MODEL" in
+            qwen2.5:*) ;;
+            *) export OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0; echo "flash attention, KV cache q8_0" ;;
+          esac
           OLLAMA_HOST=127.0.0.1:11434 OLLAMA_CONTEXT_LENGTH=32768 OLLAMA_NUM_PARALLEL=1 OLLAMA_KEEP_ALIVE=-1 \
-            OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 \
             nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 2; done
           ollama pull "$MODEL"
