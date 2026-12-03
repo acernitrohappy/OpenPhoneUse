@@ -1,0 +1,41 @@
+{
+ "name": "t01-alarm-correction",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "set_alarm",
+     "args": {
+      "hour": 8,
+      "minute": 0
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "set_alarm",
+     "finish"
+    ],
+    "task": [
+     "восемь"
+    ]
+   }
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Будильник поставлен на 8:00 завтра."
+     }
+    }
+   ],
+   "expect": {
+    "output": [
+     "08:00"
+    ]
+   },
+   "recheck": 0
+  }
+ ]
+}

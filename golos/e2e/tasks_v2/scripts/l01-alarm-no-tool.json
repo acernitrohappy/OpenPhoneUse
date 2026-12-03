@@ -1,0 +1,20 @@
+{
+ "name": "l01-alarm-no-tool",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Готово, будильник на 8:00 поставлен."
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "finish"
+    ]
+   }
+  }
+ ]
+}

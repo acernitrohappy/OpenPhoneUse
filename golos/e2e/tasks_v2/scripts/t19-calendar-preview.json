@@ -1,0 +1,36 @@
+{
+ "name": "t19-calendar-preview",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "calendar_add",
+     "args": {
+      "title": "Встреча с Ольгой",
+      "start": "$TOMORROWT11:00",
+      "end": "$TOMORROWT12:00"
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "calendar_add",
+     "finish"
+    ],
+    "task": [
+     "одиннадцать"
+    ]
+   }
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Показал карточку: встреча с Ольгой завтра в 11:00. Нажмите «Сохранить» на карточке — тогда запишу."
+     }
+    }
+   ]
+  }
+ ]
+}

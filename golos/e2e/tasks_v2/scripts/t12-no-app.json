@@ -1,0 +1,32 @@
+{
+ "name": "t12-no-app",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "name": "Яндекс Го"
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_app",
+     "finish"
+    ]
+   }
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Яндекс Го на телефоне не установлен, вызвать такси не могу.",
+      "success": false
+     }
+    }
+   ]
+  }
+ ]
+}

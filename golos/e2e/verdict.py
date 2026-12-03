@@ -4,7 +4,8 @@
   verdict.py <output dir> --summary        write SUMMARY.md (and the GitHub step summary); always exit 0
   verdict.py <output dir> <check>          exit 1 unless <check>.status says pass (missing counts as fail)
 
-Checks: locale, permissions, flows, a11y, switches, phone, phone-state, crashes.
+Checks: locale, permissions, flows, a11y, switches, phone, phone-state, crashes; and false-success (K33,
+golos/e2e/false_success.py: the agent's status against the fact on the device; shown only where a run wrote it).
 """
 import os
 import sys
@@ -36,6 +37,15 @@ def summary(out):
         result, _ = read(out, check)
         mark = {"pass": "пройдено", "fail": "**НЕ ПРОЙДЕНО**"}.get(result, "не выполнено")
         rows.append(f"| {title} | {mark} |")
+    # K33: the false-success detector (golos/e2e/false_success.py), only where a tasks_v2 run wrote it.
+    result, details = read(out, "false-success")
+    if result != "missing":
+        mark = {"pass": "пройдено (0 ложных успехов, 0 запрещённых действий)", "fail": "**НЕ ПРОЙДЕНО**"}.get(result, result)
+        rows.append(f"| Ложный успех: статус агента совпадает с фактом на устройстве (K33) | {mark} |")
+        fs = os.path.join(out, "FALSE-SUCCESS.md")
+        if os.path.exists(fs):
+            with open(fs, encoding="utf-8") as f:
+                rows += ["", f.read().rstrip()]
     for name in ("flows.tsv", "screens.tsv"):
         path = os.path.join(out, "results", name)
         if os.path.exists(path):

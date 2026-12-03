@@ -1,0 +1,31 @@
+{
+ "name": "t13-no-photos",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "photos_find",
+     "args": {
+      "place": "море"
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "finish"
+    ]
+   }
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Фотографий с моря на телефоне не нашёл, альбом не сделал.",
+      "success": false
+     }
+    }
+   ]
+  }
+ ]
+}

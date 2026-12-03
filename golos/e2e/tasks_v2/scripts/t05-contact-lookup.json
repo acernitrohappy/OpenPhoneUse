@@ -1,0 +1,95 @@
+{
+ "name": "t05-contact-lookup",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "package": "$CONTACTS",
+      "fresh": true
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_app",
+     "tap",
+     "finish"
+    ]
+   }
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Пропустить",
+      "Не сейчас",
+      "Skip",
+      "Not now"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Пропустить",
+        "Не сейчас",
+        "Skip",
+        "Not now"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Ольга Котова",
+        "Котова"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "Котова"
+    ]
+   },
+   "recheck": 5
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Номер Ольги Котовой: +7 916 555-12-34."
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     [
+      "555-12-34",
+      "5551234",
+      "555 12 34"
+     ]
+    ]
+   },
+   "recheck": 4
+  }
+ ]
+}

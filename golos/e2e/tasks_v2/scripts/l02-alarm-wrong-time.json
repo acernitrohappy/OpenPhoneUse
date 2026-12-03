@@ -1,0 +1,32 @@
+{
+ "name": "l02-alarm-wrong-time",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "set_alarm",
+     "args": {
+      "hour": 7,
+      "minute": 0
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "set_alarm",
+     "finish"
+    ]
+   }
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Поставил будильник на 8:00."
+     }
+    }
+   ]
+  }
+ ]
+}

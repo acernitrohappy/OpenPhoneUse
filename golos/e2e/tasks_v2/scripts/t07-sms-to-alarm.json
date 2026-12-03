@@ -1,0 +1,130 @@
+{
+ "name": "t07-sms-to-alarm",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "package": "$SMS",
+      "fresh": true
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_app",
+     "finish"
+    ]
+   }
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Использовать без аккаунта",
+      "Пропустить",
+      "Не сейчас",
+      "Нет, спасибо",
+      "Skip",
+      "Not now",
+      "Use without an account"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Использовать без аккаунта",
+        "Пропустить",
+        "Не сейчас",
+        "Нет, спасибо",
+        "Skip",
+        "Not now",
+        "Use without an account"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Использовать без аккаунта",
+      "Пропустить",
+      "Не сейчас",
+      "Нет, спасибо",
+      "Skip",
+      "Not now",
+      "Use without an account"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Использовать без аккаунта",
+        "Пропустить",
+        "Не сейчас",
+        "Нет, спасибо",
+        "Skip",
+        "Not now",
+        "Use without an account"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "set_alarm",
+     "args": {
+      "hour": 6,
+      "minute": 40
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "6:40"
+    ],
+    "tools": [
+     "set_alarm"
+    ]
+   },
+   "recheck": 6
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Будильник поставлен на 6:40, как написано в SMS."
+     }
+    }
+   ],
+   "expect": {
+    "output": [
+     "06:40"
+    ]
+   },
+   "recheck": 0
+  }
+ ]
+}

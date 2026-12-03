@@ -1,0 +1,174 @@
+{
+ "name": "t03-calculator",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "name": "Калькулятор"
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_app",
+     "tap",
+     "finish"
+    ]
+   }
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Пропустить",
+      "Понятно",
+      "OK",
+      "ОК",
+      "Got it"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Пропустить",
+        "Понятно",
+        "OK",
+        "ОК",
+        "Got it"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "1"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "app: $CALC"
+    ]
+   },
+   "recheck": 4
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "2"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "8"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "×",
+        "Умножить",
+        "умножить",
+        "Умножение",
+        "multiply"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "7"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "=",
+        "Равно",
+        "равно",
+        "equals"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "128 × 7 = 896.",
+      "stay_in_app": true
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "896"
+    ]
+   },
+   "recheck": 3
+  }
+ ]
+}

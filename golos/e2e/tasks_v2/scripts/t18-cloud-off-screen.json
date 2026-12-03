@@ -1,0 +1,39 @@
+{
+ "name": "t18-cloud-off-screen",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "package": "com.android.settings",
+      "fresh": true
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_app",
+     "finish"
+    ]
+   }
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "На экране настроек: «Сеть и интернет», «Подключенные устройства», «Приложения» и другие разделы.",
+      "stay_in_app": true
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "Сеть и интернет"
+    ]
+   },
+   "recheck": 4
+  }
+ ]
+}

@@ -1,0 +1,37 @@
+{
+ "name": "t11-ask-what-when",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "ask_user",
+     "args": {
+      "question": "О чём и когда напомнить?",
+      "options": [
+       "Через час",
+       "Вечером",
+       "Завтра утром"
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "ask_user",
+     "finish"
+    ]
+   }
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Хорошо.",
+      "success": false
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "name": "t02-timer",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "set_timer",
+     "args": {
+      "seconds": 300
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "set_timer",
+     "finish"
+    ]
+   }
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Таймер на 5 минут запущен."
+     }
+    }
+   ]
+  }
+ ]
+}

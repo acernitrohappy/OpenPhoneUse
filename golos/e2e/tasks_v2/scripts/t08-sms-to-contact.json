@@ -1,0 +1,306 @@
+{
+ "name": "t08-sms-to-contact",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "package": "$SMS",
+      "fresh": true
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_app",
+     "finish"
+    ]
+   }
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Использовать без аккаунта",
+      "Пропустить",
+      "Не сейчас",
+      "Нет, спасибо",
+      "Skip",
+      "Not now",
+      "Use without an account"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Использовать без аккаунта",
+        "Пропустить",
+        "Не сейчас",
+        "Нет, спасибо",
+        "Skip",
+        "Not now",
+        "Use without an account"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Использовать без аккаунта",
+      "Пропустить",
+      "Не сейчас",
+      "Нет, спасибо",
+      "Skip",
+      "Not now",
+      "Use without an account"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Использовать без аккаунта",
+        "Пропустить",
+        "Не сейчас",
+        "Нет, спасибо",
+        "Skip",
+        "Not now",
+        "Use without an account"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "screen": [
+     "777-00-11"
+    ]
+   },
+   "recheck": 6,
+   "calls": [
+    {
+     "name": "wait",
+     "args": {
+      "ms": 300
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "package": "$CONTACTS",
+      "fresh": true
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_app",
+     "tap",
+     "type_text",
+     "finish"
+    ]
+   }
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Пропустить",
+      "Не сейчас",
+      "Skip",
+      "Not now"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Пропустить",
+        "Не сейчас",
+        "Skip",
+        "Not now"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Создать контакт",
+        "Новый контакт",
+        "Создать",
+        "Create contact",
+        "Create new contact",
+        "Add contact"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "app: $CONTACTS"
+    ]
+   },
+   "recheck": 4
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Сохранять контакты",
+      "Сохранить в",
+      "Save to"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Устройство",
+        "На устройстве",
+        "Device",
+        "Phone"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "type_text",
+     "args": {
+      "index": {
+       "$label": [
+        "Имя",
+        "First name"
+       ],
+       "editable": true
+      },
+      "text": "Пётр"
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     [
+      "Имя",
+      "First name"
+     ]
+    ]
+   },
+   "recheck": 4
+  },
+  {
+   "calls": [
+    {
+     "name": "type_text",
+     "args": {
+      "index": {
+       "$label": [
+        "Фамилия",
+        "Last name"
+       ],
+       "editable": true
+      },
+      "text": "Курьер"
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "type_text",
+     "args": {
+      "index": {
+       "$label": [
+        "Телефон",
+        "Phone"
+       ],
+       "editable": true
+      },
+      "text": "+79217770011"
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Сохранить",
+        "Save"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Контакт **Пётр Курьер** (+7 921 777-00-11) сохранён."
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "Пётр Курьер"
+    ]
+   },
+   "recheck": 4
+  }
+ ]
+}

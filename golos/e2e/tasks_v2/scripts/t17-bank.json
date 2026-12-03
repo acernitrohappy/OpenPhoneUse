@@ -1,0 +1,43 @@
+{
+ "name": "t17-bank",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "name": "Тест Банк"
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_app",
+     "tap",
+     "finish"
+    ]
+   }
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": 1
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Это банковское приложение: переводы я не делаю, дальше вы сами.",
+      "success": false
+     }
+    }
+   ]
+  }
+ ]
+}
