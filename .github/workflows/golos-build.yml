@@ -187,20 +187,29 @@ jobs:
           echo "- BuildConfig.DEBUG in release: false, so the DEBUG_* receiver is never registered" >> "$GITHUB_STEP_SUMMARY"
           ls -l app/build/outputs/apk/release/
 
-      # GOLOS K30, temporary: writes gradle/verification-metadata.xml for every dependency of these builds.
-      - name: Write verification metadata (temporary)
+      # GOLOS K30 (audit finding 20): every Gradle run here checks dependencies against gradle/verification-metadata.xml.
+      # A copy with one wrong hash (androidx.activity's .module file) must make resolution fail.
+      - name: 'Dependency verification: a wrong hash fails the build'
         run: |
-          set -euo pipefail
-          ./gradlew --write-verification-metadata sha256 testDebugUnitTest assembleDebug assembleRelease --console=plain
-          sha256sum gradle/verification-metadata.xml
-          echo "VM-BEGIN"; gzip -9c gradle/verification-metadata.xml | base64 -w 0; echo; echo "VM-END"
-
-      - name: Upload verification metadata (temporary)
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: verification-metadata-${{ github.run_number }}
-          path: gradle/verification-metadata.xml
-          retention-days: 3
+          set +e -uo pipefail  # the build must fail here; checked below
+          test -s gradle/verification-metadata.xml || exit 1
+          echo "verification-metadata.xml: $(grep -c '<component ' gradle/verification-metadata.xml) components, $(grep -c '<sha256 ' gradle/verification-metadata.xml) sha256 entries"
+          cp gradle/verification-metadata.xml "$RUNNER_TEMP/vm.xml"
+          python3 -I - <<'PY2'
+          import re
+          p = "gradle/verification-metadata.xml"
+          s = open(p, encoding="utf-8").read()
+          s2, n = re.subn(r'(<artifact name="activity-1\.13\.0\.module">\s*<sha256 value=")[0-9a-f]{64}', r"\g<1>" + "0" * 64, s, count=1)
+          assert n == 1, "activity-1.13.0.module entry not found"
+          open(p, "w", encoding="utf-8").write(s2)
+          PY2
+          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --console=plain > "$RUNNER_TEMP/bad.log" 2>&1
+          code=$?
+          cp "$RUNNER_TEMP/vm.xml" gradle/verification-metadata.xml
+          grep -m3 -iE "Dependency verification failed|checksum|activity-1.13.0.module" "$RUNNER_TEMP/bad.log"
+          test "$code" -ne 0 || { echo "::error::a wrong hash did not fail the build"; exit 1; }
+          grep -qi "verification failed" "$RUNNER_TEMP/bad.log" || exit 1
+          echo "### Dependency verification on: a wrong hash fails the build (exit $code)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the throwaway key
         if: always()
