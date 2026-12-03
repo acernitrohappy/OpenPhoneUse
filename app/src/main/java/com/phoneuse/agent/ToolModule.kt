@@ -29,6 +29,12 @@ interface ToolModule {
     /** Tools whose output is only the user's own words or data, so it does not mark the run third-party. */
     val userText: Set<String> get() = emptySet()
 
+    /**
+     * Offered tools that cannot work in this run (a permission is missing); a call answers with an error that says
+     * so. The compact prompt leaves them out (K34 D4); the full prompt keeps them, so its cache stays the same.
+     */
+    val unavailable: Set<String> get() = emptySet()
+
     /** Whether [run] takes calls to [name]. */
     fun handles(name: String): Boolean = specs.any { it.name == name }
 

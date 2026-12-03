@@ -1,5 +1,7 @@
 package com.phoneuse.memory
 
+import com.phoneuse.i18n.tr
+
 /**
  * How a device task was done in one app the last time it succeeded: [task] is a short summary of it (see
  * [AppTips.task]; never the user's message verbatim), [steps] the actions that did it (never typed text). A new task in the same app gets the best few as hints, so it takes fewer turns.
@@ -56,7 +58,8 @@ object AppTips {
     fun note(packageName: String, tips: List<AppTip>): String? {
         if (tips.isEmpty()) return null
         return buildString {
-            append("[앱 조작 요령 · ").append(packageName).append("] 이 앱에서 전에 성공한 방법이에요. 화면이 다르면 무시하세요.")
+            // K34 D7: the header in the app's language; the steps stay as they were recorded.
+            append(tr("[App tips · $packageName] Ways that worked in this app before. Ignore them if the screen differs.", "[앱 조작 요령 · $packageName] 이 앱에서 전에 성공한 방법이에요. 화면이 다르면 무시하세요."))
             for (t in tips) append("\n- ").append(t.task).append(": ").append(t.steps)
         }
     }

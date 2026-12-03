@@ -435,20 +435,20 @@ class AgentRunner(
             st.conversation = id
             if (onPhone) ModelSwitch.ranLocal(chats, id)
             if (source == Source.ASSIST && !engage()) {
-                st.reply = msg.noService
+                st.reply = TaskReply.failure(msg.noService)
                 toast(msg.noService)
                 return
             }
 
             if (backend == null) {
                 finishing = true
-                st.reply = msg.notSignedIn
+                st.reply = TaskReply.failure(msg.notSignedIn)
                 overlay.update(AgentEvent.Failed(msg.notSignedIn))
                 return
             }
             if (refusal != null) {
                 finishing = true
-                st.reply = refusal
+                st.reply = TaskReply.failure(refusal)
                 overlay.update(AgentEvent.Failed(refusal))
                 return
             }
@@ -582,6 +582,8 @@ class AgentRunner(
                 instructions = instructions,
                 onTimings = { Log.i(TAG, "timing ${it.format()}") },
                 helperModel = helperModel,
+                // K34 (K31's note): the prompt style comes from the backend, not from a mark on its client.
+                promptStyle = backend.promptStyle,
                 appTips = if (policy.appTips) {
                     // Recorded in every run that keeps tips; shown to the model only on the phone (finding 9).
                     { pkg -> if (policy.tipHints) AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) else null }
@@ -641,7 +643,8 @@ class AgentRunner(
                     is AgentEvent.Status -> Log.i(TAG, "status ${event.status}")
                     is AgentEvent.Failed -> {
                         finishing = true
-                        st.reply = event.message
+                        // K34 D6: an error of the engine reads as not done, with the status in front like a finish.
+                        st.reply = TaskReply.failure(event.message)
                         st.failureCode = event.code
                     }
                     AgentEvent.Cancelled -> Unit
@@ -651,12 +654,12 @@ class AgentRunner(
             }
         } catch (e: NoServiceException) {
             finishing = true
-            st.reply = msg.noService
+            st.reply = TaskReply.failure(msg.noService)
         } catch (e: CancellationException) {
             st.cancelled = true
             finishing = true
             val lost = st.serviceLost.get()
-            st.reply = if (lost) msg.serviceLost else msg.cancelled
+            st.reply = if (lost) TaskReply.failure(msg.serviceLost) else msg.cancelled
             st.outcome = if (lost) RunOutcome.SERVICE_LOST else RunOutcome.CANCELLED
             overlay.update(if (lost) AgentEvent.Failed(msg.serviceLost) else AgentEvent.Cancelled)
             throw e
@@ -664,7 +667,7 @@ class AgentRunner(
             // The class only: a model error's message can quote the request or the answer.
             Log.e(TAG, "agent run failed: ${e.javaClass.simpleName}")
             finishing = true
-            st.reply = msg.error
+            st.reply = TaskReply.failure(msg.error)
             overlay.update(AgentEvent.Failed(msg.error))
         }
     }

@@ -49,6 +49,7 @@ class PrivacyGuard(private val cloud: CloudModel, private val gate: UserGate) {
         override val specs: List<ToolSpec> get() = inner.specs
         override val offered: Set<String> get() = inner.offered
         override val userText: Set<String> get() = inner.userText
+        override val unavailable: Set<String> get() = inner.unavailable
         override fun handles(name: String): Boolean = inner.handles(name)
 
         override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult {

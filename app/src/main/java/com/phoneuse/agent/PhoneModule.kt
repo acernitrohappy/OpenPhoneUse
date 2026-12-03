@@ -247,7 +247,7 @@ internal class PhoneModule(
         val text = args.str("text")?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
             ?: throw IllegalArgumentException("text required")
         val at = ReminderTime.parse(time, now) ?: throw IllegalArgumentException("time must be HH:mm or ISO 8601 date-time ($time)")
-        if (!at.isAfter(now)) return fail("지난 시간이에요 ($time)")
+        if (!at.isAfter(now)) return fail(tr("that time has already passed ($time)", "지난 시간이에요 ($time)"))
         if (!scheduler.canNotify()) {
             return permissionNeeded(
                 ReminderScheduler.PERMISSION_NEEDED, tr("Notifications", "알림"), scheduler.notifyPermissions(), PermissionCard.SETTINGS_NOTIFICATIONS,
@@ -260,8 +260,13 @@ internal class PhoneModule(
             return ToolResult("CANCELLED by user", null, null, null)
         }
         val exact = scheduler.oneShot(at.toInstant(), text.take(MAX_TEXT))
-        val late = if (exact) "" else " 정확한 시각 알림이 허용되지 않아 몇 분 늦게 울릴 수 있어요. 사용자에게 그렇게 알려 주세요."
-        return ok("OK: ${ReminderTime.describe(at, now)}에 알림을 예약했어요 (알람이 아니라 앱 알림).$late")
+        // K34 D7: in the app's language.
+        val late = if (exact) "" else tr(
+            " Exact-time alarms are not allowed, so it may come a few minutes late. Tell the user so.",
+            " 정확한 시각 알림이 허용되지 않아 몇 분 늦게 울릴 수 있어요. 사용자에게 그렇게 알려 주세요.",
+        )
+        val whenText = ReminderTime.describe(at, now)
+        return ok(tr("OK: reminder set for $whenText (an app notification, not an alarm).", "OK: ${whenText}에 알림을 예약했어요 (알람이 아니라 앱 알림).") + late)
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }

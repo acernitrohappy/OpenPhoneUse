@@ -35,7 +35,30 @@ object TaskReply {
                 append("\n\n").append(tr("The assistant reported:", "도우미의 보고:")).append(' ').append(summary)
             }
         }
-        TaskStatus.FAILED -> tr("Status: not done.", "상태: 완료하지 못했어요.") + if (summary.isNotBlank()) " $summary" else ""
+        // K34 D1: a FAILED with a note (nothing was done on the phone) quotes the model's words after it, like PARTIAL.
+        TaskStatus.FAILED -> if (note.isNullOrBlank()) {
+            failedPrefix() + if (summary.isNotBlank()) " $summary" else ""
+        } else {
+            buildString {
+                append(failedPrefix()).append(' ').append(note)
+                if (summary.isNotBlank()) {
+                    append("\n\n").append(tr("The assistant reported:", "도우미의 보고:")).append(' ').append(summary)
+                }
+            }
+        }
         else -> summary
     }
+
+    /**
+     * K34 D6: the reply of a run that ended on an error of the engine (the accessibility service gone, an empty model
+     * reply, a limit, a failed request) reads as not done, like a FAILED finish: "Status: not done." in front of
+     * [message], once.
+     */
+    fun failure(message: String): String {
+        val prefix = failedPrefix()
+        val text = message.trim()
+        return if (text.startsWith(prefix)) text else if (text.isEmpty()) prefix else "$prefix $text"
+    }
+
+    private fun failedPrefix() = tr("Status: not done.", "상태: 완료하지 못했어요.")
 }

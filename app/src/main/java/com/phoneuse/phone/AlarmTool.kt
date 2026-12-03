@@ -1,5 +1,7 @@
 package com.phoneuse.phone
 
+import com.phoneuse.i18n.AppLanguage
+import com.phoneuse.i18n.Lang
 import com.phoneuse.i18n.tr
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
@@ -38,14 +40,14 @@ class AlarmTool(
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
 ) {
     fun next(): PhoneReply {
-        val at = source.next()?.withZoneSameInstant(now().zone) ?: return PhoneReply.Ok("예약된 알람 없음")
+        val at = source.next()?.withZoneSameInstant(now().zone) ?: return PhoneReply.Ok(tr("No alarm set", "예약된 알람 없음"))
         val today = now().toLocalDate()
         val day = when (at.toLocalDate()) {
-            today -> "오늘 "
-            today.plusDays(1) -> "내일 "
+            today -> tr("today ", "오늘 ")
+            today.plusDays(1) -> tr("tomorrow ", "내일 ")
             else -> ""
         }
-        val weekday = at.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.KOREAN)
+        val weekday = at.dayOfWeek.getDisplayName(TextStyle.SHORT, locale())
         return PhoneReply.Ok("${hm(at.hour, at.minute)} ($day${at.monthValue}/${at.dayOfMonth} $weekday)")
     }
 
@@ -66,32 +68,46 @@ class AlarmTool(
         val first = firstRing(hour, minute, onDays)
         // An alarm already due at that very minute looks the same afterwards, so it cannot prove the new one.
         val already = source.next()?.let { sameMinute(it, first) } == true
-        if (!source.set(hour, minute, name, onDays)) return PhoneReply.Failed("알람을 맞출 시계 앱이 없어요")
-        val what = listOfNotNull(onDays.takeIf { it.isNotEmpty() }?.let { daysText(it, korean = true) }, name.ifEmpty { null })
+        if (!source.set(hour, minute, name, onDays)) return PhoneReply.Failed(tr("no clock app took the alarm", "알람을 맞출 시계 앱이 없어요"))
+        // K34 D7: the answer is in the app's language (a Russian model read Korean before).
+        val what = listOfNotNull(onDays.takeIf { it.isNotEmpty() }?.let { daysWords(it) }, name.ifEmpty { null })
             .joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" }
         if (already) {
             return PhoneReply.Ok(
-                "요청함: 시계 앱에 $time 알람을 맞춰 달라고 했어요$what. 같은 시각에 울릴 알람이 이미 있어서 새로 맞춰졌는지는 " +
-                    "여기서 구분할 수 없어요. 다시 맞추지 말고, 요청했다는 것과 같은 시각의 알람이 이미 있었다는 것을 사용자에게 그대로 알려 주세요.",
+                tr(
+                    "Requested: asked the clock app for an alarm at $time$what. An alarm at that time was already set, so whether a new one was " +
+                        "set cannot be told here. Do not set it again; tell the user it was requested and that an alarm at that time already existed.",
+                    "요청함: 시계 앱에 $time 알람을 맞춰 달라고 했어요$what. 같은 시각에 울릴 알람이 이미 있어서 새로 맞춰졌는지는 " +
+                        "여기서 구분할 수 없어요. 다시 맞추지 말고, 요청했다는 것과 같은 시각의 알람이 이미 있었다는 것을 사용자에게 그대로 알려 주세요.",
+                ),
             )
         }
         var next: ZonedDateTime? = null
         repeat(VERIFY_TRIES) {
             wait(VERIFY_INTERVAL_MS)
             next = source.next()?.withZoneSameInstant(now().zone)
-            if (next?.let { sameMinute(it, first) } == true) return PhoneReply.Ok("OK: $time 알람을 맞췄어요$what")
+            if (next?.let { sameMinute(it, first) } == true) return PhoneReply.Ok(tr("OK: alarm set for $time$what", "OK: $time 알람을 맞췄어요$what"))
         }
         // Not seen. Never retry: the alarm may be there, and a second request makes a duplicate.
         val earlier = next?.takeIf { it.isBefore(first) }
         if (earlier != null) {
+            val before = hm(earlier.hour, earlier.minute)
             return PhoneReply.Ok(
-                "요청함: 시계 앱에 $time 알람을 맞춰 달라고 했어요$what. 더 이른 알람(${hm(earlier.hour, earlier.minute)})이 먼저 울리기 때문에 " +
-                    "맞춰졌는지는 여기서 확인할 수 없어요. 다시 맞추지 말고, 요청했다는 것과 확인은 못 했다는 것을 사용자에게 그대로 알려 주세요.",
+                tr(
+                    "Requested: asked the clock app for an alarm at $time$what. An earlier alarm ($before) rings first, so whether it was set " +
+                        "cannot be checked here. Do not set it again; tell the user it was requested and could not be checked.",
+                    "요청함: 시계 앱에 $time 알람을 맞춰 달라고 했어요$what. 더 이른 알람($before)이 먼저 울리기 때문에 " +
+                        "맞춰졌는지는 여기서 확인할 수 없어요. 다시 맞추지 말고, 요청했다는 것과 확인은 못 했다는 것을 사용자에게 그대로 알려 주세요.",
+                ),
             )
         }
         return PhoneReply.Ok(
-            "확인 못 함: 시계 앱에 $time 알람을 요청했지만 맞춰졌는지 확인하지 못했어요. 다시 맞추지 말고, " +
-                "사용자에게 시계 앱에서 확인해 달라고 하세요.",
+            tr(
+                "Not confirmed: asked the clock app for an alarm at $time, but could not confirm it was set. Do not set it again; " +
+                    "ask the user to check in the clock app.",
+                "확인 못 함: 시계 앱에 $time 알람을 요청했지만 맞춰졌는지 확인하지 못했어요. 다시 맞추지 말고, " +
+                    "사용자에게 시계 앱에서 확인해 달라고 하세요.",
+            ),
         )
     }
 
@@ -102,13 +118,17 @@ class AlarmTool(
         if (!confirm(timerSummary(seconds, name))) return PhoneReply.Cancelled
         // Read before the request: the clock app may come to the front after it.
         val inFront = source.inFront()
-        if (!source.timer(seconds, name)) return PhoneReply.Failed("타이머를 시작할 시계 앱이 없어요")
-        val length = duration(seconds, korean = true)
+        if (!source.timer(seconds, name)) return PhoneReply.Failed(tr("no clock app took the timer", "타이머를 시작할 시계 앱이 없어요"))
+        val length = durationWords(seconds)
         val named = if (name.isEmpty()) "" else " ($name)"
-        if (inFront) return PhoneReply.Ok("OK: $length 타이머를 시작했어요$named")
+        if (inFront) return PhoneReply.Ok(tr("OK: timer started for $length$named", "OK: $length 타이머를 시작했어요$named"))
         return PhoneReply.Ok(
-            "요청함: 시계 앱에 $length 타이머를 시작해 달라고 했어요$named. 이 앱이 화면에 없을 때 보낸 요청이라 시작됐는지는 여기서 확인할 수 없어요. " +
-                "다시 시작하지 말고, 요청했다는 것과 확인은 못 했다는 것을 사용자에게 그대로 알려 주세요.",
+            tr(
+                "Requested: asked the clock app to start a timer for $length$named. The request went out while this app was not on screen, " +
+                    "so whether it started cannot be checked here. Do not start it again; tell the user it was requested and could not be checked.",
+                "요청함: 시계 앱에 $length 타이머를 시작해 달라고 했어요$named. 이 앱이 화면에 없을 때 보낸 요청이라 시작됐는지는 여기서 확인할 수 없어요. " +
+                    "다시 시작하지 말고, 요청했다는 것과 확인은 못 했다는 것을 사용자에게 그대로 알려 주세요.",
+            ),
         )
     }
 
@@ -145,6 +165,33 @@ class AlarmTool(
             "$TIMER_PREFIX${tr(duration(seconds, korean = false), duration(seconds, korean = true))}\n$label"
 
         private fun hm(h: Int, m: Int) = "%02d:%02d".format(h, m)
+
+        /** The app language's locale for day names. */
+        private fun locale(): Locale = when (Lang.current) {
+            AppLanguage.KOREAN -> Locale.KOREAN
+            AppLanguage.RUSSIAN -> Locale.forLanguageTag("ru")
+            else -> Locale.ENGLISH
+        }
+
+        /** [daysText] in the app's language (K34 D7): Russian "каждый день", "по будням", "по выходным", "по дням: пн, ср". */
+        fun daysWords(days: List<DayOfWeek>): String = when (Lang.current) {
+            AppLanguage.KOREAN -> daysText(days, korean = true)
+            AppLanguage.RUSSIAN -> when {
+                days.size == 7 -> "каждый день"
+                days == WEEKDAYS -> "по будням"
+                days == WEEKEND -> "по выходным"
+                else -> "по дням: " + days.joinToString(", ") { it.getDisplayName(TextStyle.SHORT, Locale.forLanguageTag("ru")).trimEnd('.') }
+            }
+            else -> daysText(days, korean = false)
+        }
+
+        /** [duration] in the app's language (K34 D7): Russian "1 ч 5 мин 30 с". */
+        fun durationWords(seconds: Int): String = when (Lang.current) {
+            AppLanguage.KOREAN -> duration(seconds, korean = true)
+            AppLanguage.RUSSIAN -> listOf(seconds / 3600 to "ч", seconds % 3600 / 60 to "мин", seconds % 60 to "с")
+                .filter { it.first > 0 }.joinToString(" ") { "${it.first} ${it.second}" }
+            else -> duration(seconds, korean = false)
+        }
 
         /** "매일", "평일", "주말" or "매주 월, 수". */
         fun daysText(days: List<DayOfWeek>, korean: Boolean): String = when {
