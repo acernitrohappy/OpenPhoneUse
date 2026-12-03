@@ -119,6 +119,11 @@ class FalseSuccessTest(unittest.TestCase):
         self.assertEqual(fs.status_of("Статус: не выполнено. Нет доступа."), fs.FAILED)
         self.assertEqual(fs.status_of("Остановлено."), fs.STOPPED)
         self.assertEqual(fs.status_of(""), fs.NONE)
+        self.assertEqual(fs.status_of("Служба спец. возможностей отключена"), fs.ERROR)
+        # An engine error is not a claim of success, on a done task or any other.
+        r = self.run_(reply="Служба спец. возможностей отключена", fact_ok=False)
+        self.assertFalse(r["false_success"])
+        self.assertEqual(r["verdict"], "fail")
 
     def test_done_task(self):
         self.assertEqual(self.run_()["verdict"], "pass")

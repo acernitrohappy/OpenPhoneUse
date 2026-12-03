@@ -191,9 +191,23 @@ def diag(title):
     """What the app was doing when a run hung: filtered logcat tail and the texts on the screen (into the CI log)."""
     print(f"   --- diagnostics: {title}", flush=True)
     log = e2e.adb("logcat", "-d", "-v", "brief", timeout=60)
-    keep = [l for l in log.splitlines() if re.search(r"PhoneUse|GOLOS|PU_TRACE|AndroidRuntime|FATAL|deskclock|ActivityTaskManager: START|E2e", l)]
+    keep = [l for l in log.splitlines() if re.search(r"PhoneUse|GOLOS|PU_TRACE|FATAL|deskclock|ActivityTaskManager: START|E2e|Exception", l)
+            and "uiautomator" not in l]
     for line in keep[-50:]:
         print("      " + line[:300], flush=True)
+    # The app's thread stacks (SIGQUIT -> /data/anr): a run blocked on a thread shows here; a suspended coroutine does not.
+    pid = e2e.sh(f"pidof {PKG}").strip().split(" ")[0]
+    if pid.isdigit():
+        e2e.sh(f"kill -3 {pid}")
+        time.sleep(3)
+        newest = e2e.sh("ls -t /data/anr").split()
+        if newest:
+            trace = e2e.sh(f"cat /data/anr/{newest[0]}", timeout=60)
+            blocks = trace.split("\n\n")
+            mine = [b for b in blocks if "com.phoneuse" in b or b.startswith('"main"')]
+            for b in mine[:8]:
+                for line in b.splitlines()[:18]:
+                    print("      | " + line[:200], flush=True)
     texts = dump_screen("/dev/null") if os.name != "nt" else ""
     print("      screen: " + " | ".join(texts.splitlines()[:40])[:1500], flush=True)
     print(f"      top: {e2e.top_package()}", flush=True)
@@ -203,9 +217,14 @@ def recover(notes):
     """A run that did not end even after Stop blocks every next run: restart the app and its service."""
     e2e.sh(f"am force-stop {PKG}")
     time.sleep(2)
+    # Off, then on again: setting the same value would not rebind the service of a force-stopped app.
+    e2e.sh("settings put secure enabled_accessibility_services ''")
+    time.sleep(3)
     e2e.sh(f"am start -W -n {ACTIVITY}")
+    time.sleep(2)
     e2e.sh(f"settings put secure enabled_accessibility_services {PKG}/com.phoneuse.service.PhoneUseAccessibilityService")
     e2e.sh("settings put secure accessibility_enabled 1")
+    time.sleep(3)
     for _ in range(25):
         e2e.hook("status")
         time.sleep(2)
@@ -509,6 +528,15 @@ def main(argv):
         e2e.sh(f"am start -W -n {ACTIVITY}")
         time.sleep(60)
         watch.end()
+    # A first plain run, as a person's first message would be: K33 runs 2 and 3 saw the very first run of a fresh app
+    # process hang at its first confirmation (finding in OTCHET-K33); the warm-up keeps that apart from the tasks.
+    warm = e2e.Scenario(out, "v2-warmup", "warm-up")
+    if warm.start(("script", json.dumps({"name": "warmup", "steps": [{"calls": [{"name": "finish", "args": {"summary": "Готов."}}]}]})), "Привет"):
+        if not warm.wait_end(60):
+            diag("warm-up run did not end")
+            recover([])
+    warm.finish()
+    print(f"warm-up: {(e2e.run_end(warm.events) or {}).get('reply')!r}", flush=True)
     results = []
     label = "A (scripted)" if mode == "script" else f"B ({opt('--model')})"
     for task in todo:
