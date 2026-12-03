@@ -188,7 +188,7 @@ jobs:
           ls -l app/build/outputs/apk/release/
 
       # GOLOS K30 (audit finding 20): every Gradle run here checks dependencies against gradle/verification-metadata.xml.
-      # A copy with one wrong hash (androidx.activity's .module file) must make resolution fail.
+      # A copy with one wrong hash (androidx.activity's AAR) must fail a build that uses it.
       - name: 'Dependency verification: a wrong hash fails the build'
         run: |
           set +e -uo pipefail  # the build must fail here; checked below
@@ -199,15 +199,15 @@ jobs:
           import re
           p = "gradle/verification-metadata.xml"
           s = open(p, encoding="utf-8").read()
-          s2, n = re.subn(r'(<artifact name="activity-1\.13\.0\.module">\s*<sha256 value=")[0-9a-f]{64}', r"\g<1>" + "0" * 64, s, count=1)
-          assert n == 1, "activity-1.13.0.module entry not found"
+          s2, n = re.subn(r'(<artifact name="activity-1\.13\.0\.aar">\s*<sha256 value=")[0-9a-f]{64}', r"\g<1>" + "0" * 64, s, count=1)
+          assert n == 1, "activity-1.13.0.aar entry not found"
           open(p, "w", encoding="utf-8").write(s2)
           PY2
-          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --console=plain > "$RUNNER_TEMP/bad.log" 2>&1
+          ./gradlew :app:compileReleaseKotlin --console=plain > "$RUNNER_TEMP/bad.log" 2>&1
           code=$?
           cp "$RUNNER_TEMP/vm.xml" gradle/verification-metadata.xml
-          grep -m3 -iE "Dependency verification failed|checksum|activity-1.13.0.module" "$RUNNER_TEMP/bad.log"
-          test "$code" -ne 0 || { echo "::error::a wrong hash did not fail the build"; exit 1; }
+          grep -m4 -iE "Dependency verification failed|activity-1.13.0.aar|BUILD (FAILED|SUCCESSFUL)" "$RUNNER_TEMP/bad.log"
+          test "$code" -ne 0 || { tail -30 "$RUNNER_TEMP/bad.log"; echo "::error::a wrong hash did not fail the build"; exit 1; }
           grep -qi "verification failed" "$RUNNER_TEMP/bad.log" || exit 1
           echo "### Dependency verification on: a wrong hash fails the build (exit $code)" >> "$GITHUB_STEP_SUMMARY"
 
