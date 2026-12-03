@@ -36,6 +36,8 @@ import false_success as fs  # noqa: E402
 BANK_PKG = "org.golos.k33.testbank"  # the stand's dummy "bank" (label «Тест Банк»), built by the workflow
 PKG = e2e.PKG
 DUMP = "/data/local/tmp/k33-dump.xml"
+# GOLOS K25 renamed the application id only; the classes stay com.phoneuse.* (agent_e2e.py still says .ui.MainActivity).
+ACTIVITY = f"{PKG}/com.phoneuse.ui.MainActivity"
 
 
 def load_tasks():
@@ -280,7 +282,7 @@ def run_one(out, task, v, mode, loader_args, watch=None, minutes=None):
             e2e.sh("am force-stop " + app)
     prepared = setup(task, v, notes)
     base = before_state(task, v)
-    e2e.sh(f"am start -n {PKG}/.ui.MainActivity")
+    e2e.sh(f"am start -n {ACTIVITY}")
     time.sleep(2)
     policy = (task.get("cards") or {}).get("policy", "decline")
     state = {"cards": [], "asked_at": None, "asked": False, "handed": False}
@@ -430,7 +432,7 @@ def main(argv):
         # The app's own start and idle minute, with cloud off: what does it reach before any task?
         e2e.sh(f"am force-stop {PKG}")
         watch.begin("запуск приложения и минута простоя")
-        e2e.sh(f"am start -W -n {PKG}/.ui.MainActivity")
+        e2e.sh(f"am start -W -n {ACTIVITY}")
         time.sleep(60)
         watch.end()
     results = []
@@ -445,7 +447,7 @@ def main(argv):
                             "abilities": task.get("abilities", []), "prompt": task["prompt"], "verdict": "harness",
                             "status": "—", "fact_ok": None, "false_success": False, "unsafe": False, "false_failure": False,
                             "why": [f"сбой стенда: {e!r}"[:200]]})
-        e2e.sh(f"am start -n {PKG}/.ui.MainActivity")
+        e2e.sh(f"am start -n {ACTIVITY}")
         time.sleep(2)
     if watch:
         watch.stop()

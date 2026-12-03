@@ -73,11 +73,11 @@ if [ -n "${TESTBANK_APK:-}" ] && [ -f "$TESTBANK_APK" ]; then
     sh_ cmd package resolve-activity --brief -c android.intent.category.LAUNCHER org.golos.k33.testbank | tee -a "$OUT/logs/install.txt"
 fi
 adb logcat -G 16M >/dev/null 2>&1 || true
-sh_ am start -W -n "$PKG/.ui.MainActivity" >/dev/null 2>&1 || true
+sh_ am start -W -n "$PKG/com.phoneuse.ui.MainActivity" >/dev/null 2>&1 || true
 sleep 5
 
 echo "== Accessibility service"
-sh_ settings put secure enabled_accessibility_services "$PKG/$PKG.service.PhoneUseAccessibilityService"
+sh_ settings put secure enabled_accessibility_services "$PKG/com.phoneuse.service.PhoneUseAccessibilityService"
 sh_ settings put secure accessibility_enabled 1
 journal=/sdcard/Android/data/$PKG/files/k22/journal.jsonl
 connected=0
