@@ -149,7 +149,7 @@ class ToolExecutor(
     fun userAskedDelete(): Boolean {
         if (!trustUserAuthorized || helperCall || fixedSend != null) return false
         val words = userWords.toString()
-        return DELETE_VERBS_CJK.any { it in words } || DELETE_VERBS_EN.containsMatchIn(words)
+        return DELETE_VERBS_CJK.any { it in words } || DELETE_VERBS_EN.containsMatchIn(words) || DELETE_VERBS_RU.containsMatchIn(words)
     }
 
     /**
@@ -175,14 +175,14 @@ class ToolExecutor(
     fun userAskedAlarm(): Boolean {
         if (!trustUserAuthorized || helperCall || fixedSend != null || runThirdParty) return false
         val words = NOT_AN_ALARM.fold(userWords.toString()) { left, phrase -> phrase.replace(left, " ") }
-        return ALARM_WORDS_CJK.any { it in words } || ALARM_WORDS_EN.containsMatchIn(words)
+        return ALARM_WORDS_CJK.any { it in words } || ALARM_WORDS_EN.containsMatchIn(words) || ALARM_WORDS_RU.containsMatchIn(words)
     }
 
     /** Whether the user's own words in this run ask to start a timer; as [userAskedAlarm]. */
     fun userAskedTimer(): Boolean {
         if (!trustUserAuthorized || helperCall || fixedSend != null || runThirdParty) return false
         val words = NOT_A_TIMER.fold(userWords.toString()) { left, phrase -> phrase.replace(left, " ") }
-        return TIMER_WORDS_CJK.any { it in words } || TIMER_WORDS_EN.containsMatchIn(words)
+        return TIMER_WORDS_CJK.any { it in words } || TIMER_WORDS_EN.containsMatchIn(words) || TIMER_WORDS_RU.containsMatchIn(words)
     }
 
     /**
@@ -215,6 +215,9 @@ class ToolExecutor(
 
     /** Every module's offered tools, in registry order (the model prompt; see ToolSpecsPinTest). */
     val specs: List<ToolSpec> = modules.flatMap { m -> m.offered.let { offered -> m.specs.filter { it.name in offered } } }
+
+    /** Offered tools that cannot work in this run (see [ToolModule.unavailable]); the compact prompt leaves them out. */
+    val unavailable: Set<String> = modules.flatMapTo(HashSet()) { it.unavailable }
 
     /** [DeviceController.interruptions] when the screen was last read; a newer count makes indices stale. */
     private var seenInterruptions: Int? = null
@@ -1105,6 +1108,14 @@ class ToolExecutor(
                 delay(LAUNCH_POLL_MS)
                 screen = readTree()
             }
+        } else if (afterTool == "open_uri") {
+            // K34 D8: a link opens an app the executor cannot name beforehand (sms:, tel:, a settings page). Read again
+            // while the tree is still the status bar and shade, the system UI or the app before, for the same short while.
+            var looks = 0
+            while (notYetLaunched(screen, baseline) && looks++ < LAUNCH_LOOKS) {
+                delay(LAUNCH_POLL_MS)
+                screen = readTree()
+            }
         }
         clock.read(sinceMs(readStart), screen.text.length)
         if (remaining > 0) watch = ScreenWatch(screen.text.hashCode(), remaining, ScreenJournal.fingerprint(screen))
@@ -1304,6 +1315,9 @@ class ToolExecutor(
         private val DELETE_VERBS_CJK = listOf("삭제", "지워", "지우", "제거", "없애", "빼줘", "빼 줘", "削除", "删除", "刪除")
         private val DELETE_VERBS_EN = Regex("""(?<![a-z])(?:delete|remove|erase|clear)""")
 
+        /** K34 D3: Russian delete verbs ("удали", "сотри", "убери", "очисти"). A deletion still always asks on its card. */
+        private val DELETE_VERBS_RU = Regex("""(?<![а-яё])(?:удали(?:ть|те)?|сотри(?:те)?|стереть|убери(?:те)?|очисти(?:ть|те)?)(?![а-яё])""")
+
         /** A phone number as people write it inside a sentence: digits with spaces, dashes, dots or brackets between them. */
         private val NUMBER_TOKEN = Regex("""\+?[0-9][0-9 ().\-]*[0-9]""")
 
@@ -1355,9 +1369,14 @@ class ToolExecutor(
             Regex("""(?:アラーム|目覚まし)[をはが]?\s*(?:消|止|解除|キャンセル|削除|オフ)"""),
             Regex("""(?:关闭|取消|删除|關閉|刪除|停止)[^,.。，]{0,6}(?:闹钟|鬧鐘)"""),
             Regex("""(?<![a-z])(?:cancel|delete|remove|dismiss|turn off|disable|stop|snooze|next|what|when|which|any)(?![a-z])[a-z ]{0,20}alarm"""),
+            Regex("""(?<![а-яё])(?:выключи|отключи|удали|убери|отмени|сними|сбрось|останови|какой|какие|когда|покажи|проверь|есть ли|во сколько|не)(?![а-яё])[а-яё ]{0,20}(?:будильник|буди)[а-яё]*"""),
+            Regex("""будильник[а-яё]*\s+(?:выключи|отключи|удали|убери|отмени|сними)"""),
         )
         private val ALARM_WORDS_CJK = listOf("알람", "깨워", "모닝콜", "アラーム", "目覚まし", "起こして", "闹钟", "鬧鐘", "叫醒")
         private val ALARM_WORDS_EN = Regex("""(?<![a-z])(?:alarms?|wake)(?![a-z])""")
+
+        /** K34 D3: "будильник", "разбуди меня", "подними меня в семь". */
+        private val ALARM_WORDS_RU = Regex("""(?<![а-яё])(?:будильник[а-яё]*|разбуд(?:и|ите|ить)|подними(?:те)? меня)(?![а-яё])""")
 
         /** The same for a timer. */
         private val NOT_A_TIMER = listOf(
@@ -1365,9 +1384,13 @@ class ToolExecutor(
             Regex("""タイマー[をはが]?\s*(?:消|止|解除|キャンセル|削除|オフ)"""),
             Regex("""(?:关闭|取消|删除|關閉|刪除|停止|暂停|暫停)[^,.。，]{0,6}(?:计时|計時|定时)"""),
             Regex("""(?<![a-z])(?:cancel|delete|remove|dismiss|stop|pause|reset|turn off|how much|how long)(?![a-z])[a-z ]{0,20}timer"""),
+            Regex("""(?<![а-яё])(?:выключи|отключи|останови|отмени|сбрось|удали|убери|поставь на паузу|сколько|не)(?![а-яё])[а-яё ]{0,20}(?:таймер[а-яё]*|засек[а-яё]*)"""),
         )
         private val TIMER_WORDS_CJK = listOf("타이머", "タイマー", "计时", "計時", "定时", "倒计时")
         private val TIMER_WORDS_EN = Regex("""(?<![a-z])(?:timers?|countdown)(?![a-z])""")
+
+        /** K34 D3: "таймер", "засеки пять минут", "отсчёт". */
+        private val TIMER_WORDS_RU = Regex("""(?<![а-яё])(?:таймер[а-яё]*|засеки(?:те)?|засечь|отсч[её]т[а-яё]*)(?![а-яё])""")
 
         private val SENSITIVE_FIELD = Regex(
             """카드\s*번호|주민\s*(등록)?\s*번호|보안\s*코드|외국인\s*등록\s*번호|(?<![a-z])(cvc|cvv|card[\s_-]*(number|no)|security[\s_-]*code|ssn)(?![a-z])""",

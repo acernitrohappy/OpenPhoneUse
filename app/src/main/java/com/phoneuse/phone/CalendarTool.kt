@@ -60,12 +60,12 @@ object EventPreview {
     /** The draft read, or a reason it cannot be. A date-only event runs to the end of its (inclusive) last day. */
     internal fun normalize(d: EventDraft): Result<NormalEvent> {
         val title = d.title.replace(Regex("\\s+"), " ").trim()
-        if (title.isEmpty()) return fail("title이 비었어요")
-        if (title.length > MAX_TITLE) return fail("title이 너무 길어요 (최대 ${MAX_TITLE}자)")
-        val start = parseIso(d.start) ?: return fail("start는 ISO 날짜·시간이어야 해요 (${d.start})")
-        var end = parseIso(d.end) ?: return fail("end는 ISO 날짜·시간이어야 해요 (${d.end})")
+        if (title.isEmpty()) return fail(tr("title is empty", "title이 비었어요"))
+        if (title.length > MAX_TITLE) return fail(tr("title is too long (at most $MAX_TITLE characters)", "title이 너무 길어요 (최대 ${MAX_TITLE}자)"))
+        val start = parseIso(d.start) ?: return fail(tr("start must be an ISO date and time (${d.start})", "start는 ISO 날짜·시간이어야 해요 (${d.start})"))
+        var end = parseIso(d.end) ?: return fail(tr("end must be an ISO date and time (${d.end})", "end는 ISO 날짜·시간이어야 해요 (${d.end})"))
         val allDay = !d.start.contains('T') && !d.end.contains('T')
-        if (end.isBefore(start)) return fail("end가 start보다 앞이에요")
+        if (end.isBefore(start)) return fail(tr("end is before start", "end가 start보다 앞이에요"))
         // Stored all-day ends are exclusive midnights.
         if (allDay) end = end.toLocalDate().plusDays(1).atStartOfDay()
         if (d.reminderMin != null && d.reminderMin !in 0..MAX_REMINDER_MIN) return fail("reminder_min은 0–$MAX_REMINDER_MIN 이어야 해요")
@@ -171,10 +171,12 @@ class CalendarTool(private val source: CalendarSource, private val priorCards: s
         } else {
             tr("Overlapping events: ", "겹치는 일정: ") + conflicts.joinToString("; ") { "${it.title} ${it.start.toLocalTime()}–${it.end.toLocalTime()}" } + "."
         }
+        // K34: the card's event is in the answer too, so a claim of its time can be checked against it.
+        val shown = "'${card.title}', ${card.start} – ${card.end}"
         return PhoneReply.Ok(
             tr(
-                "A preview card is showing. Nothing is saved yet. $clash When the user taps [Save as is] on the card, call calendar_add(confirmed=true) with the same values. Only ask briefly for confirmation.",
-                "미리보기 카드를 띄웠어요. 아직 저장하지 않았어요. $clash 사용자가 카드의 [그대로 저장]을 누르면 같은 값으로 " +
+                "A preview card is showing ($shown). Nothing is saved yet. $clash When the user taps [Save as is] on the card, call calendar_add(confirmed=true) with the same values. Only ask briefly for confirmation.",
+                "미리보기 카드를 띄웠어요 ($shown). 아직 저장하지 않았어요. $clash 사용자가 카드의 [그대로 저장]을 누르면 같은 값으로 " +
                     "calendar_add(confirmed=true)를 부르세요. 짧게 확인을 부탁하는 말만 쓰세요.",
             ),
             card,
@@ -192,10 +194,12 @@ class CalendarTool(private val source: CalendarSource, private val priorCards: s
         if (!source.canRead() || !source.canWrite()) return permission()
         return try {
             val same = source.events(ev.start, end(ev)).any { it.title == ev.title && it.start == ev.start && it.end == ev.end }
-            if (same) return PhoneReply.Ok("이미 저장된 일정이에요. 다시 저장하지 않았어요.")
+            if (same) return PhoneReply.Ok(tr("This event is already saved. It was not saved again.", "이미 저장된 일정이에요. 다시 저장하지 않았어요."))
             source.insert(ev.title, ev.start, ev.end, ev.location, ev.reminderMin, ev.allDay)
-                ?: return PhoneReply.Failed("일정을 저장할 캘린더가 없어요. 사용자에게 캘린더 앱에서 계정을 추가해 달라고 하세요.")
-            PhoneReply.Ok("OK: 캘린더에 '${ev.title}' 일정을 저장했어요 (${iso(ev.start, ev.allDay)}).")
+                ?: return PhoneReply.Failed(tr("no calendar to save the event in. Ask the user to add an account in the calendar app.", "일정을 저장할 캘린더가 없어요. 사용자에게 캘린더 앱에서 계정을 추가해 달라고 하세요."))
+            val title = ev.title
+            val at = iso(ev.start, ev.allDay)
+            PhoneReply.Ok(tr("OK: saved the event '$title' in the calendar ($at).", "OK: 캘린더에 '$title' 일정을 저장했어요 ($at)."))
         } catch (e: SecurityException) {
             permission()
         }

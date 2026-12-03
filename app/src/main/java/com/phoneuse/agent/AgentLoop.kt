@@ -163,6 +163,11 @@ class AgentLoop(
      * whose scripted models have no answer for the check; then the status follows finish's success alone.
      */
     private val checkResults: Boolean = true,
+    /**
+     * The prompt this run sends (GOLOS K31): COMPACT for a model on the user's own hardware. The runner passes the
+     * backend's style explicitly (K34, K31's note); without it the style the model client carries is used.
+     */
+    promptStyle: PromptStyle = model.promptStyle,
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
 
@@ -171,7 +176,7 @@ class AgentLoop(
      * [instructions] and every tool, exactly as before. Only what is sent differs: the executor, its gates, the
      * repeat limit and the result check below run the same for both.
      */
-    private val compactPrompt = model.promptStyle == PromptStyle.COMPACT
+    private val compactPrompt = promptStyle == PromptStyle.COMPACT
 
     /** The system prompt sent: [instructions], or their compact form. */
     private val prompt: String = if (compactPrompt) CompactPrompt.instructions(instructions) else instructions
@@ -181,6 +186,13 @@ class AgentLoop(
      * answers with an error), so the tool list, and with it the prompt cache, never changes mid-run.
      */
     private val allTools = executor.specs.filter { it.name != "delegate" || helper != null }
+
+    /**
+     * Compact prompt: the tools it may offer. A tool that cannot work in this run (the file tools without the
+     * all-files permission, K34 D4) is left out: a small model's list stays short and it is not led to a dead end.
+     * Called anyway, it still answers with the honest error.
+     */
+    private val compactNames: List<String> = allTools.map { it.name }.filter { it !in executor.unavailable }
 
     /**
      * The tools offered to the main model: [allTools]; with the compact prompt the ones offered so far, in short
@@ -225,7 +237,7 @@ class AgentLoop(
             // A message with attachments may carry file text the user did not write, so it does not count.
             if (!attached) executor.userSaid(message)
             if (compactPrompt) {
-                offerCompact(CompactPrompt.select(message, allTools.map { it.name }))
+                offerCompact(CompactPrompt.select(message, compactNames))
                 if (TRACE_ON) TRACE.info("prompt=compact chars=${CompactPrompt.size(prompt, tools)} tools=${tools.joinToString(",") { it.name }}")
             }
             loop(history, message, observeFirst, images, note)
@@ -284,6 +296,8 @@ class AgentLoop(
         val actions = LinkedHashMap<String, MutableList<String>>()
         // What the run did, for the check of its claimed result (K24 F1), and the limit on repeating a failure (F2).
         val evidence = RunEvidence()
+        // K34: the user's own words, which an alarm's time or a claim of an action is checked against.
+        evidence.userSaid(message)
         val repeats = RepeatGuard()
 
         /** The finish of the run, with the status the check of [summary] found (only COMPLETED when confirmed). */
@@ -382,7 +396,7 @@ class AgentLoop(
         // The step limit counts from the user's last word: an instruction sent while the run works extends it.
         var stepLimit = maxSteps
         while (true) {
-            if (addSteering(input) > 0) stepLimit = step + maxSteps
+            if (addSteering(input, evidence) > 0) stepLimit = step + maxSteps
             if (step >= stepLimit) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             step++
             emit(AgentEvent.Thinking)
@@ -473,7 +487,7 @@ class AgentLoop(
                 }
                 // K31: the compact prompt's more_tools only widens the tool list; it never reaches the executor.
                 if (compactPrompt && call.name == CompactPrompt.MORE_TOOLS) {
-                    val (text, added) = CompactPrompt.more(parseArgs(call), allTools.map { it.name }, offeredNames)
+                    val (text, added) = CompactPrompt.more(parseArgs(call), compactNames, offeredNames)
                     offerCompact(added)
                     if (TRACE_ON) TRACE.info("step=$step call=${call.name} args=${call.argumentsJson.take(300)} -> $text")
                     input += call
@@ -524,7 +538,7 @@ class AgentLoop(
                 }
                 val result = executor.execute(call, current)
                 // K31: a tool of this run that the compact list left out ran through the same checks; offer it from now on.
-                if (compactPrompt && call.name !in offeredNames && allTools.any { it.name == call.name }) offerCompact(listOf(call.name))
+                if (compactPrompt && call.name !in offeredNames && call.name in compactNames) offerCompact(listOf(call.name))
                 // Only a build made with the trace flag (K20): arguments and outputs carry typed text, messages and
                 // screen contents, and logcat ends up in bug reports.
                 if (TRACE_ON) {
@@ -545,7 +559,7 @@ class AgentLoop(
                         if (call.name == "open_app" && wentThrough) evidence.opened(argOf(call, "name"), argOf(call, "package"))
                     }
                     in NO_EVIDENCE -> Unit
-                    else -> evidence.tool(call.name, result.output, wentThrough)
+                    else -> evidence.tool(call.name, result.output, wentThrough, parseArgs(call))
                 }
                 result.card?.let { emit(AgentEvent.Card(it)) }
                 result.remembered?.let { emit(AgentEvent.Remembered(it)) }
@@ -585,11 +599,12 @@ class AgentLoop(
     }
 
     /** Adds the user's instructions sent while the run works, as user messages; they count as the user's words. Returns how many. */
-    private fun addSteering(input: MutableList<InputItem>): Int {
+    private fun addSteering(input: MutableList<InputItem>, evidence: RunEvidence): Int {
         val texts = steering.drain()
         for (text in texts) {
             executor.userSaid(text)
-            if (compactPrompt) offerCompact(CompactPrompt.select(text, allTools.map { it.name }))
+            evidence.userSaid(text)
+            if (compactPrompt) offerCompact(CompactPrompt.select(text, compactNames))
             input += InputItem.UserText(STEERING_PREFIX + text)
         }
         return texts.size

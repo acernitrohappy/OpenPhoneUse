@@ -14,14 +14,17 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * The file tools, mapped onto [FileTools]; `trash_files` goes through the DELETE confirmation first. Offered even
- * without the all-files permission ([files] null): a call then says the permission is needed.
+ * The file tools, mapped onto [FileTools]; `trash_files` goes through the DELETE confirmation first. Without the
+ * all-files permission ([files] null) they are [unavailable]: the full prompt still lists them (its cache), the compact
+ * one does not (K34 D4), and a call says plainly that the permission is missing and nothing was done.
  */
 internal class FileModule(private val files: FileTools?, private val gate: UserGate) : ToolModule {
     override val specs: List<ToolSpec> get() = SPECS
 
+    override val unavailable: Set<String> = if (files == null) SPECS.mapTo(HashSet()) { it.name } else emptySet()
+
     override suspend fun run(name: String, args: JsonObject, context: ToolContext): ToolResult {
-        val tools = files ?: return fail("모든 파일 접근 권한이 필요해요")
+        val tools = files ?: return fail(NO_PERMISSION)
         return try {
             when (name) {
                 "list_dir" -> ok(tools.listDir(args.requireStr("path"), args.int("limit") ?: DEFAULT_LIST_LIMIT, args.int("offset") ?: 0))
@@ -62,6 +65,13 @@ internal class FileModule(private val files: FileTools?, private val gate: UserG
 
     companion object {
         const val MAX_SHOWN = 5
+
+        /** K34 D4, D7: in the app's language; what to tell the user, and that nothing was done. */
+        val NO_PERMISSION: String
+            get() = tr(
+                "no access to the phone's files: the user has not allowed \"All files access\" for this app (Android Settings → Apps → this app → All files access). Nothing was done; tell the user so.",
+                "모든 파일 접근 권한이 필요해요",
+            )
 
         private const val TRASH_EN = "Move to trash: "
         private const val TRASH_KO = "휴지통으로 이동: "

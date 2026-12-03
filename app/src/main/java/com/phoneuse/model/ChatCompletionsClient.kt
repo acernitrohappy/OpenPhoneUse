@@ -41,8 +41,12 @@ class ChatCompletionsClient(
     private val http: OkHttpClient,
 ) : ModelClient {
 
-    /** [baseUrl] ends with a slash; `chat/completions` and `models` are relative to it. */
-    data class Endpoint(val baseUrl: String, val unauthorizedMessage: String)
+    /**
+     * [baseUrl] ends with a slash; `chat/completions` and `models` are relative to it. [maxTokens]: the longest answer
+     * asked for (`max_tokens`), or null for the server's own; set for a server on the user's own hardware (K34, K31's
+     * note: a small model on a CPU generated for over 12 minutes without one).
+     */
+    data class Endpoint(val baseUrl: String, val unauthorizedMessage: String, val maxTokens: Int? = null)
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -77,6 +81,7 @@ class ChatCompletionsClient(
             put("stream", true)
             put("stream_options", buildJsonObject { put("include_usage", true) })
             effort?.let { put("reasoning_effort", it) }
+            endpoint.maxTokens?.let { put("max_tokens", it) }
         }.toString()
 
     private fun messages(instructions: String, input: List<InputItem>): JsonArray = buildJsonArray {

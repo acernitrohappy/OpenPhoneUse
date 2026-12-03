@@ -29,7 +29,17 @@ object ModelProviders {
 
     /** The Chat Completions backend of [AuthMode.COMPATIBLE] at the base URL the user saved. */
     fun compatibleEndpoint(baseUrl: String): ChatCompletionsClient.Endpoint =
-        ChatCompletionsClient.Endpoint(baseUrl, tr("Check the API key for this server", "이 서버의 API 키를 확인해 주세요"))
+        ChatCompletionsClient.Endpoint(
+            baseUrl, tr("Check the API key for this server", "이 서버의 API 키를 확인해 주세요"),
+            // K34: Ollama or LM Studio on the user's own hardware gets a bounded answer; a remote server its own limit.
+            maxTokens = if (PromptChoice.localHost(baseUrl)) LOCAL_MAX_TOKENS else null,
+        )
+
+    /**
+     * The longest answer asked of a local OpenAI-compatible server: room for a tool call with its arguments, a
+     * thinking model's reasoning and a full reply, but a bounded wait on a CPU (about 2–7 min at 5–15 tokens/s).
+     */
+    const val LOCAL_MAX_TOKENS = 2048
 
     /** The encrypted secret that holds this provider's API key; null for the ChatGPT sign-in. */
     fun secretName(mode: AuthMode): String? = when (mode) {
