@@ -62,6 +62,8 @@ jobs:
           "$tools/aapt2" dump badging out/GOLOS-debug.apk > "$RUNNER_TEMP/badging.txt"
           grep -E "^(package|application-label|application-label-ru|application-label-ko):" "$RUNNER_TEMP/badging.txt" | tee -a "$GITHUB_STEP_SUMMARY"
           grep -q "^package: name='com.golosai.app' versionCode='41' versionName='0.4.1'" "$RUNNER_TEMP/badging.txt"
+          # GOLOS K30: the debug APK is debuggable, so the release check's "no application-debuggable" means something.
+          grep -q "^application-debuggable" "$RUNNER_TEMP/badging.txt"
 
       - name: Upload APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -112,3 +114,90 @@ jobs:
             app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
           retention-days: 30
+
+  # GOLOS K30: the release variant (R8: minify + shrinkResources, not debuggable) must build on every push. Signed with
+  # a throwaway key made on the runner only to prove that R8 and signing go through; the APK is not published.
+  # Also proves that golos-release.yml stops with a clear message when the signing secrets are missing.
+  release-r8:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: 'golos-release.yml without secrets: clear message'
+        run: |
+          set -uo pipefail
+          out="$(env -u RELEASE_KEYSTORE_BASE64 -u RELEASE_STORE_PASSWORD -u RELEASE_KEY_ALIAS -u RELEASE_KEY_PASSWORD \
+            GITHUB_STEP_SUMMARY=/dev/null bash .github/scripts/golos-release-secrets.sh 2>&1)"
+          code=$?
+          printf '%s\n' "$out" | sed 's/^/  > /'
+          test "$code" -ne 0
+          printf '%s' "$out" | grep -q "Добавьте секреты по golos/PODPIS.md"
+          echo "### golos-release.yml without secrets stops (exit $code): $(printf '%s' "$out" | sed 's/^::error[^:]*:://')" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Throwaway signing key (runner only)
+        run: |
+          set -euo pipefail
+          umask 077
+          pass="$(openssl rand -hex 24)"
+          echo "::add-mask::$pass"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.jks" -storetype PKCS12 -alias throwaway \
+            -keyalg RSA -keysize 2048 -validity 1 -dname "CN=GOLOS CI throwaway" \
+            -storepass "$pass" -keypass "$pass" > /dev/null 2>&1
+          {
+            echo "RELEASE_STORE_FILE=$RUNNER_TEMP/throwaway.jks"
+            echo "RELEASE_STORE_PASSWORD=$pass"
+            echo "RELEASE_KEY_ALIAS=throwaway"
+            echo "RELEASE_KEY_PASSWORD=$pass"
+          } >> "$GITHUB_ENV"
+
+      - name: Release build (R8)
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease --console=plain 2>&1 | tee "$RUNNER_TEMP/release.log"
+          grep -E "^> Task :app:(minifyReleaseWithR8|shrinkReleaseRes|assembleRelease)" "$RUNNER_TEMP/release.log" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -q "^> Task :app:minifyReleaseWithR8" "$RUNNER_TEMP/release.log"
+
+      - name: 'Check: not debuggable, no DEBUG_* or e2e receivers'
+        run: |
+          set -euo pipefail
+          bash .github/scripts/golos-release-apk-check.sh app/build/outputs/apk/release/app-release.apk signed
+          # The DEBUG_* receiver of the accessibility service is registered only when BuildConfig.DEBUG is true.
+          grep -n "if (BuildConfig.DEBUG) registerDebugReceiver()" app/src/main/java/com/phoneuse/service/PhoneUseAccessibilityService.kt
+          # BuildConfig of the release variant: generated source, or (AGP bytecode BuildConfig) the class in a jar.
+          cfg=$(find app/build/generated -path '*release*' -name BuildConfig.java | head -1)
+          if [ -n "$cfg" ]; then
+            grep -n "boolean DEBUG" "$cfg"
+            grep -q "boolean DEBUG = false" "$cfg"
+          else
+            jar=$(find app/build/intermediates -path '*elease*' -name '*.jar' -exec sh -c 'unzip -l "$1" 2>/dev/null | grep -q "com/phoneuse/BuildConfig.class"' _ {} \; -print | head -1)
+            echo "BuildConfig jar: $jar"
+            rm -rf "$RUNNER_TEMP/bc"; mkdir -p "$RUNNER_TEMP/bc"
+            unzip -o -q "$jar" com/phoneuse/BuildConfig.class -d "$RUNNER_TEMP/bc"
+            javap -constants -cp "$RUNNER_TEMP/bc" com.phoneuse.BuildConfig | tee "$RUNNER_TEMP/bc/javap.txt"
+            grep -q "boolean DEBUG = false" "$RUNNER_TEMP/bc/javap.txt"
+          fi
+          echo "- BuildConfig.DEBUG in release: false, so the DEBUG_* receiver is never registered" >> "$GITHUB_STEP_SUMMARY"
+          ls -l app/build/outputs/apk/release/
+
+      # GOLOS K30, temporary: writes gradle/verification-metadata.xml for every dependency of these builds.
+      - name: Write verification metadata (temporary)
+        run: ./gradlew --write-verification-metadata sha256 testDebugUnitTest assembleDebug assembleRelease --console=plain
+
+      - name: Upload verification metadata (temporary)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verification-metadata-${{ github.run_number }}
+          path: gradle/verification-metadata.xml
+          retention-days: 3
+
+      - name: Remove the throwaway key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/throwaway.jks"

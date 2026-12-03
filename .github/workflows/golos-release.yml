@@ -1,0 +1,121 @@
+name: GOLOS release
+
+# GOLOS K30: the release APK of GOLOS, signed with the owner's key (golos/PODPIS.md). Started by hand from a release
+# branch golos-* (Actions -> GOLOS release -> Run workflow). R8, not debuggable, no debug receivers
+# (.github/scripts/golos-release-apk-check.sh). The APK's SHA-256 and the signing certificate's SHA-256 go to the
+# run's summary.
+#   check_only: true  - build, sign and check only (to test the secrets); no artifact.
+#   check_only: false - the same, then the APK as the artifact GOLOS-release-<run number>.
+# Secrets (repository, Actions): RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS,
+# RELEASE_KEY_PASSWORD. Without them the run stops at the first step with a message pointing to golos/PODPIS.md.
+# Optional repository variable GOLOS_RELEASE_CERT_SHA256 (lowercase hex, no colons): when set, the APK must be
+# signed with that certificate. Keys and passwords are never printed; the keystore file is deleted after the build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: Only build, sign and check (to test the secrets); publish no artifact
+        type: boolean
+        default: true
+
+concurrency:
+  group: golos-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CHECK_ONLY: ${{ inputs.check_only }}
+      EXPECTED_CERT: ${{ vars.GOLOS_RELEASE_CERT_SHA256 }}
+    steps:
+      - name: Release branch golos-*
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/golos-*) echo "branch: $GITHUB_REF_NAME" ;;
+            *) echo "::error::Релиз ГОЛОС собирается только с веток golos-* (сейчас: $GITHUB_REF)."; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Signing secrets are set
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: bash .github/scripts/golos-release-secrets.sh
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Also checks that gradle-wrapper.jar is an official Gradle release. Read-only cache: a signed build writes none.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Unpack the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/golos-release.jks" \
+            || { echo "::error::RELEASE_KEYSTORE_BASE64 не читается как base64. Пересоздайте секрет по golos/PODPIS.md (шаг 3)."; exit 1; }
+          test -s "$RUNNER_TEMP/golos-release.jks" \
+            || { echo "::error::RELEASE_KEYSTORE_BASE64 пуст после декодирования. Пересоздайте секрет по golos/PODPIS.md (шаг 3)."; exit 1; }
+          echo "RELEASE_STORE_FILE=$RUNNER_TEMP/golos-release.jks" >> "$GITHUB_ENV"
+
+      - name: Unit tests and signed release build (R8)
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew testDebugUnitTest assembleRelease --console=plain
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/golos-release.jks"
+
+      - name: Check the release APK and its signature
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          bash .github/scripts/golos-release-apk-check.sh "$apk" signed
+          version="$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)"
+          if [ -n "$EXPECTED_CERT" ] && [ "$CERT_SHA256" != "$EXPECTED_CERT" ]; then
+            echo "::error::APK подписан другим ключом: $CERT_SHA256, ожидался $EXPECTED_CERT (переменная GOLOS_RELEASE_CERT_SHA256)."
+            exit 1
+          fi
+          [ -n "$EXPECTED_CERT" ] || echo "::warning::Переменная GOLOS_RELEASE_CERT_SHA256 не задана: отпечаток сертификата не сверялся."
+          mkdir -p out
+          cp "$apk" "out/GOLOS-$version.apk"
+          (cd out && sha256sum "GOLOS-$version.apk" > "GOLOS-$version.apk.sha256")
+          {
+            echo "app: GOLOS $version"
+            echo "commit: $GITHUB_SHA"
+            echo "branch: $GITHUB_REF_NAME"
+            echo "run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "apk sha256: $APK_SHA256"
+            echo "signing certificate sha256: $CERT_SHA256"
+            echo "built: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > out/BUILD-INFO.txt
+          cat out/BUILD-INFO.txt
+          if [ "$CHECK_ONLY" = true ]; then
+            echo "check_only: подпись и сборка проверены, артефакт не публикуется." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the release APK
+        if: inputs.check_only != true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GOLOS-release-${{ github.run_number }}
+          path: out/
+          retention-days: 90
