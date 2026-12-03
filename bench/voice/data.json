@@ -1,0 +1,21 @@
+{
+  "_comment": "GOLOS K32. Russian test speech: FLEURS (Google, CC-BY-4.0), test split, files of the Hugging Face dataset repository google/fleurs at a fixed revision. sha256 null = not pinned yet: the run prints the value and the report says the data were not checked.",
+  "fleurs": {
+    "license": "CC-BY-4.0",
+    "repo": "https://huggingface.co/datasets/google/fleurs/resolve/",
+    "revision": "main",
+    "tsv": "data/ru_ru/test.tsv",
+    "tsv_sha256": null,
+    "audio": "data/ru_ru/audio/test.tar.gz",
+    "audio_sha256": null,
+    "count": 30,
+    "min_s": 2.0,
+    "max_s": 12.0
+  },
+  "commands": {
+    "file": "commands.txt",
+    "voices": [["supertonic-3", 0], ["piper-ru-dmitri", 0], ["supertonic-3", 5], ["piper-ru-irina", 0]],
+    "snr_db": 20,
+    "seed": 32
+  }
+}

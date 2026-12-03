@@ -1,0 +1,7 @@
+# GOLOS K32 voice bench (CI, x86-64 Linux). piper-tts is installed separately with --no-deps: only its espeak-ng
+# binding is used (Piper phonemes), not its onnxruntime. piper-tts is GPL-3.0 and num2words LGPL: bench only, never in the app.
+sherpa-onnx==2.0.3
+sherpa-onnx-core==2.0.3
+numpy==2.5.5
+soundfile==0.14.0
+num2words==0.5.14

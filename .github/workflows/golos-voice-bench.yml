@@ -1,0 +1,84 @@
+name: GOLOS voice bench
+
+# GOLOS K32: compares on-device speech recognition (accuracy WER/CER, speed RTF, size, memory) and speech synthesis
+# (speed RTF, size, intelligibility) engines of sherpa-onnx on Russian, and makes voice samples to listen to.
+# Models are k2-fsa/sherpa-onnx release assets checked against the SHA-256 in bench/voice/engines.json; test speech
+# is FLEURS ru (CC-BY-4.0). Uses no secrets. Runs by hand and on pushes to the K32 branch.
+
+on:
+  push:
+    branches: ['golos/k32-golos-dvizhki']
+    paths:
+      - 'bench/voice/**'
+      - '.github/workflows/golos-voice-bench.yml'
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Engine ids, comma-separated (empty = all)'
+        required: false
+        default: ''
+
+concurrency:
+  group: golos-voice-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      ONLY: ${{ github.event.inputs.only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Python packages
+        run: |
+          set -euo pipefail
+          {
+            echo "MODELS=$RUNNER_TEMP/voice-models"
+            echo "WORK=$RUNNER_TEMP/voice-work"
+            echo "OUT=$RUNNER_TEMP/voice-out"
+          } >> "$GITHUB_ENV"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          . "$RUNNER_TEMP/venv/bin/activate"
+          pip install --disable-pip-version-check -q -r bench/voice/requirements.txt
+          pip install --disable-pip-version-check -q --no-deps piper-tts==1.8.0
+          python3 --version
+          pip list 2>/dev/null | grep -iE "sherpa|numpy|soundfile|num2words|piper"
+
+      - name: Unit tests (text normalization, WER)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          python3 -m unittest bench/voice/test_textnorm.py -v
+
+      - name: Models (download, SHA-256, unpack)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          python3 -I bench/voice/fetch.py --models "$MODELS" --only "$ONLY"
+
+      - name: Test speech (FLEURS ru + synthetic commands)
+        run: |
+          . "$RUNNER_TEMP/venv/bin/activate"
+          python3 -I bench/voice/dataset.py --models "$MODELS" --work "$WORK"
+
+      - name: Bench
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/venv/bin/activate"
+          python3 -I bench/voice/run.py --models "$MODELS" --work "$WORK" --out "$OUT" --only "$ONLY"
+          cp bench/voice/engines.json bench/voice/data.json bench/voice/commands.txt "$OUT/"
+          cp "$WORK/data/fleurs-info.json" "$OUT/" || true
+          mkdir -p "$OUT/commands-audio" && cp "$WORK"/data/commands/*.wav "$OUT/commands-audio/"
+          cat "$OUT/REPORT.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload tables and samples
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GOLOS-voice-bench-${{ github.run_number }}
+          path: ${{ runner.temp }}/voice-out/
+          retention-days: 30
+          if-no-files-found: warn

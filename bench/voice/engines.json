@@ -1,0 +1,189 @@
+{
+  "_comment": "GOLOS K32. Voice engines compared by bench/voice. Each archive is a k2-fsa/sherpa-onnx GitHub release asset; size and sha256 were measured on the downloaded file (2026-12-03) and are checked again before every run. phone_files = what the app would keep on the phone (int8 where the archive has both). commercial: yes | attribution (CC-BY) | restricted (OpenRAIL-M: open, with use limits) | no (non-commercial) | unclear.",
+  "release": "https://github.com/k2-fsa/sherpa-onnx/releases/download/",
+  "stt": [
+    {
+      "id": "vosk-small-ru-stream",
+      "title": "Vosk small-ru (стрим, в приложении)",
+      "asset": "asr-models/sherpa-onnx-streaming-zipformer-small-ru-vosk-int8-2025-08-16.tar.bz2",
+      "size": 24110855,
+      "sha256": "6ba68a01ff3c5445aaf2d61e9b97b026f1149dcc9049d11af3f44f55176341d8",
+      "kind": "online-transducer",
+      "files": {"encoder": "encoder.int8.onnx", "decoder": "decoder.onnx", "joiner": "joiner.int8.onnx", "tokens": "tokens.txt"},
+      "license": "Apache-2.0 (alphacep)",
+      "commercial": "yes",
+      "in_app": true
+    },
+    {
+      "id": "t-one-stream",
+      "title": "T-one (стрим, в приложении)",
+      "asset": "asr-models/sherpa-onnx-streaming-t-one-russian-2025-09-08.tar.bz2",
+      "size": 128468156,
+      "sha256": "b9c907450e99a6e5049e279bf18368a17db0bdc5e63b7fa978943138debbe3ae",
+      "kind": "online-tone-ctc",
+      "files": {"model": "model.onnx", "tokens": "tokens.txt"},
+      "license": "Apache-2.0 (T-Software DC)",
+      "commercial": "yes",
+      "in_app": true
+    },
+    {
+      "id": "vosk-ru-offline",
+      "title": "Vosk ru zipformer (большая, без стрима)",
+      "asset": "asr-models/sherpa-onnx-zipformer-ru-int8-2025-04-20.tar.bz2",
+      "size": 60239942,
+      "sha256": "d6a651569aacc9a177259fa54705dd76acae23f6a4d62ea6797bd220d4b57163",
+      "kind": "offline-transducer",
+      "files": {"encoder": "encoder.int8.onnx", "decoder": "decoder.onnx", "joiner": "joiner.int8.onnx", "tokens": "tokens.txt"},
+      "license": "Apache-2.0 (alphacep vosk-model-ru; в архиве файла лицензии нет)",
+      "commercial": "yes",
+      "in_app": false
+    },
+    {
+      "id": "gigaam-v3-ctc",
+      "title": "GigaAM v3 CTC",
+      "asset": "asr-models/sherpa-onnx-nemo-ctc-giga-am-v3-russian-2025-12-16.tar.bz2",
+      "size": 163286197,
+      "sha256": "e1291d704460cab4a01716081170c86c12f6b15338a1534f71cc5956922adb52",
+      "kind": "offline-nemo-ctc",
+      "files": {"model": "model.int8.onnx", "tokens": "tokens.txt"},
+      "license": "MIT (GigaChat Team, LICENSE в архиве)",
+      "commercial": "yes",
+      "in_app": false
+    },
+    {
+      "id": "gigaam-v3-rnnt",
+      "title": "GigaAM v3 RNN-T",
+      "asset": "asr-models/sherpa-onnx-nemo-transducer-giga-am-v3-russian-2025-12-16.tar.bz2",
+      "size": 167388020,
+      "sha256": "20a439491904b839f35eb8efaa3d99cbfaaad0c6dcba22d06ff218bb0056772d",
+      "kind": "offline-nemo-transducer",
+      "files": {"encoder": "encoder.int8.onnx", "decoder": "decoder.onnx", "joiner": "joiner.onnx", "tokens": "tokens.txt"},
+      "license": "MIT (GigaChat Team, LICENSE в архиве)",
+      "commercial": "yes",
+      "in_app": false
+    },
+    {
+      "id": "gigaam-v4-rnnt-punct",
+      "title": "GigaAM v4 RNN-T ru+en, с пунктуацией",
+      "asset": "asr-models/sherpa-onnx-nemo-transducer-punct-giga-am-v4-ru-en-2026-11-28.tar.bz2",
+      "size": 166999918,
+      "sha256": "e4221f872c942dd8b552df3c855eb7a7a01ab11893a0aceae7578bef2b5b2b23",
+      "kind": "offline-nemo-transducer",
+      "files": {"encoder": "encoder.int8.onnx", "decoder": "decoder.onnx", "joiner": "joiner.onnx", "tokens": "tokens.txt"},
+      "license": "MIT (Giga, LICENSE в архиве)",
+      "commercial": "yes",
+      "in_app": false
+    },
+    {
+      "id": "whisper-tiny",
+      "title": "Whisper tiny (многоязычная)",
+      "asset": "asr-models/sherpa-onnx-whisper-tiny.tar.bz2",
+      "size": 116204861,
+      "sha256": "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1",
+      "kind": "offline-whisper",
+      "files": {"encoder": "tiny-encoder.int8.onnx", "decoder": "tiny-decoder.int8.onnx", "tokens": "tiny-tokens.txt"},
+      "license": "MIT (OpenAI)",
+      "commercial": "yes",
+      "in_app": false
+    },
+    {
+      "id": "whisper-base",
+      "title": "Whisper base (многоязычная)",
+      "asset": "asr-models/sherpa-onnx-whisper-base.tar.bz2",
+      "size": 207557382,
+      "sha256": "911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de",
+      "kind": "offline-whisper",
+      "files": {"encoder": "base-encoder.int8.onnx", "decoder": "base-decoder.int8.onnx", "tokens": "base-tokens.txt"},
+      "license": "MIT (OpenAI)",
+      "commercial": "yes",
+      "in_app": false
+    },
+    {
+      "id": "whisper-small",
+      "title": "Whisper small (многоязычная)",
+      "asset": "asr-models/sherpa-onnx-whisper-small.tar.bz2",
+      "size": 639387718,
+      "sha256": "486a46afbb7ba798507190ffe02fea2dd726049af212e774537efac6afb210a6",
+      "kind": "offline-whisper",
+      "files": {"encoder": "small-encoder.int8.onnx", "decoder": "small-decoder.int8.onnx", "tokens": "small-tokens.txt"},
+      "license": "MIT (OpenAI)",
+      "commercial": "yes",
+      "in_app": false
+    },
+    {
+      "id": "parakeet-v3",
+      "title": "NVIDIA Parakeet TDT 0.6B v3 (25 языков)",
+      "asset": "asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+      "size": 487211443,
+      "sha256": "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9",
+      "kind": "offline-nemo-transducer",
+      "files": {"encoder": "encoder.int8.onnx", "decoder": "decoder.int8.onnx", "joiner": "joiner.int8.onnx", "tokens": "tokens.txt"},
+      "license": "CC-BY-4.0 (NVIDIA)",
+      "commercial": "attribution",
+      "in_app": false
+    }
+  ],
+  "tts": [
+    {
+      "id": "supertonic-3",
+      "title": "Supertonic 3 int8 (в приложении)",
+      "asset": "tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+      "size": 128774318,
+      "sha256": "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+      "kind": "supertonic",
+      "files": {"duration_predictor": "duration_predictor.int8.onnx", "text_encoder": "text_encoder.int8.onnx", "vector_estimator": "vector_estimator.int8.onnx", "vocoder": "vocoder.int8.onnx", "tts_json": "tts.json", "unicode_indexer": "unicode_indexer.bin", "voice_style": "voice.bin"},
+      "voices": [0, 5],
+      "license": "OpenRAIL-M (веса Supertone), MIT (код)",
+      "commercial": "restricted",
+      "runtime_gpl": false,
+      "in_app": true
+    },
+    {
+      "id": "piper-ru-dmitri",
+      "title": "Piper ru_RU dmitri medium",
+      "asset": "tts-models/vits-piper-ru_RU-dmitri-medium.tar.bz2",
+      "size": 67188551,
+      "sha256": "c86d0803737de13d441923ff3b3f309482fab8d7af3ec85949942809eb9a3660",
+      "kind": "piper",
+      "files": {"model": "ru_RU-dmitri-medium.onnx", "tokens": "tokens.txt"},
+      "voices": [0],
+      "license": "голос: данные CC0 (NabuCasa), дообучен с en_US-lessac; фонемы — espeak-ng GPL-3.0",
+      "commercial": "unclear",
+      "runtime_gpl": true,
+      "in_app": false
+    },
+    {
+      "id": "piper-ru-irina",
+      "title": "Piper ru_RU irina medium",
+      "asset": "tts-models/vits-piper-ru_RU-irina-medium.tar.bz2",
+      "size": 67153308,
+      "sha256": "1fc0f54e5e084fe287c07909f2f6e0ba6d857864cf800e3ab80286a4e8233008",
+      "kind": "piper",
+      "files": {"model": "ru_RU-irina-medium.onnx", "tokens": "tokens.txt"},
+      "voices": [0],
+      "license": "голос: данные RHVoice, лицензия «Unknown» в MODEL_CARD; фонемы — espeak-ng GPL-3.0",
+      "commercial": "unclear",
+      "runtime_gpl": true,
+      "in_app": false
+    },
+    {
+      "id": "mms-rus",
+      "title": "Meta MMS-TTS rus (VITS)",
+      "asset": "tts-models/vits-mms-rus.tar.bz2",
+      "size": 107761221,
+      "sha256": "16eb92ce701cc95f553147a8fc385befd5bdf778b4e608bff124169731868f65",
+      "kind": "mms",
+      "files": {"model": "model.onnx", "tokens": "tokens.txt"},
+      "voices": [0],
+      "license": "CC-BY-NC-4.0 (Meta MMS)",
+      "commercial": "no",
+      "runtime_gpl": false,
+      "in_app": false
+    }
+  ],
+  "not_tested": [
+    {"id": "kokoro", "why": "Kokoro-82M v1.0/v1.1 (Apache-2.0) не говорит по-русски: en, es, fr, hi, it, ja, pt, zh."},
+    {"id": "silero-tts", "why": "Нет в sherpa-onnx; русские голоса Silero v3/v4 под CC-BY-NC-SA — только некоммерческое использование."},
+    {"id": "gigaam-v1", "why": "Первая версия GigaAM (2024-10-24) под некоммерческой лицензией GigaAM License_NC; v3/v4 — MIT, они и сравниваются."}
+  ]
+}
