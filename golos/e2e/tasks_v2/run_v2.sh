@@ -104,6 +104,12 @@ echo "== Tasks v2 ($MODE)"
 python3 -I "$HERE/run_tasks_v2.py" "$MODE" "$OUT" "$@"
 rc=$?
 
+if [ "${K22_CONTROL:-}" = "1" ] && [ "$MODE" = "script" ]; then
+    # Control: the K22 scenarios 1-8 (golos/e2e/agent, passed on 0.3 in run 7) on this same build and emulator.
+    echo "== Control: K22 level A on this build"
+    python3 -I "$HERE/../agent/agent_e2e.py" level-a "$OUT/k22" || true
+fi
+
 adb logcat -d -b crash > "$OUT/logs/logcat-crash.txt" 2>&1 || true
 if grep -A3 "FATAL EXCEPTION" "$OUT/logs/logcat-crash.txt" 2>/dev/null | grep -q "Process: $PKG\b"; then
     echo "fail" > "$OUT/results/v2-crashes.status"

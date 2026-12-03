@@ -191,7 +191,8 @@ def diag(title):
     """What the app was doing when a run hung: filtered logcat tail and the texts on the screen (into the CI log)."""
     print(f"   --- diagnostics: {title}", flush=True)
     log = e2e.adb("logcat", "-d", "-v", "brief", timeout=60)
-    keep = [l for l in log.splitlines() if re.search(r"PhoneUse|GOLOS|PU_TRACE|FATAL|deskclock|ActivityTaskManager: START|E2e|Exception", l)
+    keep = [l for l in log.splitlines() if re.search(r"PhoneUse|GOLOS_K22|PU_TRACE|FATAL|AccessibilityManager|BadToken|com\.golosai|"
+                                                   r"ServiceUnavailable|deskclock|ActivityTaskManager: START", l)
             and "uiautomator" not in l]
     for line in keep[-50:]:
         print("      " + line[:300], flush=True)
@@ -211,6 +212,9 @@ def diag(title):
     texts = dump_screen("/dev/null") if os.name != "nt" else ""
     print("      screen: " + " | ".join(texts.splitlines()[:40])[:1500], flush=True)
     print(f"      top: {e2e.top_package()}", flush=True)
+    acc = e2e.sh("dumpsys accessibility")
+    i = acc.find("Bound services")
+    print("      accessibility: " + " ".join((acc[i:i + 400] if i >= 0 else acc[:400]).split()), flush=True)
 
 
 def recover(notes):
@@ -410,6 +414,9 @@ def run_one(out, task, v, mode, loader_args, watch=None, minutes=None):
     top = e2e.top_package()
     screen = dump_screen(os.path.join(sc.dir, "dump.xml"))
     net = watch.end() if watch else None
+    end_now = e2e.run_end(e2e.journal()) or {}
+    if fs.status_of(end_now.get("reply")) == fs.ERROR:
+        diag(f"the run ended with an engine error: {end_now.get('reply')!r}")
     sc.finish()
     if stuck:
         sc.check("the run ends after Stop", False, "the run was still going after Stop: the app was restarted", kind="engine")
