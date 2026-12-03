@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import com.phoneuse.app.AssistAction
 import com.phoneuse.app.ControlSpeed
 import com.phoneuse.app.FontSize
+import com.phoneuse.app.InstructionMode
 import com.phoneuse.app.QuietHours
 import com.phoneuse.app.ScreenContent
 import com.phoneuse.app.UnfoldedLayout
@@ -208,6 +209,7 @@ fun SettingsScreen(
     val voiceConfirm by settings.voiceConfirm.collectAsState(true)
     val localVoiceOnly by settings.localVoiceOnly.collectAsState(SettingsStore.LOCAL_VOICE_ONLY_DEFAULT)
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
+    val instructionMode by settings.instructionMode.collectAsState(InstructionMode.AUTO)
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
     var cloudDialog by remember { mutableStateOf(false) }
 
@@ -277,6 +279,8 @@ fun SettingsScreen(
                 SubRow(tr("Download a model", "모델 다운로드"), tr("Gemma 4 for this phone, from Hugging Face", "이 휴대폰에 맞는 Gemma 4, Hugging Face에서"), onClick = { modelManagerOpen = true })
                 DiagnosticsEntry() // GOLOS K23: "Check model and voice"
                 SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
+                // GOLOS K31: the agent prompt (compact for local models by default).
+                ValueRow(tr("Instruction", "지시문"), label(INSTRUCTION_LABELS, instructionMode), onClick = { choice = Choice.INSTRUCTION })
                 SubRow(tr("Tone and name", "말투와 호칭"), styleSummary(memory.personalization), onClick = { styleDialog = true })
                 SubRow(
                     tr("Tell me about you", "나에 대해 알려주기"),
@@ -508,6 +512,13 @@ fun SettingsScreen(
                 scope.launch { settings.setAppLanguage(v) }
                 AppLanguageChoice.apply(context, v)
             }
+            Choice.INSTRUCTION -> ChoiceDialog(
+                tr("Instruction", "지시문"), INSTRUCTION_LABELS, instructionMode, close,
+                note = tr(
+                    "How much the assistant is told before each task. Compact: a short instruction and only the phone-control tools, for models on this phone or your own computer (faster). Full: every rule and tool, as for cloud models. Auto picks compact for local models. Safety checks work the same in every mode.",
+                    "작업마다 비서에게 주는 지시의 양이에요. 간단히: 짧은 지시와 폰 조작 도구만, 이 휴대폰이나 내 컴퓨터의 모델용(더 빨라요). 전체: 모든 규칙과 도구, 클라우드 모델처럼. 자동은 로컬 모델에 간단히를 골라요. 안전 확인은 어느 쪽이든 똑같이 해요.",
+                ),
+            ) { v -> scope.launch { settings.setInstructionMode(v) } }
             Choice.SCREEN -> ChoiceDialog(
                 tr("Screen content sent to the model", "모델에 보내는 화면 내용"), SCREEN_LABELS, screenContent, close,
                 note = tr("With ‘Text only’, no screenshots are sent, just the text and structure of the screen. Screens made only of images get harder to handle.", "‘글자만’이면 화면 캡처는 보내지 않고 화면의 글자와 구조만 보내요. 그림으로만 된 화면은 다루기 어려워져요."),
