@@ -215,22 +215,3 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/throwaway.jks"
 
-  # GOLOS K30, temporary: completes gradle/verification-metadata.xml from a cold cache with refreshed metadata.
-  verification-metadata:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-disabled: true
-      - name: Write verification metadata (temporary)
-        run: |
-          set -euo pipefail
-          ./gradlew --write-verification-metadata sha256 --refresh-dependencies testDebugUnitTest assembleDebug assembleRelease --console=plain
-          sha256sum gradle/verification-metadata.xml
-          echo "VM-BEGIN"; gzip -9c gradle/verification-metadata.xml | base64 -w 0; echo; echo "VM-END"
