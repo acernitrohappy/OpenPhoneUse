@@ -393,9 +393,10 @@ class AgentLoopTest {
     }
 
     @Test fun stepLimit() = runTest {
+        // K35: three touches in a row that change nothing now stop the run as circling; the limit is checked at 2.
         val model = FakeModelClient(List(10) { tap() })
-        val events = rig(model, maxSteps = 3).loop.run(emptyList(), "t", observeFirst = true).toList()
-        assertEquals(3, model.calls)
+        val events = rig(model, maxSteps = 2).loop.run(emptyList(), "t", observeFirst = true).toList()
+        assertEquals(2, model.calls)
         assertEquals(AgentEvent.Failed("단계 한도 초과"), events.last())
     }
 

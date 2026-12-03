@@ -66,7 +66,8 @@ class ModelDiagnosticsTest {
         }
     }
 
-    private fun limits(load: Long = 5_000, prompt: Long = 5_000, tool: Long = 5_000) =
+    // K35: the tool limit is the whole step's; five commands on the fake clock take 7.5 s.
+    private fun limits(load: Long = 5_000, prompt: Long = 5_000, tool: Long = 60_000) =
         DiagnosticLimits(loadMs = load, promptGpuMs = prompt, promptCpuMs = prompt, toolGpuMs = tool, toolCpuMs = tool)
 
     /** The right tool for each fixed command, written the way Gemma 4 or the engine return it. */
@@ -126,22 +127,24 @@ class ModelDiagnosticsTest {
     @Test fun eachCommandGetsItsToolAndTheChoiceIsCompared() = runBlocking {
         val engine = FakeEngine("GPU", stats = LocalStats(9_500, 3_000.0, 12, 30.0, 0.3), answer = rightTools)
         val d = ModelDiagnostics({ engine }, limits(), clock)
-        val cases = d.chooseTools(engine, 5_000)
+        val cases = d.chooseTools(engine, 60_000)
         assertEquals(DiagnosticInputs.TOOL_CASES.map { it.id }, cases.map { it.id })
         assertEquals(listOf("set_alarm", "call", "daily_digest", "open_app", null), cases.map { it.chosen })
         assertEquals(listOf(true, true, true, true, false), cases.map { it.matched })
         assertTrue(cases.all { it.status == CheckStatus.OK })
         // The whole prompt the model read: instructions + tools + command.
         assertEquals(9_500, cases[0].promptTokens)
-        // Every command in a new conversation with the agent's instructions and its tool declarations.
+        // Every command in a new conversation with the compact instructions and the compact tool list a local run
+        // gets for it (K35): the command's own tool, or more_tools to ask for it.
         assertEquals(5, engine.opened.size)
-        val (system, tools) = engine.opened[0]
-        assertTrue(system.contains("open_uri"))
-        val names = tools.map { it.name }
-        for (n in listOf("set_alarm", "call", "find_contact", "daily_digest", "open_app", "open_uri", "get_location", "finish")) {
-            assertTrue("$n is offered", n in names)
+        for ((i, case) in DiagnosticInputs.TOOL_CASES.withIndex()) {
+            val (system, tools) = engine.opened[i]
+            assertTrue(system.contains("more_tools"))
+            val names = tools.map { it.name }
+            assertTrue("${case.id}: $names", case.expected.any { it in names } || "more_tools" in names)
+            assertTrue("open_app" in names && "finish" in names)
+            assertEquals(names.size, names.toSet().size)
         }
-        assertEquals(names.size, names.toSet().size)
     }
 
     @Test fun aGpuThatFailsIsWrittenDownAndTheCpuGoesOn() = runBlocking {

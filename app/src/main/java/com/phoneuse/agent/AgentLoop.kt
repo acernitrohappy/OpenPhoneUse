@@ -299,6 +299,14 @@ class AgentLoop(
         // K34: the user's own words, which an alarm's time or a claim of an action is checked against.
         evidence.userSaid(message)
         val repeats = RepeatGuard()
+        // K35: a one-goal request («открой настройки») is done by the code once its app is on the screen; going round
+        // in circles stops the run. A word from the user mid-run may change the task: it is then an ordinary run.
+        var goal = GoalGuard.parse(message)
+        var circling = GoalGuard.Circling(oneGoal = goal != null)
+
+        /** The end of a run the code stopped ([note] says why): PARTIAL when something went through, else FAILED. */
+        fun stopped(note: String): AgentEvent.Finished =
+            AgentEvent.Finished("", false, if (evidence.done.isNotEmpty()) TaskStatus.PARTIAL else TaskStatus.FAILED, note)
 
         /** The finish of the run, with the status the check of [summary] found (only COMPLETED when confirmed). */
         suspend fun FlowCollector<AgentEvent>.finished(summary: String, success: Boolean, stay: Boolean): AgentEvent.Finished {
@@ -396,7 +404,18 @@ class AgentLoop(
         // The step limit counts from the user's last word: an instruction sent while the run works extends it.
         var stepLimit = maxSteps
         while (true) {
-            if (addSteering(input, evidence) > 0) stepLimit = step + maxSteps
+            if (addSteering(input, evidence) > 0) {
+                stepLimit = step + maxSteps
+                if (goal != null) {
+                    goal = null
+                    circling = GoalGuard.Circling(oneGoal = false)
+                }
+            }
+            // K35: a one-goal request has [GoalGuard.ONE_GOAL_STEPS] model steps; then the run stops with an honest status.
+            if (goal != null && step >= minOf(stepLimit, GoalGuard.ONE_GOAL_STEPS)) {
+                emit(stopped(GoalGuard.stepsNote()))
+                return
+            }
             if (step >= stepLimit) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
             step++
             emit(AgentEvent.Thinking)
@@ -560,6 +579,29 @@ class AgentLoop(
                     }
                     in NO_EVIDENCE -> Unit
                     else -> evidence.tool(call.name, result.output, wentThrough, parseArgs(call))
+                }
+                // K35: the goal reached (judged by the tool, its target and the screen read after it), or circling.
+                if (result.finishedSummary == null && call.name !in NO_EVIDENCE) {
+                    val reached = goal?.takeIf { wentThrough && (call.name == "open_app" || call.name == "open_uri") }?.let { g ->
+                        val a = parseArgs(call)
+                        val args = listOf("name", "package", "uri").associateWith { k -> (a?.get(k) as? JsonPrimitive)?.content }
+                        val launched = if (call.name == "open_app") executor.lastLaunched else null
+                        val label = launched?.let { executor.labelOf(it) }
+                        g.reachedBy(call.name, args, launched, label, result.screen)
+                    } == true
+                    if (reached && steering.closeIfEmpty()) {
+                        if (TRACE_ON) TRACE.info("step=$step goal reached by ${call.name}")
+                        reportTimings()
+                        emit(AgentEvent.Finished(goal!!.summary(), stayInApp = true, status = TaskStatus.COMPLETED))
+                        return
+                    }
+                    val reason = circling.record(call.name, result.output, screenBefore, result.screen, wentThrough)
+                    if (reason != null) {
+                        if (TRACE_ON) TRACE.info("step=$step circling: $reason")
+                        reportTimings()
+                        emit(stopped(GoalGuard.stopNote(reason)))
+                        return
+                    }
                 }
                 result.card?.let { emit(AgentEvent.Card(it)) }
                 result.remembered?.let { emit(AgentEvent.Remembered(it)) }

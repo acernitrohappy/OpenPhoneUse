@@ -8,7 +8,12 @@ import com.phoneuse.model.local.LocalPrompt
 import com.phoneuse.model.local.LocalSession
 import com.phoneuse.model.local.LocalStats
 import com.phoneuse.model.local.LocalToolSpec
+import com.phoneuse.agent.CompactPrompt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.atomic.AtomicInteger
@@ -41,6 +46,8 @@ class ModelDiagnostics(
     private val config: LocalModelConfig = LocalModelConfig(),
     private val instructions: () -> String = DiagnosticInputs::agentInstructions,
     private val tools: () -> List<com.phoneuse.model.ToolSpec> = DiagnosticInputs::agentTools,
+    /** GOLOS K35: the tool choice is asked with the compact prompt, as a local run asks it. */
+    private val compact: Boolean = true,
 ) {
     /** What [run] reports as it goes. */
     enum class Phase { LOAD_GPU, PROMPTS_GPU, TOOLS_GPU, LOAD_CPU, PROMPTS_CPU, TOOLS_CPU }
@@ -122,11 +129,40 @@ class ModelDiagnostics(
         }
     }
 
-    /** Each fixed command in a new conversation with the agent's instructions and tools; the first call is the choice. */
+    /**
+     * Each fixed command in a new conversation with the agent's instructions and tools; the first call is the choice.
+     * GOLOS K35: as a local run gets them, the compact instructions and the compact tool list for that command (the
+     * full prompt took ~5 minutes on a realme GT 6's GPU), and [timeoutMs] is the whole step's limit, not each
+     * command's: once it is used up, the command that was waiting is written down as slow ("slow: N s") and the rest
+     * are not asked, so the check goes on to its next step instead of hanging.
+     */
     internal suspend fun chooseTools(engine: LocalEngine, timeoutMs: Long): List<ToolCaseResult> {
-        val system = instructions()
-        val specs: List<LocalToolSpec> = tools().map { LocalPrompt.toolSpec(it, config) }
-        return DiagnosticInputs.TOOL_CASES.map { case -> chooseTool(engine, case, system, specs, timeoutMs) }
+        val system = if (compact) CompactPrompt.instructions(instructions()) else instructions()
+        val all = tools()
+        val names = all.map { it.name }
+        val stepStarted = clock()
+        var slow = false
+        return DiagnosticInputs.TOOL_CASES.map { case ->
+            val offered = if (!compact) all else {
+                val chosen = CompactPrompt.select(case.command, names)
+                all.filter { it.name in chosen && it.name != "delegate" }.map(CompactPrompt::spec) +
+                    listOfNotNull(CompactPrompt.moreToolsSpec.takeIf { CompactPrompt.MORE_TOOLS in chosen })
+            }
+            val specs: List<LocalToolSpec> = offered.map { LocalPrompt.toolSpec(it, config) }
+            val left = timeoutMs - (clock() - stepStarted)
+            if (slow || left <= 0) {
+                slow = true
+                val spent = (clock() - stepStarted) / 1000
+                ToolCaseResult(case.id, case.command, case.expected, null, false, CheckStatus.TIMEOUT, 0L, null, "not asked: the step took $spent s (limit ${timeoutMs / 1000} s)")
+            } else {
+                chooseTool(engine, case, system, specs, left).let { r ->
+                    if (r.status == CheckStatus.TIMEOUT) slow = true
+                    // In the compact list a tool not offered yet is asked for with more_tools: that is the right first call.
+                    val notOffered = offered.none { it.name in case.expected }
+                    if (compact && r.chosen == CompactPrompt.MORE_TOOLS && notOffered) r.copy(matched = true) else r
+                }
+            }
+        }
     }
 
     private suspend fun chooseTool(
@@ -147,19 +183,27 @@ class ModelDiagnostics(
         } catch (t: Throwable) {
             return result(CheckStatus.FAILED, null, null, errorText(t))
         }
+        // K35: the answer is waited for apart from the native call, which a timeout cannot stop: past the limit the
+        // check goes on and the session is closed when the call ends.
+        val answer = CoroutineScope(Dispatchers.Default).async { session.send(LocalMessage.User(case.command)) {} }
         try {
-            val reply = withTimeout(timeoutMs) { session.send(LocalMessage.User(case.command)) {} }
+            val reply = withTimeoutOrNull(timeoutMs) { answer.await() }
+            if (reply == null) {
+                answer.cancel()
+                answer.invokeOnCompletion { runCatching { session.close() } }
+                return result(CheckStatus.TIMEOUT, null, null, "slow: ${(clock() - started) / 1000} s, no answer within ${timeoutMs / 1000} s")
+            }
             val (textCalls, _) = Gemma4ToolCalls.extract(reply.text)
             val chosen = (reply.calls + textCalls).firstOrNull()?.name
+            runCatching { session.close() }
             return result(CheckStatus.OK, chosen, statsOf(session)?.prefillTokens?.takeIf { it > 0 }, null)
-        } catch (e: TimeoutCancellationException) {
-            return result(CheckStatus.TIMEOUT, null, null, "no answer within ${timeoutMs / 1000} s")
         } catch (e: CancellationException) {
+            answer.cancel()
+            answer.invokeOnCompletion { runCatching { session.close() } }
             throw e
         } catch (t: Throwable) {
-            return result(CheckStatus.FAILED, null, null, errorText(t))
-        } finally {
             runCatching { session.close() }
+            return result(CheckStatus.FAILED, null, null, errorText(t))
         }
     }
 

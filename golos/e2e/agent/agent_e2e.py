@@ -365,7 +365,10 @@ def s1(out, v):
     sc.finish()
     sc.check_script_followed()
     opened = [e for e in events_of(sc.events, "request") if f"app: {v['CONTACTS']}" in e.get("output", "")]
-    sc.check("open_app by the name «Контакты» showed the Contacts screen", opened, f"{len(opened)} request(s) with app: {v['CONTACTS']}")
+    # K35: «Открой Контакты» is a one-goal request, done by the engine once Contacts is on the screen: no second model
+    # request carries open_app's screen, so its own result (the trace) counts too.
+    opened += [t for t in trace_calls(sc.logcat) if t[2] == "open_app" and f"app: {v['CONTACTS']}" in t[4]]
+    sc.check("open_app by the name «Контакты» showed the Contacts screen", opened, f"{len(opened)} request(s)/result(s) with app: {v['CONTACTS']}")
     sc.check("Contacts stays in front after the run (stay_in_app)", top == v["CONTACTS"], f"top: {top}")
     end = run_end(sc.events) or {}
     sc.check("the reply is the model's finish", end.get("reply") == "Открыл «Контакты».", end.get("reply"))

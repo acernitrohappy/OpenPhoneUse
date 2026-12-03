@@ -1238,6 +1238,7 @@ internal object LangRuData {
         m["on"] = "вкл."
         m["reading "] = "чтение "
         m["the app closed"] = "приложение закрылось"
+        m["the app that was already open was opened again"] = "снова открыто приложение, которое уже было открыто"
         m["the last step did not go through"] = "последний шаг не выполнился"
         m["the screen shows an error:"] = "на экране сообщение об ошибке:"
         m["the tools answered another time than"] = "инструменты ответили другим временем, чем"
@@ -1256,10 +1257,10 @@ internal object LangRuData {
         m["your Google Drive files"] = "ваши файлы Google Диска"
         m["your calendar"] = "ваш календарь"
         m["your call history"] = "ваш журнал звонков"
-        m["your contacts"] = "ваши контакты"
     }
 
     private fun exact10(m: HashMap<String, String>) {
+        m["your contacts"] = "ваши контакты"
         m["your files and their names"] = "ваши файлы и их названия"
         m["your location"] = "ваше местоположение"
         m["your mail"] = "вашу почту"
@@ -1370,6 +1371,7 @@ internal object LangRuData {
         l.add(arrayOf("Open link: {0}", "Открыть ссылку: {0}", ""))
         l.add(arrayOf("Open {0}", "Открыть {0}", ""))
         l.add(arrayOf("Opened {0}", "Открыто: {0}", ""))
+        l.add(arrayOf("Opened «{0}».", "Открыл «{0}».", ""))
         l.add(arrayOf("Parcels today: {0} ({1})", "Посылки сегодня: {0} ({1})", ""))
         l.add(arrayOf("Paused at {0}%", "Остановлено на {0}%", ""))
         l.add(arrayOf("Permission card: {0} [Allow permission]", "Карточка разрешения: {0} [Разрешить]", ""))
@@ -1390,10 +1392,10 @@ internal object LangRuData {
         l.add(arrayOf("Routine preview '{0}': ", "Предпросмотр рутины «{0}»: ", ""))
         l.add(arrayOf("Routine preview {0}", "Предпросмотр рутины {0}", ""))
         l.add(arrayOf("Routine · {0}", "Рутина · {0}", ""))
-        l.add(arrayOf("Routines started by a notification or device that use the model wait at least {0} minutes between runs.", "Рутины, которые запускаются уведомлением или устройством и используют модель, выполняются не чаще раза в {0} мин.", ""))
     }
 
     private fun templates1(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("Routines started by a notification or device that use the model wait at least {0} minutes between runs.", "Рутины, которые запускаются уведомлением или устройством и используют модель, выполняются не чаще раза в {0} мин.", ""))
         l.add(arrayOf("Runs after unlock · {0}", "Запуск после разблокировки · {0}", ""))
         l.add(arrayOf("Save a Gmail draft: {0} · \"{1}\" — \"{2}\"", "Сохранить черновик в Gmail: {0} · «{1}» — «{2}»", ""))
         l.add(arrayOf("Schedule reminder: {0} \"{1}\"", "Запланировать напоминание: {0} «{1}»", ""))
@@ -1418,6 +1420,8 @@ internal object LangRuData {
         l.add(arrayOf("Start: {0}", "Начало: {0}", ""))
         l.add(arrayOf("Step {0}", "Шаг {0}", ""))
         l.add(arrayOf("Step {0} of {1}: ", "Шаг {0} из {1}: ", ""))
+        l.add(arrayOf("Stopped after {0} steps: a simple request should not take more. The goal was not confirmed.", "Остановлено после {0} шагов: простое поручение не должно занимать больше. Цель не подтверждена.", ""))
+        l.add(arrayOf("Stopped: the assistant was going round in circles ({0}). The goal was not confirmed.", "Остановлено: помощник ходил по кругу ({0}). Цель не подтверждена.", ""))
         l.add(arrayOf("Summary '{0}' item {1}: {2}", "Сводка «{0}», пункт {1}: {2}", ""))
         l.add(arrayOf("Task finished · {0}", "Задача завершена · {0}", ""))
         l.add(arrayOf("Tell me more about search result {0}", "Расскажи подробнее о результате поиска {0}", ""))
@@ -1511,12 +1515,12 @@ internal object LangRuData {
         l.add(arrayOf("{0} need reply →", "Ждут ответа: {0} →", ""))
         l.add(arrayOf("{0} needed", "Нужно: {0}", ""))
         l.add(arrayOf("{0} needs reply →", "Ждут ответа: {0} →", ""))
-        l.add(arrayOf("{0} notification · '{1}'", "Уведомление {0} · «{1}»", ""))
-        l.add(arrayOf("{0} on", "Включено: {0}", "n"))
-        l.add(arrayOf("{0} p.{1}", "{0}, стр. {1}", "n"))
     }
 
     private fun templates2(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("{0} notification · '{1}'", "Уведомление {0} · «{1}»", ""))
+        l.add(arrayOf("{0} on", "Включено: {0}", "n"))
+        l.add(arrayOf("{0} p.{1}", "{0}, стр. {1}", "n"))
         l.add(arrayOf("{0} parcel(s) on the way ({1}).", "Посылок в пути: {0} ({1}).", ""))
         l.add(arrayOf("{0} parcels arriving today.", "Посылок сегодня придёт: {0}.", ""))
         l.add(arrayOf("{0} payment today · {1}", "Сегодня платежей: {0} · {1}", ""))
@@ -1539,6 +1543,7 @@ internal object LangRuData {
         l.add(arrayOf("{0} token", "Токен {0}", ""))
         l.add(arrayOf("{0} tokens in, {1} out", "Токенов: {0} на вход, {1} на выход", ""))
         l.add(arrayOf("{0} tools", "Инструментов: {0}", ""))
+        l.add(arrayOf("{0} touches in a row changed nothing on the screen", "{0} нажатия подряд ничего не изменили на экране", ""))
         l.add(arrayOf("{0} vs last month", "{0} к прошлому месяцу", ""))
         l.add(arrayOf("{0} {1} · usually {2}", "{0} {1} · обычно {2}", ""))
         l.add(arrayOf("{0} · message from {1}", "{0} · сообщение от {1}", ""))
