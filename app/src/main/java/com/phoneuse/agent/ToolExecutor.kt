@@ -12,6 +12,7 @@ import com.phoneuse.phone.SmsTool
 import com.phoneuse.risk.BankAppPolicy
 import com.phoneuse.risk.RiskCategory
 import com.phoneuse.risk.RiskGuard
+import com.phoneuse.risk.SystemSwitch
 import com.phoneuse.risk.RiskMatch
 import com.phoneuse.screen.Bounds
 import com.phoneuse.screen.CompressedScreen
@@ -224,6 +225,12 @@ class ToolExecutor(
 
     /** The app the last open_app / open_route opened; its settle is short when that app was already in front. */
     private var launchedPackage: String? = null
+
+    /** The package the last open_app launched (GOLOS K35: whether a one-goal request reached its app). */
+    val lastLaunched: String? get() = launchedPackage
+
+    /** The launcher name of [pkg], or null (GOLOS K35: the app the user named). */
+    suspend fun labelOf(pkg: String): String? = launcherLabel(pkg)
 
     /** Settle and screen-read time of the calls since the loop last reset it (step timing log). */
     val clock = ToolClock()
@@ -801,6 +808,11 @@ class ToolExecutor(
         }
         // The model's own declaration may add risk, or clear a weak SEND hit with an explicit "none" (K20); without
         // one the keywords decide alone.
+        // K35: the lock screen is never touched; a system switch (a switch in Settings, Wi-Fi, Bluetooth, Phone Link…)
+        // always asks on a SECURITY card, whatever the keywords found.
+        systemTouch(tool, index, label, screen, point)?.let { m ->
+            if (match == null || match!!.category == RiskCategory.SEND || match!!.category == RiskCategory.CHANGE) match = m
+        }
         val judgment = if (inlineRisk && RiskJudge.judges(tool, screen.packageName)) RiskJudge.fromArgs(args) else null
         val cat = RiskCombine.combine(match, judgment) ?: return null
         // Every category asks: a send, a payment, a call and (K20, audit finding 16) a deletion, whatever the user's
@@ -808,6 +820,28 @@ class ToolExecutor(
         val control = cardControl(tool, name, context, typed)
         if (cat == RiskCategory.CALL) return Confirmation(cat, "${callLine(screen)}\n$control", judgment?.effect)
         return Confirmation(cat, control, judgment?.effect)
+    }
+
+    /**
+     * GOLOS K35: a touch on the lock screen is refused; a touch on a system switch is a strong SECURITY. The element is
+     * [index]'s, or the smallest one under [point]; the elements within its bounds count too (a settings row's switch).
+     */
+    private fun systemTouch(tool: String, index: Int?, label: String?, screen: CompressedScreen, point: Pair<Int, Int>?): RiskMatch? {
+        if (tool !in SYSTEM_TOUCH_TOOLS) return null
+        val node = index?.let { screen.elements[it] } ?: point?.let { (x, y) ->
+            screen.elements.values.filter { n -> x >= n.bounds.left && x < n.bounds.right && y >= n.bounds.top && y < n.bounds.bottom }
+                .minByOrNull { n -> (n.bounds.right - n.bounds.left).toLong() * (n.bounds.bottom - n.bounds.top) }
+        }
+        val words = listOfNotNull(label, node?.text, node?.contentDescription).joinToString(" ")
+        if (SystemSwitch.isLockScreen(screen.packageName, words, node?.viewId)) throw StepFail(SystemSwitch.LOCK_REFUSAL)
+        if (tool == "swipe" || node == null && label == null) return null
+        val inside = node?.let { n ->
+            screen.elements.values.filter { o ->
+                o !== n && o.bounds.left >= n.bounds.left && o.bounds.right <= n.bounds.right &&
+                    o.bounds.top >= n.bounds.top && o.bounds.bottom <= n.bounds.bottom
+            }
+        }.orEmpty()
+        return if (SystemSwitch.isSystemSwitch(screen.packageName, node, label, inside)) RiskMatch(RiskCategory.SECURITY, true) else null
     }
 
     /**
@@ -1441,6 +1475,9 @@ class ToolExecutor(
         const val LAUNCH_POLL_MS = 150L
         const val LAUNCH_LOOKS = 16
         private const val SYSTEM_UI = "com.android.systemui"
+
+        /** The touches judged for the lock screen and system switches (K35); a batch's steps come through here as these. */
+        private val SYSTEM_TOUCH_TOOLS = setOf("tap", "long_press", "swipe")
 
         const val TARGET_WAIT_MS = 3000L
         const val TARGET_POLL_MS = 150L
