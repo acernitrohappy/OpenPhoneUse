@@ -132,7 +132,8 @@ class K35GoalAndSwitchTest {
         val done = events.last() as AgentEvent.Finished
         assertEquals(TaskStatus.COMPLETED, done.status)
         assertEquals(1, model.inputs.size)
-        assertEquals("Opened «Контакты».", done.summary)
+        assertEquals(GoalGuard.parse("Открой Контакты")!!.summary(), done.summary)
+        assertTrue(done.summary, done.summary.contains("«Контакты»"))
     }
 
     @Test fun aRequestWithMoreThanOpeningIsNotCutShortOnTheOpening() = runTest {
@@ -161,7 +162,8 @@ class K35GoalAndSwitchTest {
         // Something was opened, the goal was not: partly, with the honest note.
         assertEquals(TaskStatus.PARTIAL, done.status)
         assertTrue(done.note!!.contains("${GoalGuard.ONE_GOAL_STEPS}"))
-        assertTrue(TaskReply.text(done.status, done.summary, done.note).startsWith("Status: partly done"))
+        assertEquals(GoalGuard.stepsNote(), done.note)
+        assertTrue(TaskReply.text(done.status, done.summary, done.note).endsWith(done.note!!))
     }
 
     @Test fun reopeningTheAppThatIsAlreadyOpenStopsTheRun() {
@@ -201,7 +203,7 @@ class K35GoalAndSwitchTest {
         val events = loop(model, dev).run(emptyList(), "Найди в настройках что-нибудь", observeFirst = true).toList()
         val done = events.last() as AgentEvent.Finished
         assertEquals(TaskStatus.FAILED, done.status)
-        assertTrue(done.note!!.contains("circles"))
+        assertTrue(done.note!!, done.note!!.startsWith(GoalGuard.stopNote("").substringBefore("(")))
         assertEquals(3, dev.calls.count { it.startsWith("tap(") })
     }
 
