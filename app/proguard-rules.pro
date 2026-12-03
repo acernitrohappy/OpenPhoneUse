@@ -20,3 +20,20 @@
 -dontwarn com.google.auto.value.**
 -dontwarn java.lang.reflect.AnnotatedParameterizedType
 -dontwarn java.lang.reflect.AnnotatedType
+
+# GOLOS K30 (release with R8, audit finding 15).
+# LiteRT-LM (model/local): its JNI library looks up InputData$*, BenchmarkInfo, EmbeddingResponse,
+# LiteRtLmJniException and the callback methods (onMessage, onDone, onError, ...) by name, and its tool layer reads
+# @Tool functions with Kotlin reflection; keep the package whole, as sherpa-onnx-rules.pro does for sherpa-onnx.
+-keep class com.google.ai.edge.litertlm.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**
+# Kotlin reflection (LiteRT-LM tools, the Anthropic SDK's Jackson Kotlin module) reads @Metadata.
+-keep class kotlin.Metadata { *; }
+# Any class with native methods keeps them and its name (JNI binds them by name).
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+# Apache Commons Compress (model/manager/ModelUnpacker, bzip2 + tar only): optional codecs it can call when present.
+-dontwarn org.tukaani.xz.**
+-dontwarn com.github.luben.zstd.**
+-dontwarn org.brotli.dec.**
+-dontwarn org.objectweb.asm.**
+-dontwarn org.osgi.**
