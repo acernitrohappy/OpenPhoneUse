@@ -126,13 +126,13 @@ jobs:
 
       - name: 'golos-release.yml without secrets: clear message'
         run: |
-          set -uo pipefail
+          set +e -uo pipefail  # the script must fail here; its exit code is checked below
           out="$(env -u RELEASE_KEYSTORE_BASE64 -u RELEASE_STORE_PASSWORD -u RELEASE_KEY_ALIAS -u RELEASE_KEY_PASSWORD \
             GITHUB_STEP_SUMMARY=/dev/null bash .github/scripts/golos-release-secrets.sh 2>&1)"
           code=$?
           printf '%s\n' "$out" | sed 's/^/  > /'
-          test "$code" -ne 0
-          printf '%s' "$out" | grep -q "Добавьте секреты по golos/PODPIS.md"
+          test "$code" -ne 0 || exit 1
+          printf '%s' "$out" | grep -q "Добавьте секреты по golos/PODPIS.md"  || exit 1
           echo "### golos-release.yml without secrets stops (exit $code): $(printf '%s' "$out" | sed 's/^::error[^:]*:://')" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
