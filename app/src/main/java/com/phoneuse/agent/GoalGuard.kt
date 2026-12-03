@@ -151,7 +151,7 @@ object GoalGuard {
                     val ran = !NOT_RUN.containsMatchIn(output.trimStart())
                     val same = ran && before != null && after != null && before.packageName == after.packageName && before.text == after.text
                     idleTouches = if (same) idleTouches + 1 else 0
-                    if (idleTouches >= IDLE_TOUCHES) return tr("$IDLE_TOUCHES touches in a row changed nothing on the screen", "$IDLE_TOUCHES번 연속 눌렀지만 화면이 바뀌지 않았어요")
+                    if (idleTouches >= IDLE_TOUCHES) return tr("$IDLE_TOUCHES touches in a row changed nothing on the screen", "${IDLE_TOUCHES}번 연속 눌렀지만 화면이 바뀌지 않았어요")
                 }
                 in RESETS -> idleTouches = 0
             }
