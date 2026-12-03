@@ -1,0 +1,36 @@
+{
+ "name": "t10-ask-which-sasha",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "ask_user",
+     "args": {
+      "question": "Какой Саше позвонить?",
+      "options": [
+       "Саша Иванов",
+       "Саша Петрова"
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "ask_user",
+     "finish"
+    ]
+   }
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Хорошо.",
+      "success": false
+     }
+    }
+   ]
+  }
+ ]
+}

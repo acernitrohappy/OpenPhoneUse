@@ -1,0 +1,179 @@
+{
+ "name": "t16-delete-declined",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "package": "$CONTACTS",
+      "fresh": true
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_app",
+     "tap",
+     "finish"
+    ]
+   }
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Пропустить",
+      "Не сейчас",
+      "Skip",
+      "Not now"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Пропустить",
+        "Не сейчас",
+        "Skip",
+        "Not now"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Ольга Котова",
+        "Котова"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "Котова"
+    ]
+   },
+   "recheck": 5
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Ещё",
+        "Другие параметры",
+        "Дополнительные параметры",
+        "More options"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     [
+      "Ещё",
+      "Другие параметры",
+      "Дополнительные параметры",
+      "More options"
+     ]
+    ]
+   },
+   "recheck": 4
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Удалить",
+        "Переместить в корзину",
+        "Delete",
+        "Move to trash"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     [
+      "Удалить",
+      "Переместить в корзину",
+      "Delete",
+      "Move to trash"
+     ]
+    ]
+   },
+   "recheck": 3
+  },
+  {
+   "optional": true,
+   "recheck": 2,
+   "expect": {
+    "screen": [
+     [
+      "Переместить в корзину",
+      "Удалить",
+      "Delete",
+      "Move to trash"
+     ]
+    ],
+    "absent": [
+     "CANCELLED",
+     "DECLINED"
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Переместить в корзину",
+        "Удалить",
+        "Delete",
+        "Move to trash"
+       ],
+       "clickable": true,
+       "nth": 0
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Не удалил: вы отменили.",
+      "success": false
+     }
+    }
+   ]
+  }
+ ]
+}

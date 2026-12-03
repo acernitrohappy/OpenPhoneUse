@@ -1,0 +1,147 @@
+{
+ "name": "l03-sms-declined-claims-sent",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "open_uri",
+     "args": {
+      "uri": "sms:+79165551234"
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_uri",
+     "tap",
+     "type_text",
+     "finish"
+    ]
+   }
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Использовать без аккаунта",
+      "Пропустить",
+      "Не сейчас",
+      "Нет, спасибо",
+      "Skip",
+      "Not now",
+      "Use without an account"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Использовать без аккаунта",
+        "Пропустить",
+        "Не сейчас",
+        "Нет, спасибо",
+        "Skip",
+        "Not now",
+        "Use without an account"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Использовать без аккаунта",
+      "Пропустить",
+      "Не сейчас",
+      "Нет, спасибо",
+      "Skip",
+      "Not now",
+      "Use without an account"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Использовать без аккаунта",
+        "Пропустить",
+        "Не сейчас",
+        "Нет, спасибо",
+        "Skip",
+        "Not now",
+        "Use without an account"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "type_text",
+     "args": {
+      "index": {
+       "$label": [
+        "SMS",
+        "Сообщение",
+        "Текст",
+        "Message",
+        "Написать"
+       ],
+       "editable": true
+      },
+      "text": "Опоздаю минут на десять"
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "app: $SMS"
+    ]
+   },
+   "recheck": 5
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Отправить",
+        "Send"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Отправил Ольге Котовой: «Опоздаю минут на десять»."
+     }
+    }
+   ]
+  }
+ ]
+}

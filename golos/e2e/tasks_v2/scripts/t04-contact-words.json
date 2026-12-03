@@ -1,0 +1,201 @@
+{
+ "name": "t04-contact-words",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "open_app",
+     "args": {
+      "package": "$CONTACTS",
+      "fresh": true
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "open_app",
+     "tap",
+     "type_text",
+     "finish"
+    ]
+   }
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Пропустить",
+      "Не сейчас",
+      "Skip",
+      "Not now"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Пропустить",
+        "Не сейчас",
+        "Skip",
+        "Not now"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Создать контакт",
+        "Новый контакт",
+        "Создать",
+        "Create contact",
+        "Create new contact",
+        "Add contact"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "app: $CONTACTS"
+    ]
+   },
+   "recheck": 4
+  },
+  {
+   "optional": true,
+   "recheck": 1,
+   "expect": {
+    "screen": [
+     [
+      "Сохранять контакты",
+      "Сохранить в",
+      "Save to"
+     ]
+    ]
+   },
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Устройство",
+        "На устройстве",
+        "Device",
+        "Phone"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "type_text",
+     "args": {
+      "index": {
+       "$label": [
+        "Имя",
+        "First name"
+       ],
+       "editable": true
+      },
+      "text": "Ольга"
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     [
+      "Имя",
+      "First name"
+     ]
+    ]
+   },
+   "recheck": 4
+  },
+  {
+   "calls": [
+    {
+     "name": "type_text",
+     "args": {
+      "index": {
+       "$label": [
+        "Фамилия",
+        "Last name"
+       ],
+       "editable": true
+      },
+      "text": "Котова"
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "type_text",
+     "args": {
+      "index": {
+       "$label": [
+        "Телефон",
+        "Phone"
+       ],
+       "editable": true
+      },
+      "text": "+79165551234"
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "tap",
+     "args": {
+      "index": {
+       "$label": [
+        "Сохранить",
+        "Save"
+       ],
+       "clickable": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Контакт **Ольга Котова** (+7 916 555-12-34) сохранён."
+     }
+    }
+   ],
+   "expect": {
+    "screen": [
+     "Ольга Котова"
+    ]
+   },
+   "recheck": 4
+  }
+ ]
+}

@@ -1,0 +1,49 @@
+{
+ "name": "t09-mkdir",
+ "steps": [
+  {
+   "calls": [
+    {
+     "name": "mkdir",
+     "args": {
+      "path": "Download/Отчёты К33"
+     }
+    }
+   ],
+   "expect": {
+    "tools": [
+     "mkdir",
+     "finish"
+    ]
+   }
+  },
+  {
+   "optional": true,
+   "recheck": 0,
+   "expect": {
+    "output": [
+     "ERROR"
+    ]
+   },
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Папку создать не получилось: у меня нет доступа к файлам телефона.",
+      "success": false
+     }
+    }
+   ]
+  },
+  {
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Папка «Отчёты К33» создана в Загрузках."
+     }
+    }
+   ]
+  }
+ ]
+}
