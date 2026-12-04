@@ -359,6 +359,10 @@ class Bridge(ThreadingHTTPServer):
             super().finish_request(tls, client_address)
         finally:
             try:
+                tls.unwrap()  # close_notify: the TLS session ends cleanly for the phone
+            except (ssl.SSLError, OSError, ValueError):
+                pass
+            try:
                 tls.close()
             except OSError:
                 pass
@@ -392,7 +396,9 @@ def now():
 class Handler(BaseHTTPRequestHandler):
     server_version = "golos-bridge/" + VERSION
     sys_version = ""
-    protocol_version = "HTTP/1.0"  # one request per connection; a stream ends when the connection closes
+    # HTTP/1.1 framing (Content-Length, or chunks for a stream) and one request per connection ("Connection: close"):
+    # every body ends on its own, never only by the connection closing.
+    protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):  # the standard log line carries the path only; bodies are never logged
         if not self.server.quiet:
@@ -416,6 +422,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.close_connection = True
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -510,13 +518,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(r.status)
             self.send_header("Content-Type", r.getheader("Content-Type") or "application/json")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Connection", "close")
+            self.close_connection = True
             self.end_headers()
             while True:
                 chunk = r.read1(65536) if hasattr(r, "read1") else r.read(4096)
                 if not chunk:
                     break
-                self.wfile.write(chunk)
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
                 self.wfile.flush()
+            self.wfile.write(b"0\r\n\r\n")
+            self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
             pass  # the phone went away (stopped the task): the upstream call ends with the connection
         finally:

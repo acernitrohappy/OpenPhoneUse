@@ -206,23 +206,41 @@ jobs:
 
       - name: 'Check: Ollama is not visible from the network, the bridge wants the code'
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           lan=$(python3 -I -c "import sys; sys.path.insert(0,'pc/golos-bridge'); import golos_bridge as g; print((g.lan_addresses() or [''])[0])")
           echo "runner address: ${lan:-none}"
-          test -n "$lan"
+          test -n "$lan" || exit 1
           if curl -sS -m 5 "http://$lan:11434/api/version"; then echo "FAIL: Ollama answers on $lan:11434"; exit 1; fi
           echo "ok: Ollama does not answer on $lan:11434"
-          s1=$(curl -sk -o /dev/null -w '%{http_code}' -m 10 "https://$lan:11500/v1/models")
-          s2=$(curl -sk -o /dev/null -w '%{http_code}' -m 10 -H "Authorization: Bearer AAAAAAAAAAAAAAAAAAAA" "https://$lan:11500/v1/models")
-          s3=$(curl -sk -o /dev/null -w '%{http_code}' -m 10 -H "Authorization: Bearer $PC_CODE" "https://$lan:11500/v1/models")
-          s4=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "http://$lan:11500/v1/models" || true)
-          echo "bridge on $lan:11500 — no code: $s1, wrong code: $s2, right code: $s3, plain http: $s4"
-          [ "$s1" = 401 ] && [ "$s2" = 401 ] && [ "$s3" = 200 ] && [ "$s4" != 200 ]
+          # The bridge from the runner's network address, with Python's TLS client as the app does it (no trust, any name).
+          LAN="$lan" python3 -I - <<'PY' | tee "$RUNNER_TEMP/exposure.txt"
+          import http.client, os, ssl, sys
+          lan, code = os.environ["LAN"], os.environ["PC_CODE"]
+          ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+          def status(auth):
+              try:
+                  c = http.client.HTTPSConnection(lan, 11500, context=ctx, timeout=15)
+                  c.request("GET", "/v1/models", headers={"Authorization": auth} if auth else {})
+                  r = c.getresponse(); r.read(); c.close(); return r.status
+              except Exception as e:
+                  return repr(e)
+          def plain():
+              try:
+                  c = http.client.HTTPConnection(lan, 11500, timeout=10); c.request("GET", "/v1/models"); return c.getresponse().status
+              except Exception as e:
+                  return "no answer (" + type(e).__name__ + ")"
+          got = (status(None), status("Bearer AAAAAAAAAAAAAAAAAAAA"), status("Bearer " + code), plain())
+          print(f"bridge on {lan}:11500 - no code: {got[0]}, wrong code: {got[1]}, right code: {got[2]}, plain http: {got[3]}")
+          sys.exit(0 if got[:3] == (401, 401, 200) and got[3] != 200 else 1)
+          PY
+          rc=$?
+          [ $rc = 0 ] || { echo "bridge log:"; cat "$RUNNER_TEMP/bridge.log"; }
           {
             echo "### Exposure check (${{ matrix.model }})"
             echo "- Ollama on $lan:11434 from the network: no answer"
-            echo "- golos-bridge $lan:11500: no code $s1, wrong code $s2, right code $s3, plain http ${s4:-000}"
+            echo "- $(cat "$RUNNER_TEMP/exposure.txt")"
           } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
 
       - name: Enable KVM
         run: |
@@ -248,7 +266,9 @@ jobs:
       - name: Table
         if: always()
         run: |
+          mkdir -p bench-out
           cp "$RUNNER_TEMP/ollama.log" bench-out/ollama.log 2>/dev/null || true
+          cp "$RUNNER_TEMP/exposure.txt" bench-out/exposure.txt 2>/dev/null || true
           # The bridge log has times, addresses, paths and statuses only (no bodies, no code).
           cp "$RUNNER_TEMP/bridge.log" bench-out/bridge.log 2>/dev/null || true
           grep -c '" 200 ' bench-out/bridge.log 2>/dev/null | sed 's/^/bridge requests answered 200: /' || true
