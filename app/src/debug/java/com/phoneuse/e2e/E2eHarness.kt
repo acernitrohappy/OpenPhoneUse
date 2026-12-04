@@ -47,6 +47,9 @@ import java.util.concurrent.TimeUnit
  *   bridge  base=<url> model=<name> a model server (Ollama on the emulator's host) stands in as the "local model"
  *           (both take prompt=auto|compact|full, GOLOS K31 Settings "Instruction"; load defaults to full, as in K22,
  *           bridge to auto, which is compact for this "local model"; bridge also takes timeout_min=<minutes per request>)
+ *   pc      base=<https url> code=<pairing code> model=<name>  GOLOS K37: pairs with golos-bridge as the app does
+ *           (Settings → My computer: HMAC proof, pinned certificate, home network only) and uses that client as the
+ *           "local model"; takes prompt= and timeout_min= as bridge does
  *   run     task64=<base64 text>    starts a task as if typed in a new conversation; its end and reply go to the journal
  *   status                          writes whether the accessibility service is connected and a run is going
  *   clear                           back to the app's own local model
@@ -101,6 +104,27 @@ object E2eHarness {
                     .build()
                 useAsLocal { TimedClient(ChatCompletionsClient(ModelProviders.compatibleEndpoint(base), "", options(model), http)) { write(app, it) } }
                 write(app, buildJsonObject { put("ev", "loaded"); put("script", "bridge"); put("model", model); put("prompt", prompt.name.lowercase()) })
+            }
+            "pc" -> {
+                val parsed = com.phoneuse.pc.PcAddress.parse(intent.getStringExtra("base") ?: error("base required"))
+                val address = (parsed as? com.phoneuse.pc.PcAddress.Parsed.Ok) ?: error("base is not a home network address: $parsed")
+                val model = intent.getStringExtra("model") ?: error("model required")
+                reset(app)
+                AppGraph.settings.setModel(model)
+                val prompt = promptMode(intent, InstructionMode.AUTO)
+                AppGraph.settings.setInstructionMode(prompt)
+                val timeoutMin = intent.getStringExtra("timeout_min")?.toLongOrNull()?.coerceIn(1L, 120L) ?: BRIDGE_TIMEOUT_MIN
+                val http = AppGraph.http.newBuilder().readTimeout(timeoutMin, TimeUnit.MINUTES).callTimeout(timeoutMin, TimeUnit.MINUTES).build()
+                val link = com.phoneuse.pc.PcLink(http)
+                when (val r = link.pair(address, intent.getStringExtra("code") ?: error("code required"))) {
+                    is com.phoneuse.pc.PcPairResult.Paired -> {
+                        val pairing = r.pairing.copy(model = model)
+                        write(app, buildJsonObject { put("ev", "pc_paired"); put("pin", pairing.pin.take(12)); put("ollama", r.health?.ollama ?: "") })
+                        useAsLocal { TimedClient(link.client(pairing, options(model), http)) { write(app, it) } }
+                        write(app, buildJsonObject { put("ev", "loaded"); put("script", "pc"); put("model", model); put("prompt", prompt.name.lowercase()) })
+                    }
+                    else -> write(app, buildJsonObject { put("ev", "error"); put("message", "pc pairing failed: $r") })
+                }
             }
             "run" -> run(app, decode(intent.getStringExtra("task64")) ?: error("task64 required"))
             "status" -> write(app, status())

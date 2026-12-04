@@ -196,6 +196,7 @@ fun SettingsScreen(
     var licensesOpen by rememberSaveable { mutableStateOf(false) }
     var localModelOpen by rememberSaveable { mutableStateOf(false) }
     var modelManagerOpen by rememberSaveable { mutableStateOf(false) }
+    var pcBrainOpen by rememberSaveable { mutableStateOf(false) }
     var appLanguage by remember { mutableStateOf(AppLanguageChoice.current(context)) }
     var exporting by remember { mutableStateOf(false) }
     var exportWarning by remember { mutableStateOf(false) }
@@ -260,6 +261,11 @@ fun SettingsScreen(
         ModelManagerScreen(onBack = { modelManagerOpen = false }, modifier = modifier)
         return
     }
+    if (pcBrainOpen) {
+        BackHandler { pcBrainOpen = false }
+        PcBrainScreen(onBack = { pcBrainOpen = false }, modifier = modifier) // GOLOS K37
+        return
+    }
     // Read again whenever the screen comes back (after the local model screen, or from the background).
     val localModel = remember(resumeTick, localModelOpen, modelManagerOpen) { com.phoneuse.model.local.LocalModel.files(context).installed() }
 
@@ -304,6 +310,8 @@ fun SettingsScreen(
                 ValueRow(ModelProviders.localLabel(), localModel?.name ?: tr("Not set", "없음"), onClick = { localModelOpen = true })
                 // The model manager (K11): suggests a model for this phone, downloads it on the user's yes.
                 SubRow(tr("Download a model", "모델 다운로드"), tr("Gemma 4 for this phone, from Hugging Face", "이 휴대폰에 맞는 Gemma 4, Hugging Face에서"), onClick = { modelManagerOpen = true })
+                // GOLOS K37: the owner's computer as the model (pc/README.md); the phone's model when it is away.
+                SubRow(com.phoneuse.app.PcBrain.LABEL, tr("GOLOS PC on your Wi-Fi: a faster brain", "집 Wi-Fi의 GOLOS PC: 더 빠른 두뇌"), onClick = { pcBrainOpen = true })
                 DiagnosticsEntry() // GOLOS K23: "Check model and voice"
                 SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
                 // GOLOS K31: the agent prompt (compact for local models by default).
