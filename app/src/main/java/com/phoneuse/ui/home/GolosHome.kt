@@ -75,8 +75,8 @@ const val RECENT_TASKS = 3
 /**
  * GOLOS K36: GOLOS's own home screen. The voice comes first: a large mic ("Say what to do") whose words start the
  * task at once ([onVoiceTask]); the composer under the screen stays for typing. Then the latest tasks, and the
- * "Today" block of OpenPhoneUse (nudge cards and tiles) last. No quick-action cards and no provider or subscription
- * offers. Works without sight: the mic, every task row and the status are named for TalkBack.
+ * "Today" block of OpenPhoneUse (nudge cards and tiles) last. No quick-action cards and no offers of cloud plans
+ * on it. Works without sight: the mic, every task row and the status are named for TalkBack.
  */
 @Composable
 fun GolosHome(

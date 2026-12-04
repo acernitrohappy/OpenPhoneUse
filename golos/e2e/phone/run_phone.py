@@ -259,6 +259,12 @@ def test_screens(phone, report):
     for label, name in (("Только локальный голос", "settings-voice"), ("Разрешить облачную модель", "settings-privacy"),
                         ("Лицензии открытого ПО", "settings-bottom")):
         root = phone.scroll_to(label)
+        # GOLOS K36: one more swipe, so the row of the label (its switch) is not cut by the bottom of the list.
+        w, h = screen_size(root)
+        phone.adb.swipe_up(w, h)
+        time.sleep(0.8)
+        more = phone.look()
+        root = more if more is not None and has(more, label) else phone.scroll_to(label)
         phone.save(name, root)
 
     nudges = "Подсказывает до того, как вы спросите · сводка, выход, ответы, годовщины"

@@ -111,6 +111,22 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      # Small copies of a few screens in the log (base64 JPEG between markers), for a reviewer who cannot fetch the
+      # artifact. Only these PNGs of the app's own screens; nothing else is printed.
+      - name: Preview in the log
+        if: always()
+        run: |
+          for f in light/master-1-yazyk light/master-2-model light/master-4-specvozmozhnosti light/master-4-specvozmozhnosti-niz light/master-7-proverka \
+                   light/glavnyy light/spisok-razgovorov light/nastroyki-1-mozg light/nastroyki-3 light/nastroyki-oblako \
+                   dark/master-1-yazyk dark/glavnyy dark/nastroyki-1-mozg shrift130/shrift130-master-4 shrift130/shrift130-glavnyy; do
+            png="snimki-out/$f.png"
+            [ -f "$png" ] || { echo "no $png"; continue; }
+            echo "=====BEGIN $f"
+            convert "$png" -resize 360x -quality 60 jpg:- | base64 -w 0
+            echo
+            echo "=====END $f"
+          done
+
       - name: 'Check: every screen was taken'
         if: always()
         run: |
