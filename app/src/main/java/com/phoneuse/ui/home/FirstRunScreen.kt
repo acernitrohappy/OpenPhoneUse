@@ -136,7 +136,7 @@ fun FirstRunScreen(
         value = withContext(Dispatchers.Default) { readFacts(context, authMode) }
     }
     val shown = facts.copy(heard = heard)
-    val reread = { refresh++ }
+    val reread: () -> Unit = { refresh++ }
 
     BackHandler {
         if (index > 0) index-- else onFinish(false)

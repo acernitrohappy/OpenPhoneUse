@@ -1,4 +1,4 @@
-# GOLOS K36: the same screens with the system font size at 130% (run_snimki.sh sets it): nothing is cut off.
+# GOLOS K36: the same screens with the system font size at 130% (run_snimki.sh sets it; EMULATOR ONLY: clearState).
 appId: com.golosai.app
 name: "K36 снимки - крупный системный шрифт"
 ---

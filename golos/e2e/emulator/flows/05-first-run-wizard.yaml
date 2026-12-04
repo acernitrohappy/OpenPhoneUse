@@ -1,4 +1,4 @@
-# GOLOS e2e (K36) 05: the first-run setup. A clean start opens it; every step names itself, checks itself and has
+# GOLOS e2e (K36) 05: the first-run setup (EMULATOR ONLY: clearState wipes the app's data). A clean start opens it; every step names itself, checks itself and has
 # "Открыть нужный экран" (nothing is opened here: the flows never leave the app); Next goes through all seven steps
 # in the owner's order; Finish closes it, and Settings › Проверка и журнал › Мастер первого запуска opens it again.
 # Maestro grants the runtime permissions, so the notification and microphone steps show "Готово".
