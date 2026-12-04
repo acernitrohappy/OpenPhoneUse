@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,9 +52,10 @@ fun IconBtn(
     iconSize: Dp = 22.dp,
     enabled: Boolean = true,
 ) {
+    // GOLOS K36: every tap target is at least 48dp (Android's and WCAG's minimum).
     Box(
         modifier
-            .size(44.dp)
+            .size(GolosSizes.MIN_TOUCH_DP.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
@@ -65,7 +67,7 @@ fun IconBtn(
 
 /** Black (text-colour) filled circle, 44dp: send. */
 @Composable
-fun SendCircle(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier, size: Dp = 44.dp) {
+fun SendCircle(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier, size: Dp = GolosSizes.MIN_TOUCH_DP.dp) {
     Box(
         modifier
             .size(size)
@@ -84,7 +86,7 @@ fun SendCircle(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modif
 fun StopCircle(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .size(44.dp)
+            .size(GolosSizes.MIN_TOUCH_DP.dp)
             .clip(CircleShape)
             .background(pu.primary)
             .clickable(role = Role.Button, onClick = onClick)
@@ -109,8 +111,10 @@ fun PuSwitch(
     val knob = height - 6.dp
     val bg by animateColorAsState(if (checked) pu.primary else pu.switchOff, label = "switchBg")
     val x by animateDpAsState(if (checked) width - knob - 3.dp else 3.dp, label = "switchKnob")
+    // GOLOS K36: the switch is drawn 44x26 but takes touches over at least 48x48.
     Box(
         modifier
+            .minimumInteractiveComponentSize()
             .size(width, height)
             .clip(CircleShape)
             .background(bg)
@@ -153,7 +157,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
             Box(
                 Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .heightIn(min = GolosSizes.MIN_TOUCH_DP.dp)
                     .then(if (on) Modifier.shadow(1.dp, RoundedCornerShape(10.dp)) else Modifier)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (on) pu.segmentOn else Color.Transparent)
@@ -162,9 +166,11 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
             ) {
                 Text(
                     label,
+                    Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                     fontSize = 14.sp,
-                    fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (on) pu.text else pu.text2,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
@@ -211,7 +217,8 @@ fun PuButton(
     }
     Box(
         modifier
-            .then(if (maxLines == 1) Modifier.height(height) else Modifier.heightIn(min = height))
+            // GOLOS K36: never shorter than 48dp, and taller when a large font needs it (no clipped labels).
+            .heightIn(min = maxOf(height, GolosSizes.MIN_TOUCH_DP.dp))
             .clip(shape)
             .background(if (enabled) bg else bg.copy(alpha = 0.4f))
             .then(if (kind == ButtonKind.OUTLINE) Modifier.border(1.dp, pu.inputBorder, shape) else Modifier)

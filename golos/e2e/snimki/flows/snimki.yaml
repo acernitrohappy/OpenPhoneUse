@@ -1,0 +1,116 @@
+# GOLOS K36: screenshots of GOLOS's own screens for the report (golos-k36-snimki.yml, EMULATOR ONLY: clearState).
+# The theme follows the system's (run_snimki.sh switches the emulator between light and dark); no data is entered,
+# nothing is downloaded or sent. Each takeScreenshot is a PNG in the working directory (run_snimki.sh collects them).
+appId: com.golosai.app
+name: "K36 снимки - мастер (7 шагов), главный экран, настройки, облако"
+---
+- launchApp:
+    appId: com.golosai.app
+    clearState: true
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Настроим ГОЛОС"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "Шаг 1 из 7"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: master-1-yazyk
+- tapOn: "Дальше"
+- extendedWaitUntil:
+    visible: "Шаг 2 из 7"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: master-2-model
+- tapOn: "Дальше"
+- extendedWaitUntil:
+    visible: "Шаг 3 из 7"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: master-3-golos
+- tapOn: "Дальше"
+- extendedWaitUntil:
+    visible: "Шаг 4 из 7"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: master-4-specvozmozhnosti
+# The long step: its lower half (restricted settings and battery) too.
+- scroll
+- takeScreenshot: master-4-specvozmozhnosti-niz
+- tapOn: "Дальше"
+- extendedWaitUntil:
+    visible: "Шаг 5 из 7"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: master-5-uvedomleniya
+- tapOn: "Дальше"
+- extendedWaitUntil:
+    visible: "Шаг 6 из 7"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: master-6-mikrofon
+- tapOn: "Дальше"
+- extendedWaitUntil:
+    visible: "Шаг 7 из 7"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: master-7-proverka
+
+# Close the setup; the voice models offer comes once, "Позже".
+- tapOn: "Пропустить"
+- extendedWaitUntil:
+    visible: "Голос остаётся на телефоне"
+    timeout: 15000
+- takeScreenshot: glavnyy-predlozhenie-golosa
+- tapOn: "Позже"
+- extendedWaitUntil:
+    visible: "Скажите, что сделать"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: glavnyy
+- tapOn: "Разговоры"
+- extendedWaitUntil:
+    visible: "Настройки"
+    timeout: 10000
+- takeScreenshot: spisok-razgovorov
+- tapOn: "Настройки"
+- extendedWaitUntil:
+    visible: "Модель по умолчанию"
+    timeout: 10000
+- takeScreenshot: nastroyki-1-mozg
+- scroll
+- takeScreenshot: nastroyki-2
+- scroll
+- takeScreenshot: nastroyki-3
+- scroll
+- takeScreenshot: nastroyki-4
+- scroll
+- takeScreenshot: nastroyki-5
+- scroll
+- takeScreenshot: nastroyki-6
+- scrollUntilVisible:
+    element: "Мозг \\(где думает ГОЛОС\\)"
+    direction: UP
+    timeout: 30000
+- tapOn: "Настройки облака"
+- extendedWaitUntil:
+    visible: "Облако работает только с вашего разрешения.*"
+    timeout: 10000
+- takeScreenshot: nastroyki-oblako
+- tapOn: "Назад"
+- extendedWaitUntil:
+    visible: "Модель по умолчанию"
+    timeout: 10000
+- tapOn: "Мой компьютер"
+- extendedWaitUntil:
+    visible: "API, совместимый с OpenAI"
+    timeout: 10000
+- takeScreenshot: nastroyki-moy-kompyuter

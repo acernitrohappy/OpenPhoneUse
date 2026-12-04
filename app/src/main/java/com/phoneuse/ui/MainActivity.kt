@@ -116,7 +116,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private enum class Screen { CHAT, SETTINGS, USAGE, MEMORY, CONNECTORS, DIGEST, ROUTINES, NUDGES }
+// GOLOS K36: WIZARD is the first-run setup (ui/home/FirstRunScreen), shown on the first start and from Settings.
+private enum class Screen { CHAT, SETTINGS, USAGE, MEMORY, CONNECTORS, DIGEST, ROUTINES, NUDGES, WIZARD }
 
 /** Width from which the conversation list stays on screen (unfolded Fold, tablets). */
 private val WIDE = FoldLayoutPolicy.WIDE_DP.dp
@@ -174,7 +175,8 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose { }
             }
-            PhoneUseTheme(dark, fontSize.scale) {
+            // GOLOS K36: the app's own screens draw text GolosSizes.TEXT_SCALE larger.
+            PhoneUseTheme(dark, fontSize.scale, golosText = true) {
                 // Card state by card, above every layout: a card keeps its selection when it moves between
                 // the chat, the unfolded result pane and flex mode.
                 AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
@@ -274,6 +276,14 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** GOLOS K36: the chosen brain can answer: a model on the phone, a server and model, or a cloud sign-in or key. */
+internal fun brainReady(account: AccountInfo, localInstalled: Boolean): Boolean = when (account.mode) {
+    com.phoneuse.app.AuthMode.LOCAL -> localInstalled
+    com.phoneuse.app.AuthMode.COMPATIBLE -> account.compatibleBaseUrl.isNotBlank() && account.hasModel
+    com.phoneuse.app.AuthMode.CHATGPT -> account.chatGptSignedIn
+    else -> account.hasApiKey
+}
+
 /** A conversation to open; [reveal] shows the start of its newest answer. */
 private data class OpenRequest(val id: Long, val reveal: Boolean)
 
@@ -358,7 +368,10 @@ private fun AppRoot(
         }
     }
 
-    var screen by rememberSaveable { mutableStateOf(Screen.CHAT) }
+    // GOLOS K36: the first start opens the setup; finished or skipped, the chat.
+    val setupStore = remember { com.phoneuse.ui.home.FirstRunStore(context) }
+    var setupState by remember { mutableStateOf(setupStore.state) }
+    var screen by rememberSaveable { mutableStateOf(if (setupStore.state == com.phoneuse.ui.home.SetupState.PENDING) Screen.WIZARD else Screen.CHAT) }
     // Where the memory screen was opened from (the chat's memory chips or settings); back returns there.
     var memoryFrom by rememberSaveable { mutableStateOf(Screen.SETTINGS) }
     // Where the digest was opened from (settings or the home tile); back returns there.
@@ -468,6 +481,11 @@ private fun AppRoot(
         }
     }
     val webSearch by settings.webSearch.collectAsState(true)
+    // GOLOS K36: where GOLOS thinks, for the top bar's chip and the conversation list.
+    val cloudAllowed by settings.cloudAllowed.collectAsState(false)
+    val setupFacts by produceState(com.phoneuse.ui.home.SetupFacts(), resumeTick, authMode, screen) {
+        value = withContext(Dispatchers.Default) { com.phoneuse.ui.home.readFacts(context, authMode) }
+    }
     val memoryOn by settings.memoryEnabled.collectAsState(true)
     val autoRemember by settings.autoRemember.collectAsState(true)
     val personalization by settings.personalization.collectAsState(Personalization())
@@ -502,7 +520,9 @@ private fun AppRoot(
     }
 
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(Unit) {
+    val inSetup = screen == Screen.WIZARD
+    LaunchedEffect(inSetup) {
+        if (inSetup) return@LaunchedEffect
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !settings.notificationsAsked.first()) {
             settings.markNotificationsAsked()
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -515,7 +535,8 @@ private fun AppRoot(
     LaunchedEffect(resumeTick) {
         understandNotice = UnderstandText.showNotice(com.phoneuse.phone.PhoneUseNotificationListener.enabled(context), settings.understandNoticeShown.first())
     }
-    if (understandNotice) {
+    // GOLOS K36: the one-time notices wait until the setup is closed (it has the same steps).
+    if (understandNotice && !inSetup) {
         val done = { off: Boolean ->
             understandNotice = false
             scope.launch {
@@ -540,7 +561,7 @@ private fun AppRoot(
         val local = withContext(Dispatchers.Default) { com.phoneuse.voice.VoiceEngines.of(context).canListenLocally() }
         voiceModelsNotice = com.phoneuse.voice.VoiceModelsNotice.show(settings.localVoiceOnly.first(), local, settings.voiceModelsNoticeShown.first())
     }
-    if (voiceModelsNotice && !understandNotice) {
+    if (voiceModelsNotice && !understandNotice && !inSetup) {
         val answered = { download: Boolean ->
             voiceModelsNotice = false
             voiceModelsOpen = download
@@ -637,6 +658,9 @@ private fun AppRoot(
                 layout = layout,
                 paneState = chatPaneState,
                 onOpenDigest = { openDigest(Screen.CHAT) },
+                brainChip = authMode?.let { com.phoneuse.ui.home.Brain.chip(it, com.phoneuse.ui.chat.modelChipName(model), cloudAllowed) },
+                setupLeft = com.phoneuse.ui.home.FirstRun.reminderOnHome(setupState, setupFacts),
+                onOpenSetup = { screen = Screen.WIZARD },
             )
         }
     }
@@ -670,7 +694,7 @@ private fun AppRoot(
         fun drawer(modifier: Modifier) = DrawerContent(
             conversations = conversations,
             current = current,
-            accountLine = account.summary,
+            accountLine = authMode?.let { com.phoneuse.ui.home.Brain.summary(it, brainReady(account, setupFacts.modelInstalled), cloudAllowed) } ?: account.summary,
             onNewChat = {
                 vm.newChat()
                 scope.launch { drawerState.close() }
@@ -723,9 +747,23 @@ private fun AppRoot(
             onOpenNudges = { screen = Screen.NUDGES },
             onExport = { uri -> com.phoneuse.chat.ChatExport.saveTo(context, AppGraph.chats, uri) },
             countExpired = { days -> AppGraph.expiredConversations(days) },
+            onOpenSetup = { screen = Screen.WIZARD },
         )
 
         when (screen) {
+            Screen.WIZARD -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
+                com.phoneuse.ui.home.FirstRunScreen(
+                    resumeTick = resumeTick,
+                    // The heard "open settings" runs as a typed task in a new conversation, shown in the chat.
+                    onRunCheck = { text -> vm.startTyped(text) },
+                    onFinish = { completed ->
+                        setupStore.finish(completed)
+                        setupState = setupStore.state
+                        screen = Screen.CHAT
+                    },
+                    modifier = Modifier.widthIn(max = 640.dp),
+                )
+            }
             Screen.ROUTINES -> Box(Modifier.fillMaxSize().windowInsetsPadding(topInsets), contentAlignment = Alignment.TopCenter) {
                 RoutinesScreen(
                     onBack = { screen = Screen.CHAT },

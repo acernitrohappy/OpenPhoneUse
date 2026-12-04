@@ -1,14 +1,20 @@
-# GOLOS e2e (K19, K21): start the app from a clean state. EMULATOR ONLY (golos/e2e/emulator/run_emulator.sh refuses
+# GOLOS e2e (K19, K21, K36): start the app from a clean state. EMULATOR ONLY (golos/e2e/emulator/run_emulator.sh refuses
 # any other device): clearState wipes the GOLOS app's own data (chats, settings, downloaded models).
 # Maestro grants the app's runtime permissions by default, so no system permission dialog covers the screen.
+# Since 0.4.4 (K36) a clean start opens the first-run setup ("Настроим ГОЛОС"); it is skipped here (05 goes through it).
 # Since 0.2.1 (K20) "Только локальный голос" is on from the start and a clean install has no voice model, so the
-# app offers the voice models once: this flow ends with that dialog open (01 checks it; start.yaml answers it).
+# app offers the voice models once, after the setup is closed: this flow ends with that dialog open (01 checks it;
+# start.yaml answers it).
 appId: com.golosai.app
 ---
 - launchApp:
     appId: com.golosai.app
     clearState: true
     stopApp: true
+- extendedWaitUntil:
+    visible: "Настроим ГОЛОС"
+    timeout: 30000
+- tapOn: "Пропустить"
 - extendedWaitUntil:
     visible: "Голос остаётся на телефоне"
     timeout: 30000

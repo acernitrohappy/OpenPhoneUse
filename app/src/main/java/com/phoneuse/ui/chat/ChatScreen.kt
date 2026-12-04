@@ -67,6 +67,9 @@ import com.phoneuse.proactive.ProactiveSystem
 import com.phoneuse.today.TodayLoader
 import com.phoneuse.today.TodaySummary
 import com.phoneuse.today.TodayTile
+import com.phoneuse.ui.home.GolosHome
+import com.phoneuse.ui.home.HomeText
+import com.phoneuse.ui.home.TaskStatusPanel
 import com.phoneuse.ui.home.runNudgeAction
 import com.phoneuse.ui.theme.FastTag
 import com.phoneuse.ui.theme.IconBtn
@@ -114,6 +117,11 @@ fun ChatScreen(
     onOpenDigest: () -> Unit = {},
     /** Scroll position and attach sheet; held by the caller so they survive flex mode, where no chat is drawn. */
     paneState: ChatPaneState = remember { ChatPaneState() },
+    /** GOLOS K36: the top bar's chip says where GOLOS thinks (Brain.chip); null shows the model's name. */
+    brainChip: String? = null,
+    /** GOLOS K36: the setup was skipped and is not complete: the home screen offers it again. */
+    setupLeft: Boolean = false,
+    onOpenSetup: () -> Unit = {},
 ) {
     val c = pu
     val messages by vm.messages.collectAsState()
@@ -178,7 +186,7 @@ fun ChatScreen(
         if (progress) {
             ProgressHeader(onStop = { vm.stop() })
         } else {
-            TopBar(model, fast, showMenuButton, onMenu, onModelChip, onNewChat = { vm.newChat() })
+            TopBar(model, fast, showMenuButton, onMenu, onModelChip, onNewChat = { vm.newChat() }, brainChip = brainChip)
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -201,13 +209,16 @@ fun ChatScreen(
                 }
                 val proactive = remember { ProactiveSystem.get(context) }
                 val nudgeLog by proactive.log.entries.collectAsState()
-                HomeContent(
-                    latest = conversations.firstOrNull(),
-                    onQuickAction = { qa ->
-                        onInput(TextFieldValue(qa.prompt, TextRange(qa.prompt.length)))
-                        focusRequest++
+                // GOLOS K36: GOLOS's own home: the voice first, the latest tasks, then "Today".
+                GolosHome(
+                    recent = conversations,
+                    onVoiceTask = { text ->
+                        if (!vm.send(text)) {
+                            onInput(TextFieldValue(text, TextRange(text.length)))
+                            Toast.makeText(context, tr("You can send when the task in the other chat finishes", "다른 대화의 작업이 끝나면 보낼 수 있어요"), Toast.LENGTH_SHORT).show()
+                        }
                     },
-                    onContinue = { vm.select(it) },
+                    onOpen = { vm.select(it) },
                     modifier = Modifier.fillMaxSize(),
                     tiles = tiles,
                     tileActions = TodayTileActions(
@@ -226,6 +237,8 @@ fun ChatScreen(
                     nudgeLog = nudgeLog,
                     onNudgeAction = { sent, action -> runNudgeAction(context, sent.dedupeKey, action) { vm.startCardPrompt(it) } },
                     onNudgeClose = { proactive.ignored(it.dedupeKey) },
+                    setupLeft = setupLeft,
+                    onSetup = onOpenSetup,
                 )
             } else {
                 MessageList(
@@ -263,6 +276,10 @@ fun ChatScreen(
                 card?.let { shown = it }
                 shown?.let { ChatCardView(it, onAnswer = { id, text -> vm.answer(id, text) }) }
             }
+            // GOLOS K36: what the task is doing now (TalkBack reads it as it changes) and a large Stop.
+            if (runningHere && !progress && card == null) {
+                TaskStatusPanel(HomeText.status(liveSteps, asking = false), onStop = { vm.stop() })
+            }
             if (running && !runningHere) {
                 OtherRunBanner(asking = anyCard != null && card == null, onShow = { active?.let { vm.select(it) } })
             }
@@ -299,7 +316,8 @@ fun ChatScreen(
                 },
                 // Stop and steering belong to the run shown here; another conversation's run has the banner.
                 running = runningHere,
-                showMic = card !is ChatCard.Confirm,
+                // The home screen has its own large mic; the composer keeps one in a conversation.
+                showMic = card !is ChatCard.Confirm && !home,
                 onSend = { submit() },
                 onStop = { vm.stop() },
                 focusRequester = focus,
@@ -319,34 +337,42 @@ private fun TopBar(
     onMenu: () -> Unit,
     onModelChip: () -> Unit,
     onNewChat: () -> Unit,
+    brainChip: String? = null,
 ) {
     val c = pu
     Row(
-        Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showMenuButton) IconBtn(PuIcons.Menu, tr("Conversations", "대화 목록"), onMenu) else Spacer(Modifier.width(44.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Row(
                 Modifier
-                    .height(34.dp)
-                    .clip(RoundedCornerShape(17.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
                     .clickable(role = Role.Button, onClick = onModelChip)
-                    .semantics { contentDescription = tr("Model: ${modelDisplayName(model)}${if (fast) ", fast mode" else ""}. Change", "모델: ${modelDisplayName(model)}${if (fast) ", 빠른 모드" else ""}. 바꾸기") }
+                    .semantics {
+                        contentDescription = if (brainChip != null) {
+                            tr("Model: $brainChip. Change", "모델: $brainChip. 바꾸기")
+                        } else {
+                            tr("Model: ${modelDisplayName(model)}${if (fast) ", fast mode" else ""}. Change", "모델: ${modelDisplayName(model)}${if (fast) ", 빠른 모드" else ""}. 바꾸기")
+                        }
+                    }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (brainChip != null) Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(c.accent))
                 Text(
-                    modelChipName(model),
-                    fontSize = 14.sp,
+                    brainChip ?: modelChipName(model),
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (fast) FastTag()
+                if (fast && brainChip == null) FastTag()
                 Icon(PuIcons.ChevronDown, null, tint = c.textSub, modifier = Modifier.size(14.dp))
             }
         }

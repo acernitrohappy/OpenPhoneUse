@@ -74,95 +74,26 @@ data class PuColors(
     val guessBg: Color,
 )
 
-val LightPu = PuColors(
-    dark = false,
-    bg = Color(0xFFF2F2EF),
-    surface = Color(0xFFFFFFFF),
-    line = Color(0xFFE3E3DE),
-    lineSoft = Color(0xFFECECE8),
-    inputBorder = Color(0xFFDADAD4),
-    text = Color(0xFF171816),
-    textSub = Color(0xFF5F605A),
-    text2 = Color(0xFF3B3C37),
-    bubble = Color(0xFFE6E6E0),
-    primary = Color(0xFF171816),
-    onPrimary = Color(0xFFFFFFFF),
-    accent = Color(0xFFE4572E),
-    accentText = Color(0xFFB23C14),
-    accentSoft = Color(0xFFFCEDE7),
-    accentBorder = Color(0xFFF3CDBE),
-    danger = Color(0xFFB42318),
-    dangerSoft = Color(0xFFFEF0EE),
-    dangerBorder = Color(0xFFF3C9C3),
-    money = Color(0xFFB23C14),
-    moneySoft = Color(0xFFFCEDE7),
-    moneyBorder = Color(0xFFF3CDBE),
-    secure = Color(0xFF171816),
-    secureSoft = Color(0xFFF2F2EF),
-    secureBorder = Color(0xFFE3E3DE),
-    success = Color(0xFF171816),
-    sunken = Color(0xFFF2F2EF),
-    chip = Color(0xFFF7F7F4),
-    segmentBg = Color(0xFFECECE8),
-    segmentOn = Color(0xFFFFFFFF),
-    switchOff = Color(0xFFC9C9C2),
-    radioOff = Color(0xFFA5A69F),
-    scrim = Color(0x5214161A),
-    glow = Color(0xFFE4572E),
-    agentDot = Color(0xFFE4572E),
-    liveBg = Color(0xFFFCEDE7),
-    liveBorder = Color(0xFFF3CDBE),
-    liveText = Color(0xFFB23C14),
-    memory = Color(0xFF5F605A),
-    memorySoft = Color(0xFFECECE8),
-    memoryText = Color(0xFF171816),
-    guessBg = Color(0xFFFFF8F6),
+/** GOLOS K36: the palette is GOLOS's own ([GolosPalette]); the token names stay those of OpenPhoneUse's screens. */
+fun puColors(t: GolosPalette.Tokens): PuColors = PuColors(
+    dark = t.dark,
+    bg = Color(t.bg), surface = Color(t.surface), line = Color(t.line), lineSoft = Color(t.lineSoft),
+    inputBorder = Color(t.inputBorder), text = Color(t.text), textSub = Color(t.textSub), text2 = Color(t.text2),
+    bubble = Color(t.bubble), primary = Color(t.primary), onPrimary = Color(t.onPrimary),
+    accent = Color(t.accent), accentText = Color(t.accentText), accentSoft = Color(t.accentSoft), accentBorder = Color(t.accentBorder),
+    danger = Color(t.danger), dangerSoft = Color(t.dangerSoft), dangerBorder = Color(t.dangerBorder),
+    money = Color(t.money), moneySoft = Color(t.moneySoft), moneyBorder = Color(t.moneyBorder),
+    secure = Color(t.secure), secureSoft = Color(t.secureSoft), secureBorder = Color(t.secureBorder),
+    success = Color(t.success), sunken = Color(t.sunken), chip = Color(t.chip), segmentBg = Color(t.segmentBg),
+    segmentOn = Color(t.segmentOn), switchOff = Color(t.switchOff), radioOff = Color(t.radioOff), scrim = Color(t.scrim),
+    glow = Color(t.glow), agentDot = Color(t.agentDot), liveBg = Color(t.liveBg), liveBorder = Color(t.liveBorder),
+    liveText = Color(t.liveText), memory = Color(t.memory), memorySoft = Color(t.memorySoft), memoryText = Color(t.memoryText),
+    guessBg = Color(t.guessBg),
 )
 
-val DarkPu = PuColors(
-    dark = true,
-    bg = Color(0xFF0E1013),
-    surface = Color(0xFF171A1F),
-    line = Color(0xFF2A2F37),
-    lineSoft = Color(0xFF242932),
-    inputBorder = Color(0xFF2A2F37),
-    text = Color(0xFFECEEF2),
-    textSub = Color(0xFF9BA3AF),
-    text2 = Color(0xFFC3C9D2),
-    bubble = Color(0xFF252B36),
-    primary = Color(0xFFECEEF2),
-    onPrimary = Color(0xFF0E1013),
-    accent = Color(0xFFE4572E),
-    accentText = Color(0xFFFFB59A),
-    accentSoft = Color(0xFF3A2219),
-    accentBorder = Color(0xFF5A3324),
-    danger = Color(0xFFFF8A7A),
-    dangerSoft = Color(0xFF3A1B18),
-    dangerBorder = Color(0xFF5C2A24),
-    money = Color(0xFFFFB59A),
-    moneySoft = Color(0xFF3A2219),
-    moneyBorder = Color(0xFF5A3324),
-    secure = Color(0xFFECEEF2),
-    secureSoft = Color(0xFF1F232A),
-    secureBorder = Color(0xFF2A2F37),
-    success = Color(0xFFECEEF2),
-    sunken = Color(0xFF1F232A),
-    chip = Color(0xFF1E2228),
-    segmentBg = Color(0xFF22262D),
-    segmentOn = Color(0xFF353B45),
-    switchOff = Color(0xFF3A404A),
-    radioOff = Color(0xFF5C636E),
-    scrim = Color(0x8C000000),
-    glow = Color(0xFFE4572E),
-    agentDot = Color(0xFFE4572E),
-    liveBg = Color(0xFF3A2219),
-    liveBorder = Color(0xFF5A3324),
-    liveText = Color(0xFFFFB59A),
-    memory = Color(0xFF9BA3AF),
-    memorySoft = Color(0xFF22262D),
-    memoryText = Color(0xFFECEEF2),
-    guessBg = Color(0xFF2A201C),
-)
+val LightPu = puColors(GolosPalette.light)
+
+val DarkPu = puColors(GolosPalette.dark)
 
 val LocalPu = staticCompositionLocalOf { LightPu }
 
@@ -193,7 +124,8 @@ val PlexMono = FontFamily(
 /** Tabular figures, as the boards' `.mono` class. */
 val MonoStyle = TextStyle(fontFamily = PlexMono, fontFeatureSettings = "tnum")
 
-private val BaseText = TextStyle(fontFamily = PlexSans, fontSize = 15.sp, lineHeight = 24.sp)
+// GOLOS K36: 17sp body (OpenPhoneUse: 15sp); the whole app is drawn GolosSizes.TEXT_SCALE larger on top (PhoneUseTheme).
+private val BaseText = TextStyle(fontFamily = PlexSans, fontSize = GolosSizes.BODY_SP.sp, lineHeight = 26.sp)
 
 private val PuTypography = Typography().let { t ->
     Typography(
@@ -222,9 +154,12 @@ fun isDark(mode: ThemeMode): Boolean = when (mode) {
     ThemeMode.DARK -> true
 }
 
-/** [fontScale]: Settings "글자 크기", on top of the system font size. */
+/**
+ * [fontScale]: Settings "글자 크기", on top of the system font size. [golosText]: GOLOS's own larger text
+ * ([GolosSizes.TEXT_SCALE]) for the app's screens (MainActivity); the overlay and the widgets keep their sizes.
+ */
 @Composable
-fun PhoneUseTheme(dark: Boolean, fontScale: Float = 1f, content: @Composable () -> Unit) {
+fun PhoneUseTheme(dark: Boolean, fontScale: Float = 1f, golosText: Boolean = false, content: @Composable () -> Unit) {
     val c = if (dark) DarkPu else LightPu
     val scheme = if (dark) {
         darkColorScheme(
@@ -247,11 +182,13 @@ fun PhoneUseTheme(dark: Boolean, fontScale: Float = 1f, content: @Composable () 
             LocalPu provides c,
             androidx.compose.foundation.text.selection.LocalTextSelectionColors provides selection,
         ) {
-            if (fontScale == 1f) {
+            // The system font size (d.fontScale), GOLOS's larger text and Settings "Text size", multiplied.
+            val d = LocalDensity.current
+            val scale = if (golosText) GolosSizes.fontScale(d.fontScale, fontScale) else d.fontScale * fontScale
+            if (scale == d.fontScale) {
                 content()
             } else {
-                val d = LocalDensity.current
-                CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * fontScale), content = content)
+                CompositionLocalProvider(LocalDensity provides Density(d.density, scale), content = content)
             }
         }
     }
