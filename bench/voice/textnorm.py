@@ -1,7 +1,9 @@
 """Text normalization and error rates for the GOLOS voice bench (K32).
 
 Reference and hypothesis go through the same steps: lower case, ё -> е, digits -> Russian words (num2words, when
-installed), punctuation and hyphens -> spaces, one space between words. WER is counted on words, CER on characters
+installed), punctuation and hyphens -> spaces, one space between words, and (GOLOS K41) app and brand names written
+in Latin or in Cyrillic -> one spelling ([BRANDS]: "WhatsApp", "вотсап" and "ватсап" are the same word), so a
+recognizer that writes "Telegram" is not counted wrong against "телеграм". WER is counted on words, CER on characters
 without spaces. Pure Python; tested by test_textnorm.py.
 """
 import re
@@ -13,6 +15,37 @@ except ImportError:  # pragma: no cover
 
 _NUM = re.compile(r"\d+(?:[.,]\d+)?")
 _NOT_WORD = re.compile(r"[^0-9a-zа-я]+")
+
+# GOLOS K41: one spelling for names that people and recognizers write either way. Keys are normalized word
+# sequences (lower case, no punctuation); several words ("wi fi", "тик ток") are matched as a whole.
+BRANDS = {
+    "вотсап": ["whatsapp", "вотсап", "ватсап", "вацап", "вотсапп", "вотс ап", "whats app"],
+    "телеграм": ["telegram", "телеграм", "телеграмм"],
+    "ютуб": ["youtube", "ютуб", "ютюб", "you tube"],
+    "инстаграм": ["instagram", "инстаграм", "инстаграмм", "инста"],
+    "спотифай": ["spotify", "спотифай"],
+    "гугл": ["google", "гугл", "гугол"],
+    "мапс": ["maps", "мапс"],
+    "яндекс": ["yandex", "яндекс"],
+    "вайбер": ["viber", "вайбер"],
+    "скайп": ["skype", "скайп"],
+    "тикток": ["tiktok", "tik tok", "тик ток", "тикток"],
+    "фейсбук": ["facebook", "фейсбук"],
+    "блютуз": ["bluetooth", "блютуз", "блютус", "блю туз"],
+    "вайфай": ["wifi", "wi fi", "вайфай", "вай фай"],
+    "айфон": ["iphone", "айфон"],
+    "андроид": ["android", "андроид"],
+    "смс": ["sms", "смс", "эсэмэс", "эс эм эс"],
+    "зум": ["zoom", "зум"],
+    "нетфликс": ["netflix", "нетфликс"],
+    "вконтакте": ["vk", "вк", "вконтакте", "в контакте"],
+}
+_BRAND_RE = re.compile(
+    r"(?<![0-9a-zа-я])("
+    + "|".join(sorted((re.escape(v) for vs in BRANDS.values() for v in vs), key=len, reverse=True))
+    + r")(?![0-9a-zа-я])"
+)
+_BRAND_OF = {v: k for k, vs in BRANDS.items() for v in vs}
 
 
 def _spell(match: re.Match) -> str:
@@ -29,7 +62,8 @@ def normalize(text: str) -> str:
     t = text.lower().replace("ё", "е")
     t = _NUM.sub(_spell, t)
     t = _NOT_WORD.sub(" ", t)
-    return " ".join(t.split())
+    t = " ".join(t.split())
+    return _BRAND_RE.sub(lambda m: _BRAND_OF[m.group(1)], t)
 
 
 def edit_distance(a: list, b: list) -> int:

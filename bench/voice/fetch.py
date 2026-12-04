@@ -69,8 +69,17 @@ def main() -> None:
     with open(os.path.join(HERE, "engines.json"), encoding="utf-8") as f:
         cfg = json.load(f)
     only = set(filter(None, a.only.split(",")))
+    if only:
+        # GOLOS K41: a two-pass scheme needs both its engines, and the test commands need their TTS voices.
+        for e in cfg["stt"]:
+            if e["id"] in only and e["kind"] == "two-pass":
+                only |= {e["first"], e["second"]}
+        with open(os.path.join(HERE, "data.json"), encoding="utf-8") as f:
+            only |= {v[0] for v in json.load(f)["commands"]["voices"]}
     os.makedirs(a.models, exist_ok=True)
     for e in cfg["stt"] + cfg["tts"]:
+        if e["kind"] == "two-pass":
+            continue  # made of other engines
         if not only or e["id"] in only:
             fetch(e, cfg["release"], a.models)
 

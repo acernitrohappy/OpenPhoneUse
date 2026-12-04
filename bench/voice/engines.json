@@ -1,5 +1,5 @@
 {
-  "_comment": "GOLOS K32. Voice engines compared by bench/voice. Each archive is a k2-fsa/sherpa-onnx GitHub release asset; size and sha256 were measured on the downloaded file (2026-12-03) and are checked again before every run. phone_files = what the app would keep on the phone (int8 where the archive has both). commercial: yes | attribution (CC-BY) | restricted (OpenRAIL-M: open, with use limits) | no (non-commercial) | unclear.",
+  "_comment": "GOLOS K32. Voice engines compared by bench/voice. Each archive is a k2-fsa/sherpa-onnx GitHub release asset; size and sha256 were measured on the downloaded file (2026-12-03) and are checked again before every run. phone_files = what the app would keep on the phone (int8 where the archive has both). commercial: yes | attribution (CC-BY) | restricted (OpenRAIL-M: open, with use limits) | no (non-commercial) | unclear. GOLOS K41: kind two-pass = the app's two-pass scheme: the streaming [first] engine hears the phrase (partial text on screen), then the [second] engine decodes the finished phrase; its text is taken when it is not empty and came within budget_s, else the first engine's.",
   "release": "https://github.com/k2-fsa/sherpa-onnx/releases/download/",
   "stt": [
     {
@@ -120,6 +120,28 @@
       "files": {"encoder": "encoder.int8.onnx", "decoder": "decoder.int8.onnx", "joiner": "joiner.int8.onnx", "tokens": "tokens.txt"},
       "license": "CC-BY-4.0 (NVIDIA)",
       "commercial": "attribution",
+      "in_app": false
+    },
+    {
+      "id": "twopass-vosk-gigaam-v3",
+      "title": "Двухпроходная: Vosk small → GigaAM v3 RNN-T",
+      "kind": "two-pass",
+      "first": "vosk-small-ru-stream",
+      "second": "gigaam-v3-rnnt",
+      "budget_s": 2.5,
+      "license": "Apache-2.0 + MIT",
+      "commercial": "yes",
+      "in_app": false
+    },
+    {
+      "id": "twopass-vosk-gigaam-v4",
+      "title": "Двухпроходная: Vosk small → GigaAM v4 RNN-T",
+      "kind": "two-pass",
+      "first": "vosk-small-ru-stream",
+      "second": "gigaam-v4-rnnt-punct",
+      "budget_s": 2.5,
+      "license": "Apache-2.0 + MIT",
+      "commercial": "yes",
       "in_app": false
     }
   ],

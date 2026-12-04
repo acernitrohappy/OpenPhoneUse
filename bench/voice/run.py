@@ -1,4 +1,4 @@
-"""GOLOS K32 voice bench: speech recognition accuracy and speed, speech synthesis speed, samples to listen to.
+"""GOLOS K32/K41 voice bench: speech recognition accuracy and speed, speech synthesis speed, samples to listen to.
 
     python bench/voice/fetch.py   --models M
     python bench/voice/dataset.py --models M --work W
@@ -8,6 +8,13 @@ Every engine runs in its own process (one at a time), so its load time and peak 
 OUT/results.json, OUT/REPORT.md (tables), OUT/stt-details.md (every hypothesis) and OUT/samples/ (3 phrases per
 voice, WAV). Numbers come from the machine the bench runs on (x86 CI runner, 2 threads per engine like the app);
 a phone's ARM CPU is slower, see the K32 report.
+
+GOLOS K41: test sets fleurs (read news), golos and golos-noisy (real requests to a voice assistant, clean and at
+10-15 dB SNR), synth (synthetic commands with names, numbers, times, addresses, phone numbers, app names; 10-15 dB);
+"commands" in the tables = golos + golos-noisy + synth together. A two-pass engine (engines.json kind two-pass) runs
+the app's scheme: streaming first engine, then the second engine on the finished phrase within budget_s. Its
+"phone x3 / x6" columns repeat the choice as if the second pass were 3 or 6 times slower (a mid-range or budget
+phone, K32 estimate): a phrase whose second pass would miss the budget keeps the first engine's text.
 """
 import argparse
 import json
@@ -58,7 +65,15 @@ def du(path: str) -> int:
     return total
 
 
+SETS = ["fleurs", "golos", "golos-noisy", "synth"]
+COMMAND_SETS = ("golos", "golos-noisy", "synth")
+PHONE_SLOWDOWN = (3, 6)
+
+
 def phone_bytes(models: str, e: dict) -> int:
+    if e["kind"] == "two-pass":
+        engines = {x["id"]: x for x in load_cfg()["stt"]}
+        return phone_bytes(models, engines[e["first"]]) + phone_bytes(models, engines[e["second"]])
     d = folder(models, e)
     n = sum(os.path.getsize(os.path.join(d, f)) for f in e["files"].values())
     if e["kind"] == "piper":  # espeak-ng-data goes with a Piper voice
@@ -78,6 +93,8 @@ def child_stt(a: argparse.Namespace) -> dict:
     import soundfile as sf
     import voice_engines as ve
     e = next(x for x in load_cfg()["stt"] if x["id"] == a.engine)
+    if e["kind"] == "two-pass":
+        return child_two_pass(a, e)
     t0 = time.perf_counter()
     rec = ve.make_stt(e, folder(a.models, e))
     load_s = time.perf_counter() - t0
@@ -89,8 +106,50 @@ def child_stt(a: argparse.Namespace) -> dict:
         t = time.perf_counter()
         hyp = ve.transcribe(rec, e["kind"], audio, sr)
         dt = time.perf_counter() - t
-        out.append({"id": it["id"], "set": it["set"], "ref": it["text"], "hyp": hyp, "seconds": it["seconds"],
-                    "decode_s": dt, **textnorm.counts(it["text"], hyp)})
+        out.append({"id": it["id"], "set": it["set"], "cat": it.get("cat"), "ref": it["text"], "hyp": hyp,
+                    "seconds": it["seconds"], "decode_s": dt,
+                    # After the end of the phrase the user waits for this (a streaming engine is done by then).
+                    "wait_s": 0.0 if e["kind"].startswith("online") else dt,
+                    **textnorm.counts(it["text"], hyp)})
+    return {"load_s": load_s, "items": out, "peak_rss_mb": peak_rss_mb()}
+
+
+def choose(first: str, second: str, second_s: float, budget_s: float) -> tuple:
+    """The app's rule (voice/SecondPass.kt): the second pass's text when it is not empty and came in time."""
+    if second.strip() and second_s <= budget_s:
+        return second, True
+    return first, False
+
+
+def child_two_pass(a: argparse.Namespace, e: dict) -> dict:
+    """Both engines in one process (the phone holds both): first streams, second decodes the finished phrase."""
+    import soundfile as sf
+    import voice_engines as ve
+    engines = {x["id"]: x for x in load_cfg()["stt"]}
+    first, second = engines[e["first"]], engines[e["second"]]
+    t0 = time.perf_counter()
+    r1 = ve.make_stt(first, folder(a.models, first))
+    r2 = ve.make_stt(second, folder(a.models, second))
+    load_s = time.perf_counter() - t0
+    with open(a.manifest, encoding="utf-8") as f:
+        items = [json.loads(line) for line in f]
+    out = []
+    for it in items:
+        audio, sr = sf.read(it["wav"], dtype="float32")
+        t = time.perf_counter()
+        h1 = ve.transcribe(r1, first["kind"], audio, sr)
+        d1 = time.perf_counter() - t
+        t = time.perf_counter()
+        h2 = ve.transcribe(r2, second["kind"], audio, sr)
+        d2 = time.perf_counter() - t
+        hyp, used = choose(h1, h2, d2, e["budget_s"])
+        row = {"id": it["id"], "set": it["set"], "cat": it.get("cat"), "ref": it["text"], "hyp": hyp,
+               "first": h1, "second": h2, "second_used": used, "seconds": it["seconds"],
+               "decode_s": d1 + d2, "wait_s": d2, **textnorm.counts(it["text"], hyp)}
+        for k in PHONE_SLOWDOWN:
+            hk, used_k = choose(h1, h2, d2 * k, e["budget_s"])
+            row[f"phone{k}"] = {"second_used": used_k, **textnorm.counts(it["text"], hk)}
+        out.append(row)
     return {"load_s": load_s, "items": out, "peak_rss_mb": peak_rss_mb()}
 
 
@@ -152,22 +211,79 @@ def pct(x) -> str:
     return "—" if x is None else f"{x * 100:.1f}%"
 
 
+def pctl(values: list, q: float) -> float:
+    if not values:
+        return 0.0
+    v = sorted(values)
+    return v[min(len(v) - 1, int(round(q * (len(v) - 1))))]
+
+
 def stt_table(cfg, res) -> list:
     lines = [
-        "| Движок | Режим | WER FLEURS | CER FLEURS | WER команды* | Команды точно* | RTF | Загрузка, с | Пик ОЗУ, МБ | На телефоне, МБ | Архив, МБ | Лицензия | Коммерция |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Движок | Режим | WER FLEURS | WER Golos | WER Golos+шум | WER синтетика* | **WER команды** | Команды точно | RTF | Ждать после фразы, с (сред / p95) | Пик ОЗУ, МБ | На телефоне, МБ | Лицензия | Коммерция |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for e in cfg["stt"]:
         r = res["stt"].get(e["id"], {})
-        mode = "стрим" if e["kind"].startswith("online") else "фраза целиком"
-        if "error" in r:
-            lines.append(f"| {e['title']} | {mode} | ошибка: {r['error'][:80]!r} | | | | | | | | {mb(e['size'])} | {e['license']} | {e['commercial']} |")
+        if not r:
             continue
-        f, c = r.get("fleurs") or {}, r.get("commands") or {}
+        mode = {"two-pass": "стрим + фраза"}.get(e["kind"], "стрим" if e["kind"].startswith("online") else "фраза целиком")
+        if "error" in r:
+            lines.append(f"| {e['title']} | {mode} | ошибка: {r['error'][:80]!r} | | | | | | | | | | {e['license']} | {e['commercial']} |")
+            continue
+        g = lambda k: (r.get(k) or {})  # noqa: E731
+        waits = [i["wait_s"] for i in r["items"] if i["set"] in COMMAND_SETS]
+        wait = "≈0 (текст готов во время речи)" if e["kind"].startswith("online") else f"{sum(waits) / max(len(waits), 1):.2f} / {pctl(waits, 0.95):.2f}"
         lines.append(
-            f"| {e['title']} | {mode} | {pct(f.get('wer'))} | {pct(f.get('cer'))} | {pct(c.get('wer'))} | "
-            f"{pct(c.get('exact'))} | {r['rtf']:.3f} | {r['load_s']:.1f} | {r['peak_rss_mb']:.0f} | "
-            f"{mb(r['phone_bytes'])} | {mb(e['size'])} | {e['license']} | {e['commercial']} |")
+            f"| {e['title']} | {mode} | {pct(g('fleurs').get('wer'))} | {pct(g('golos').get('wer'))} | "
+            f"{pct(g('golos-noisy').get('wer'))} | {pct(g('synth').get('wer'))} | **{pct(g('commands').get('wer'))}** | "
+            f"{pct(g('commands').get('exact'))} | {r['rtf']:.3f} | {wait} | {r['peak_rss_mb']:.0f} | "
+            f"{mb(r['phone_bytes'])} | {e['license']} | {e['commercial']} |")
+    return lines
+
+
+CATS = [("apps", "приложения (рус/англ)"), ("time", "время и числа"), ("address", "адреса и места"),
+        ("names", "имена, звонки, сообщения"), ("phone", "номера телефонов"), ("other", "прочие команды")]
+
+
+def category_table(cfg, res) -> list:
+    """WER of the command sets by category (clean and noisy together), for the engines that matter for K41."""
+    lines = ["| Движок | " + " | ".join(f"{t} (n)" for _, t in CATS) + " | с шумом 10–15 дБ (n) |",
+             "|---|" + "---|" * (len(CATS) + 1)]
+    for e in cfg["stt"]:
+        r = res["stt"].get(e["id"], {})
+        if not r or "error" in r:
+            continue
+        if not (e.get("in_app") or "giga" in e["id"] or e["kind"] == "two-pass"):
+            continue
+        cells = []
+        cmd = [i for i in r["items"] if i["set"] in COMMAND_SETS]
+        for c, _ in CATS:
+            part = [i for i in cmd if i.get("cat") == c]
+            cells.append(f"{pct(textnorm.rates(part)['wer'])} ({len(part)})" if part else "—")
+        noisy = [i for i in cmd if i["set"] in ("golos-noisy", "synth")]
+        cells.append(f"{pct(textnorm.rates(noisy)['wer'])} ({len(noisy)})" if noisy else "—")
+        lines.append(f"| {e['title']} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def two_pass_table(cfg, res) -> list:
+    lines = ["| Схема | Бюджет, с | Фраз с текстом 2-го прохода (x86) | WER команды (x86) | Откат на Vosk, телефон x3 | WER команды, x3 | Откат, телефон x6 | WER команды, x6 | Добавка ко времени, с (сред / p95 / макс, x86) |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for e in cfg["stt"]:
+        r = res["stt"].get(e["id"], {})
+        if e["kind"] != "two-pass" or not r or "error" in r:
+            continue
+        cmd = [i for i in r["items"] if i["set"] in COMMAND_SETS]
+        n = max(len(cmd), 1)
+        waits = [i["wait_s"] for i in cmd]
+        row = [e["title"], f"{e['budget_s']:.1f}", f"{sum(i['second_used'] for i in cmd)}/{len(cmd)}",
+               pct(textnorm.rates(cmd)["wer"])]
+        for k in PHONE_SLOWDOWN:
+            back = sum(1 for i in cmd if not i[f"phone{k}"]["second_used"])
+            row += [f"{back}/{len(cmd)} ({back / n * 100:.0f}%)", pct(textnorm.rates([i[f"phone{k}"] for i in cmd])["wer"])]
+        row.append(f"{sum(waits) / n:.2f} / {pctl(waits, 0.95):.2f} / {max(waits or [0]):.2f}")
+        lines.append("| " + " | ".join(row) + " |")
     return lines
 
 
@@ -178,6 +294,8 @@ def tts_table(cfg, res) -> list:
     ]
     for e in cfg["tts"]:
         r = res["tts"].get(e["id"], {})
+        if not r:
+            continue  # not run (--only)
         if "error" in r:
             lines.append(f"| {e['title']} | ошибка: {r['error'][:80]!r} | | | | | | {mb(e['size'])} | {e['license']} | {e['commercial']} | {'да' if e['runtime_gpl'] else 'нет'} |")
             continue
@@ -192,13 +310,15 @@ def write_report(cfg, res, out: str) -> None:
     info = res["info"]
     fl = info.get("fleurs", {})
     lines = [
-        "# GOLOS K32 — стенд голоса: результаты",
+        "# GOLOS K32/K41 — стенд голоса: результаты",
         "",
         f"- Прогон: {info.get('run') or 'локально'}; коммит {info.get('commit') or '—'}; {info['date']}",
         f"- Машина: {info['cpu']}, {info['cores']} ядер; Python {info['python']}; sherpa-onnx {info['sherpa_onnx']}; 2 потока на движок, как в приложении",
         f"- Данные: FLEURS ru test (CC-BY-4.0), {res['counts'].get('fleurs', 0)} фраз живой речи"
         + (f", ревизия {fl.get('revision')} (коммит {fl.get('commit')}), SHA-256 " + ("закреплён и проверен" if fl.get('pinned') else "НЕ закреплён (напечатан в журнале)") if not fl.get('skipped') else ", пропущено (--no-fleurs)")
-        + f"; команды: {res['counts'].get('commands', 0)} фраз, озвучены синтезом + шум 20 дБ (*синтетика, оценка словаря команд, не живой голос)",
+        + f"; Golos crowd test (SberDevices, живые голоса, запросы к голосовому помощнику; лицензия с указанием авторства, см. data.json): {res['counts'].get('golos', 0)} фраз чистых + {res['counts'].get('golos-noisy', 0)} тех же с шумом 10–15 дБ (бормотание других голосов или розовый шум)"
+        + f"; синтетика: {res['counts'].get('synth', 0)} команд (имена, время, адреса, номера телефонов, приложения латиницей), озвучены синтезом + шум 10–15 дБ (*синтетика, проверка словаря, не живой голос)",
+        f"- «Команды ГОЛОСА» = Golos + Golos с шумом + синтетика: {sum(res['counts'].get(k, 0) for k in COMMAND_SETS)} фраз. Нормализация: регистр, ё→е, цифры→слова, названия приложений латиницей и кириллицей — одно слово (WhatsApp = вотсап)",
         f"- Базовый процесс (Python + sherpa-onnx без модели): {res.get('baseline_rss_mb', 0):.0f} МБ ОЗУ — входит в «Пик ОЗУ»",
         "",
         "## Распознавание речи (STT)",
@@ -206,6 +326,16 @@ def write_report(cfg, res, out: str) -> None:
         "WER/CER — доля ошибок в словах/буквах после нормализации (регистр, ё→е, цифры→слова, без знаков). RTF — время распознавания / длительность звука (меньше — быстрее; 0,1 = в 10 раз быстрее реального времени).",
         "",
         *stt_table(cfg, res),
+        "",
+        "## Команды по категориям (WER, в скобках — число фраз)",
+        "",
+        *category_table(cfg, res),
+        "",
+        "## Двухпроходная схема: откат по времени",
+        "",
+        "Второй проход берётся, если он дал непустой текст за бюджет. «Телефон x3 / x6» — тот же выбор, если бы второй проход шёл в 3 / 6 раз медленнее, чем на этом сервере (средний / бюджетный телефон, оценка K32): тогда часть фраз остаётся с текстом Vosk.",
+        "",
+        *two_pass_table(cfg, res),
         "",
         "## Синтез речи (TTS)",
         "",
@@ -224,9 +354,15 @@ def write_report(cfg, res, out: str) -> None:
     with open(os.path.join(out, "REPORT.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
-    det = ["# GOLOS K32 — каждая фраза", ""]
+    det = ["# GOLOS K32/K41 — каждая фраза", ""]
     for e in cfg["stt"]:
         r = res["stt"].get(e["id"], {})
+        if e["kind"] == "two-pass":
+            det += [f"## {e['title']}", "", "| Фраза | Эталон | Vosk | 2-й проход | Взято | Ошибок слов |", "|---|---|---|---|---|---|"]
+            for it in r.get("items", []):
+                det.append(f"| {it['id']} | {it['ref']} | {it['first']} | {it['second']} | {'2-й' if it['second_used'] else 'Vosk'} | {it['word_errors']}/{it['words']} |")
+            det.append("")
+            continue
         det += [f"## {e['title']}", "", "| Фраза | Эталон | Распознано | Ошибок слов |", "|---|---|---|---|"]
         for it in r.get("items", []):
             det.append(f"| {it['id']} | {it['ref']} | {it['hyp']} | {it['word_errors']}/{it['words']} |")
@@ -296,9 +432,11 @@ def main() -> None:
         if "error" not in r:
             items = r["items"]
             r["rtf"] = sum(i["decode_s"] for i in items) / max(sum(i["seconds"] for i in items), 1e-9)
-            for s in ("fleurs", "commands"):
+            for s in SETS:
                 part = [i for i in items if i["set"] == s]
                 r[s] = textnorm.rates(part) if part else None
+            part = [i for i in items if i["set"] in COMMAND_SETS]
+            r["commands"] = textnorm.rates(part) if part else None
             r["phone_bytes"] = phone_bytes(a.models, e)
             print(f"    WER fleurs {pct((r['fleurs'] or {}).get('wer'))} commands {pct((r['commands'] or {}).get('wer'))} RTF {r['rtf']:.3f}", flush=True)
         else:

@@ -1,5 +1,5 @@
 {
-  "_comment": "GOLOS K32. Russian test speech: FLEURS (Google, CC-BY-4.0), test split, files of the Hugging Face dataset repository google/fleurs at a fixed commit. SHA-256 pinned from the first CI fetch (GOLOS voice bench run 1, 2026-12-03; test.tsv 735258 bytes, test.tar.gz 433142634 bytes) and checked on every run.",
+  "_comment": "GOLOS K32. Russian test speech: FLEURS (Google, CC-BY-4.0), test split, files of the Hugging Face dataset repository google/fleurs at a fixed commit. SHA-256 pinned from the first CI fetch (GOLOS voice bench run 1, 2026-12-03; test.tsv 735258 bytes, test.tar.gz 433142634 bytes) and checked on every run. GOLOS K41: + real assistant-style requests from Golos crowd test (SberDevices, 'Public license with attribution and conditions reserved', BY-SA-like, commercial use allowed with attribution; Hugging Face mirror bond005/sberdevices_golos_10h_crowd at a fixed commit, SHA-256 = the file's Git LFS oid read from the Hugging Face API 2026-12-04), clean and with noise at 10-15 dB SNR; the synthetic command set is commands-k41.txt.",
   "fleurs": {
     "license": "CC-BY-4.0",
     "repo": "https://huggingface.co/datasets/google/fleurs/resolve/",
@@ -13,7 +13,7 @@
     "max_s": 12.0
   },
   "commands": {
-    "file": "commands.txt",
+    "file": "commands-k41.txt",
     "voices": [
       [
         "supertonic-3",
@@ -32,7 +32,34 @@
         0
       ]
     ],
-    "snr_db": 20,
-    "seed": 32
+    "snr_db": [
+      10,
+      15
+    ],
+    "seed": 41
+  },
+  "golos": {
+    "license": "SberDevices Golos: Public license with attribution and conditions reserved (https://github.com/sberdevices/golos/blob/master/license/en_us.pdf). Authors: SberDevices Team (A. Denisenko, A. Kovalenko, F. Minkin, N. Karpov), arXiv:2106.10161. Used for measurement only; the audio is not redistributed (not in the artifact).",
+    "repo": "https://huggingface.co/datasets/bond005/sberdevices_golos_10h_crowd/resolve/",
+    "revision": "e634b6b810e4d30c81b4c6d8262379fe8b9f708c",
+    "file": "data/test-00000-of-00003-cad0cfaddbc8fa71.parquet",
+    "size": 399298061,
+    "sha256": "02a8d822f70c3ce8eabe80206129d3b0890377f92d8715515cd40310dec4ac1e",
+    "quota": {
+      "apps": 12,
+      "time": 12,
+      "address": 10,
+      "names": 10,
+      "other": 6
+    },
+    "min_s": 1.5,
+    "max_s": 10.0,
+    "min_words": 3,
+    "noisy_every": 2,
+    "snr_db": [
+      10,
+      15
+    ],
+    "seed": 41
   }
 }
