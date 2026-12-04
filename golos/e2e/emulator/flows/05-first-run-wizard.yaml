@@ -1,0 +1,108 @@
+# GOLOS e2e (K36) 05: the first-run setup (EMULATOR ONLY: clearState wipes the app's data). A clean start opens it; every step names itself, checks itself and has
+# "Открыть нужный экран" (nothing is opened here: the flows never leave the app); Next goes through all seven steps
+# in the owner's order; Finish closes it, and Settings › Проверка и журнал › Мастер первого запуска opens it again.
+# Maestro grants the runtime permissions, so the notification and microphone steps show "Готово".
+appId: com.golosai.app
+name: "05 Мастер первого запуска - семь шагов с проверкой, повторный вход из настроек"
+---
+- launchApp:
+    appId: com.golosai.app
+    clearState: true
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Настроим ГОЛОС"
+    timeout: 30000
+# The one-time notices wait while the setup is open.
+- assertNotVisible: "Голос остаётся на телефоне"
+- assertVisible: "Пропустить"
+
+- assertVisible: "Шаг 1 из 7"
+- assertVisible: "Язык"
+- assertVisible: "Русский"
+- assertVisible: "Готово: язык экранов: .*"
+- tapOn: "Дальше"
+
+- extendedWaitUntil:
+    visible: "Шаг 2 из 7"
+    timeout: 10000
+- assertVisible: "Модель — мозг на телефоне"
+- assertVisible: "Память вашего телефона: .*"
+- assertVisible: "Не готово: на телефоне пока нет модели"
+- assertVisible: "Открыть нужный экран"
+- tapOn: "Дальше"
+
+- extendedWaitUntil:
+    visible: "Шаг 3 из 7"
+    timeout: 10000
+- assertVisible: "Голос"
+- assertVisible: "Не готово: голосовой модели пока нет"
+- tapOn: "Дальше"
+
+- extendedWaitUntil:
+    visible: "Шаг 4 из 7"
+    timeout: 10000
+- assertVisible: "Служба спец. возможностей"
+- assertVisible: "Не готово: служба выключена"
+- assertVisible: ".*«Разрешить ограниченные настройки».*"
+- tapOn: "Дальше"
+
+- extendedWaitUntil:
+    visible: "Шаг 5 из 7"
+    timeout: 10000
+- assertVisible: "Уведомления"
+- tapOn: "Дальше"
+
+- extendedWaitUntil:
+    visible: "Шаг 6 из 7"
+    timeout: 10000
+- assertVisible: "Микрофон"
+- assertVisible: "Готово: микрофон разрешён"
+- tapOn: "Дальше"
+
+- extendedWaitUntil:
+    visible: "Шаг 7 из 7"
+    timeout: 10000
+- assertVisible: "Проверка"
+- assertVisible: "Скажите: «Открой настройки».*"
+# Without a model and the service the check says what is missing and leads back to it.
+- assertVisible: "Ещё не настроено, без этого задача не получится:"
+- tapOn: "Назад"
+- extendedWaitUntil:
+    visible: "Шаг 6 из 7"
+    timeout: 10000
+- tapOn: "Дальше"
+- extendedWaitUntil:
+    visible: "Шаг 7 из 7"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Готово"
+    direction: DOWN
+    timeout: 10000
+- tapOn: "Готово"
+
+# Closed: the voice models offer comes now (the setup had the same step), then the home screen.
+- extendedWaitUntil:
+    visible: "Голос остаётся на телефоне"
+    timeout: 15000
+- tapOn: "Позже"
+- extendedWaitUntil:
+    visible: "Скажите, что сделать"
+    timeout: 10000
+- assertNotVisible: "Настроим ГОЛОС"
+
+# Again from Settings.
+- runFlow: ../common/open-settings.yaml
+- scrollUntilVisible:
+    element: "Мастер первого запуска"
+    direction: DOWN
+    timeout: 30000
+    centerElement: true
+- tapOn: "Мастер первого запуска"
+- extendedWaitUntil:
+    visible: "Настроим ГОЛОС"
+    timeout: 10000
+- assertVisible: "Шаг 1 из 7"
+- tapOn: "Пропустить"
+- extendedWaitUntil:
+    visible: "Скажите, что сделать"
+    timeout: 10000

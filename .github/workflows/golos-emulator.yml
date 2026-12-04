@@ -10,7 +10,9 @@ name: GOLOS emulator
 
 on:
   push:
-    branches: ['golos/k19-testy', 'golos/k21-dostupnost-testy']
+    # GOLOS K36: the interface branches run the flows too (their selectors follow the new screens).
+    branches: ['golos/k19-testy', 'golos/k21-dostupnost-testy', 'golos/k36-*']
+    paths-ignore: ['golos/otchety/**']
   workflow_dispatch:
 
 concurrency:

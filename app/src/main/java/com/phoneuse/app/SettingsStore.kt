@@ -89,7 +89,7 @@ class SettingsStore internal constructor(
     }
 
     val authMode: Flow<AuthMode> = store.data.map { prefs ->
-        prefs[AUTH_MODE]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } ?: AuthMode.CHATGPT
+        prefs[AUTH_MODE]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } ?: AuthMode.LOCAL // GOLOS 0.5: phone model by default; cloud only by choice
     }
 
     val apiKey: Flow<String> = store.data
@@ -354,7 +354,7 @@ class SettingsStore internal constructor(
     val lightModel: Flow<String?> = store.data.map { ModelProviders.lightModel(it, modeOf(it)) }
 
     private fun modeOf(prefs: Preferences): AuthMode =
-        prefs[AUTH_MODE]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } ?: AuthMode.CHATGPT
+        prefs[AUTH_MODE]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } ?: AuthMode.LOCAL // GOLOS 0.5: phone model by default; cloud only by choice
 
     suspend fun setFastMode(v: Boolean) {
         store.edit { it[FAST_MODE] = v }

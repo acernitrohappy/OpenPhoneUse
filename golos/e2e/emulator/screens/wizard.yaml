@@ -1,0 +1,12 @@
+# GOLOS e2e (K36): navigation only. run_emulator.sh takes a uiautomator dump of the screen this flow ends on
+# and checks it with check_a11y.py: the first-run setup's first step on a clean start (EMULATOR ONLY: clearState).
+appId: com.golosai.app
+name: "Экран - мастер первого запуска"
+---
+- launchApp:
+    appId: com.golosai.app
+    clearState: true
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Настроим ГОЛОС"
+    timeout: 30000

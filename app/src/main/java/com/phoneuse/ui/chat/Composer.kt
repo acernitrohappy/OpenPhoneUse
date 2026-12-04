@@ -121,7 +121,7 @@ fun Composer(
                     Box(
                         Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .padding(start = if (onAttach != null) 4.dp else 12.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
@@ -156,7 +156,7 @@ private fun AttachButton(open: Boolean, onClick: () -> Unit) {
     val c = pu
     Box(
         Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .background(if (open) c.primary else c.bg)
             .clickable(role = Role.Button, onClick = onClick)

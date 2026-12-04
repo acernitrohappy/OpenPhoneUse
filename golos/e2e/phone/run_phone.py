@@ -38,6 +38,8 @@ DEFAULTS = check_switches.DEFAULTS["0.2.1"]
 QUESTIONS = {
     "Голос остаётся на телефоне": "предложение скачать голосовые модели (первый запуск)",
     "Уведомления сортирует ИИ": "сообщение о сортировке уведомлений",
+    # GOLOS K36: the first-run setup; the owner finishes or skips it ("Пропустить") on the phone.
+    "Настроим ГОЛОС": "мастер первого запуска",
 }
 
 
@@ -111,7 +113,8 @@ class Phone:
         time.sleep(0.8)
         return self.wait_for(then)
 
-    def scroll_to(self, label, tries=14):
+    # GOLOS K36: Settings is longer (the brain card, the groups), so up to 30 swipes of a third of the screen.
+    def scroll_to(self, label, tries=30):
         root = self.look()
         for _ in range(tries):
             if root is not None and has(root, label):
@@ -257,6 +260,12 @@ def test_screens(phone, report):
     for label, name in (("Только локальный голос", "settings-voice"), ("Разрешить облачную модель", "settings-privacy"),
                         ("Лицензии открытого ПО", "settings-bottom")):
         root = phone.scroll_to(label)
+        # GOLOS K36: one more swipe, so the row of the label (its switch) is not cut by the bottom of the list.
+        w, h = screen_size(root)
+        phone.adb.swipe_up(w, h)
+        time.sleep(0.8)
+        more = phone.look()
+        root = more if more is not None and has(more, label) else phone.scroll_to(label)
         phone.save(name, root)
 
     nudges = "Подсказывает до того, как вы спросите · сводка, выход, ответы, годовщины"

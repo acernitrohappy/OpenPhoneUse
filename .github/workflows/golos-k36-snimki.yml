@@ -1,0 +1,141 @@
+name: GOLOS K36 screenshots
+
+# Screenshots of GOLOS's own interface (GOLOS K36) on an Android emulator: the first-run setup (every step), the home
+# screen, the conversation list, Settings top to bottom with its Cloud and My computer pages, in the light and the
+# dark theme, and with the system font size at 130%. The flows are golos/e2e/snimki/flows; they clear the app's data,
+# so golos/e2e/snimki/run_snimki.sh refuses any device but an emulator. No model, no account, no secrets: the APK is
+# the runner's own debug build. The PNGs are the artifact GOLOS-snimki-<run>. GOLOS build stays the build of record.
+
+on:
+  push:
+    branches: ['golos/k36-*']
+    paths-ignore: ['golos/otchety/**']
+  workflow_dispatch:
+
+concurrency:
+  group: golos-snimki-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Maestro CLI (Apache-2.0, mobile-dev-inc/Maestro), pinned: the release archive must have this SHA-256.
+  MAESTRO_VERSION: '2.13.0'
+  MAESTRO_SHA256: 'ccc536679ed35e3a84b7e9e5c364f2371204c291fb331fec8c00e3e496dda5ff'
+  # No usage reports, no update check, no prompts from the Maestro CLI.
+  MAESTRO_CLI_NO_ANALYTICS: '1'
+  MAESTRO_DISABLE_UPDATE_CHECK: 'true'
+  MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true'
+
+jobs:
+  snimki:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Debug build
+        run: ./gradlew assembleDebug --console=plain
+
+      - name: APK under test
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          cp "$(ls app/build/outputs/apk/debug/*.apk | head -1)" out/GOLOS-debug.apk
+          (cd out && sha256sum GOLOS-debug.apk | tee GOLOS-debug.apk.sha256)
+
+      - name: Install Maestro (pinned version, SHA-256 checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/maestro.zip"
+          curl -fsSL --retry 3 -o "$zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-${MAESTRO_VERSION}/maestro.zip"
+          echo "${MAESTRO_SHA256}  $zip" | sha256sum -c -
+          # Second opinion: the digest GitHub keeps for the release asset, when it has one.
+          digest=$(gh api "repos/mobile-dev-inc/maestro/releases/tags/cli-${MAESTRO_VERSION}" --jq '.assets[] | select(.name == "maestro.zip") | .digest // ""' || true)
+          echo "GitHub asset digest: ${digest:-none}"
+          if [ -n "$digest" ] && [ "$digest" != "sha256:${MAESTRO_SHA256}" ]; then
+            echo "maestro.zip digest on GitHub differs from the pinned SHA-256" >&2
+            exit 1
+          fi
+          unzip -q "$zip" -d "$RUNNER_TEMP/maestro-cli"
+          echo "$RUNNER_TEMP/maestro-cli/maestro/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/maestro-cli/maestro/bin/maestro" --version
+
+      - name: Flow syntax
+        run: maestro check-syntax golos/e2e/snimki/flows/*.yaml
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator run (API 34, x86_64)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          disable-spellchecker: true
+          script: bash golos/e2e/snimki/run_snimki.sh out/GOLOS-debug.apk snimki-out
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f snimki-out/INDEX.md ]; then cat snimki-out/INDEX.md >> "$GITHUB_STEP_SUMMARY"; else echo "no INDEX.md" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GOLOS-snimki-${{ github.run_number }}
+          path: |
+            snimki-out/
+            out/GOLOS-debug.apk.sha256
+          if-no-files-found: warn
+          retention-days: 30
+
+      # Small copies of a few screens in the log (base64 JPEG between markers), for a reviewer who cannot fetch the
+      # artifact. Only these PNGs of the app's own screens; nothing else is printed.
+      - name: Preview in the log
+        if: always()
+        run: |
+          for f in light/master-1-yazyk light/master-2-model light/master-4-specvozmozhnosti light/master-4-specvozmozhnosti-niz light/master-7-proverka \
+                   light/glavnyy light/spisok-razgovorov light/nastroyki-1-mozg light/nastroyki-3 light/nastroyki-oblako \
+                   dark/master-1-yazyk dark/glavnyy dark/nastroyki-1-mozg shrift130/shrift130-master-4 shrift130/shrift130-glavnyy; do
+            png="snimki-out/$f.png"
+            [ -f "$png" ] || { echo "no $png"; continue; }
+            echo "=====BEGIN $f"
+            java golos/e2e/snimki/Preview.java "$png" "$RUNNER_TEMP/preview.jpg" 360 && base64 -w 0 "$RUNNER_TEMP/preview.jpg"
+            echo
+            echo "=====END $f"
+          done
+
+      - name: 'Check: every screen was taken'
+        if: always()
+        run: |
+          set -euo pipefail
+          for theme in light dark; do
+            n=$(find "snimki-out/$theme" -maxdepth 1 -name '*.png' ! -name 'zz-*' | wc -l)
+            echo "$theme: $n screenshots"
+            test "$n" -ge 19
+          done
+          n=$(find snimki-out/shrift130 -maxdepth 1 -name '*.png' ! -name 'zz-*' | wc -l)
+          echo "shrift130: $n screenshots"
+          test "$n" -ge 4

@@ -1,6 +1,6 @@
 # GOLOS e2e (K19, K21) 04: a task on a cloud provider while "Разрешить облачную модель" is off is refused with the
 # privacy text (privacy/PrivacyPolicy.CLOUD_OFF), before anything is sent to a model (app/AgentRunner.kt).
-# The provider is "Другое" (OpenAI-compatible) with the Ollama preset at http://localhost:11434/v1/ and a made-up
+# The provider is "Мой компьютер" (OpenAI-compatible, K36; "Другое" before) with the Ollama preset at http://localhost:11434/v1/ and a made-up
 # model id: no account, no key, nothing listens there, and the app counts such a server as cloud
 # (PrivacyPolicy.isLocal). The model list request to localhost simply fails; no outside address is involved.
 appId: com.golosai.app
@@ -9,8 +9,8 @@ name: "04 Облако выключено - задача на облачном �
 - runFlow: ../common/start.yaml
 - runFlow: ../common/open-settings.yaml
 
-# Provider: "Другое" -> Ollama preset -> Сохранить.
-- tapOn: "Другое"
+# Provider (K36: Settings › Мозг › "Мой компьютер", the OpenAI-compatible server) -> Ollama preset -> Сохранить.
+- tapOn: "Мой компьютер"
 - extendedWaitUntil:
     visible: "API, совместимый с OpenAI"
     timeout: 10000

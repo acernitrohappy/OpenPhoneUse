@@ -1,0 +1,11 @@
+# GOLOS e2e (K36): navigation only. run_emulator.sh takes a uiautomator dump of the screen this flow ends on
+# and checks it with check_a11y.py: Settings › Мозг › Облако, where the cloud providers moved.
+appId: com.golosai.app
+name: "Экран - настройки, облако"
+---
+- runFlow: ../common/start.yaml
+- runFlow: ../common/open-settings.yaml
+- tapOn: "Настройки облака"
+- extendedWaitUntil:
+    visible: "Облако работает только с вашего разрешения.*"
+    timeout: 10000

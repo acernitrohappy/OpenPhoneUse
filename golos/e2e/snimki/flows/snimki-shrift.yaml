@@ -1,0 +1,30 @@
+# GOLOS K36: the same screens with the system font size at 130% (run_snimki.sh sets it; EMULATOR ONLY: clearState).
+appId: com.golosai.app
+name: "K36 снимки - крупный системный шрифт"
+---
+- launchApp:
+    appId: com.golosai.app
+    clearState: true
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Настроим ГОЛОС"
+    timeout: 30000
+- takeScreenshot: shrift130-master-1
+- tapOn: "Дальше"
+- tapOn: "Дальше"
+- tapOn: "Дальше"
+- extendedWaitUntil:
+    visible: "Шаг 4 из 7"
+    timeout: 15000
+- takeScreenshot: shrift130-master-4
+- tapOn: "Пропустить"
+- extendedWaitUntil:
+    visible: "Голос остаётся на телефоне"
+    timeout: 15000
+- tapOn: "Позже"
+- extendedWaitUntil:
+    visible: "Скажите, что сделать"
+    timeout: 15000
+- takeScreenshot: shrift130-glavnyy
+- runFlow: ../../emulator/common/open-settings.yaml
+- takeScreenshot: shrift130-nastroyki

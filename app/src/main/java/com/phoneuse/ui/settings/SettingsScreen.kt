@@ -76,6 +76,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -103,6 +104,7 @@ import com.phoneuse.ui.theme.PuRadio
 import com.phoneuse.ui.theme.PuSwitch
 import com.phoneuse.ui.theme.Segmented
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.home.Brain
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -181,6 +183,8 @@ fun SettingsScreen(
     onExport: suspend (Uri) -> Unit = { error("export unavailable") },
     /** How many conversations a retention of this many days would delete right now (asked before shortening). */
     countExpired: suspend (Int) -> Int = { 0 },
+    /** GOLOS K36: Settings › Check and log › Setup wizard. */
+    onOpenSetup: () -> Unit = {},
 ) {
     val c = pu
     val context = LocalContext.current
@@ -197,6 +201,7 @@ fun SettingsScreen(
     var localModelOpen by rememberSaveable { mutableStateOf(false) }
     var modelManagerOpen by rememberSaveable { mutableStateOf(false) }
     var pcBrainOpen by rememberSaveable { mutableStateOf(false) }
+    var cloudOpen by rememberSaveable { mutableStateOf(false) }
     var appLanguage by remember { mutableStateOf(AppLanguageChoice.current(context)) }
     var exporting by remember { mutableStateOf(false) }
     var exportWarning by remember { mutableStateOf(false) }
@@ -266,6 +271,14 @@ fun SettingsScreen(
         PcBrainScreen(onBack = { pcBrainOpen = false }, modifier = modifier) // GOLOS K37
         return
     }
+    if (cloudOpen) {
+        BackHandler { cloudOpen = false }
+        CloudPage(
+            settings, http, account, cloudAllowed, scope = scope, onAccountChanged = onAccountChanged, onOpenUsage = onOpenUsage,
+            onBack = { cloudOpen = false }, modifier = modifier,
+        )
+        return
+    }
     // Read again whenever the screen comes back (after the local model screen, or from the background).
     val localModel = remember(resumeTick, localModelOpen, modelManagerOpen) { com.phoneuse.model.local.LocalModel.files(context).installed() }
 
@@ -290,12 +303,14 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
         ) {
-            AccountCard(
-                settings, http, account, scope = scope, onAccountChanged = onAccountChanged, onOpenUsage = onOpenUsage,
-                localModel = localModel?.name, onOpenLocalModel = { localModelOpen = true },
+            // GOLOS K36: where GOLOS thinks comes first: the phone, the owner's computer, or the cloud (by permission).
+            // The cloud providers (ChatGPT, OpenAI key, Claude, Grok, Gemini) are on their own page, CloudPage.
+            Section(Brain.SECTION)
+            BrainCard(
+                settings, account, scope = scope, onAccountChanged = onAccountChanged, cloudAllowed = cloudAllowed,
+                localModel = localModel?.name, onOpenLocalModel = { localModelOpen = true }, onOpenCloud = { cloudOpen = true },
             )
-
-            Section("AI")
+            Spacer(Modifier.height(10.dp))
             Group {
                 // An OpenAI-compatible server has no default to follow: until one is picked there is nothing to show.
                 val modelValue = when {
@@ -304,58 +319,45 @@ fun SettingsScreen(
                     else -> modelDisplayName(model)
                 }
                 ValueRow(tr("Default model", "기본 모델"), modelValue, onClick = onOpenModelSheet, first = true)
-                if (ModelProviders.supportsFast(account.mode)) SwitchRow(FAST_MODE_LABEL, tr("Faster answers, uses your plan or credits faster", "답이 빨라지고 요금제나 크레딧을 더 빨리 써요"), fast) { v -> scope.launch { settings.setFastMode(v) } }
+                // OpenAI's fast mode is a cloud setting: shown only while the cloud is allowed.
+                if (cloudAllowed && ModelProviders.supportsFast(account.mode)) SwitchRow(FAST_MODE_LABEL, tr("Faster answers, uses your plan or credits faster", "답이 빨라지고 요금제나 크레딧을 더 빨리 써요"), fast) { v -> scope.launch { settings.setFastMode(v) } }
                 ValueRow(REASONING_EFFORT_LABEL, EFFORT_OPTIONS.first { it.first == effort }.second, onClick = onOpenModelSheet)
-                // The model file on this phone (K07): chosen above as a provider, set up here.
+                // The model file on this phone (K07).
                 ValueRow(ModelProviders.localLabel(), localModel?.name ?: tr("Not set", "없음"), onClick = { localModelOpen = true })
                 // The model manager (K11): suggests a model for this phone, downloads it on the user's yes.
                 SubRow(tr("Download a model", "모델 다운로드"), tr("Gemma 4 for this phone, from Hugging Face", "이 휴대폰에 맞는 Gemma 4, Hugging Face에서"), onClick = { modelManagerOpen = true })
                 // GOLOS K37: the owner's computer as the model (pc/README.md); the phone's model when it is away.
                 SubRow(com.phoneuse.app.PcBrain.LABEL, tr("GOLOS PC on your Wi-Fi: a faster brain", "집 Wi-Fi의 GOLOS PC: 더 빠른 두뇌"), onClick = { pcBrainOpen = true })
-                DiagnosticsEntry() // GOLOS K23: "Check model and voice"
-                SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
                 // GOLOS K31: the agent prompt (compact for local models by default).
                 ValueRow(tr("Instruction", "지시문"), label(INSTRUCTION_LABELS, instructionMode), onClick = { choice = Choice.INSTRUCTION })
-                SubRow(tr("Tone and name", "말투와 호칭"), styleSummary(memory.personalization), onClick = { styleDialog = true })
-                SubRow(
-                    tr("Tell me about you", "나에 대해 알려주기"),
-                    memory.personalization.about.trim().ifEmpty { tr("Job, where you live, interests", "직업, 사는 곳, 관심사") },
-                    onClick = { aboutDialog = true },
-                )
+                SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
+                SubRow(Brain.CLOUD.title, CloudText.rowSub(account.mode, cloudAllowed), onClick = { cloudOpen = true })
             }
 
-            Section(tr("Memory and history", "기억과 기록"))
+            Section(tr("Voice", "음성"))
             Group {
-                SubRow(
-                    tr("Manage memory", "메모리 관리"),
-                    if (memory.enabled) tr("${memory.count} things remembered", "기억하고 있는 것 ${memory.count}개") else tr("Off · ${memory.count} things remembered", "꺼짐 · 기억하고 있는 것 ${memory.count}개"),
-                    onClick = onOpenMemory,
-                    first = true,
-                )
-                SwitchRow(tr("Use memory", "기억 사용"), tr("Uses what it remembered when answering", "답할 때 기억해 둔 것을 참고해요"), memory.enabled) { v -> scope.launch { settings.setMemoryEnabled(v) } }
+                ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE }, first = true)
+                SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
+                // On by default and apart from "Read answers aloud": the user may not see the screen.
                 SwitchRow(
-                    tr("Remember from chats automatically", "대화에서 자동으로 기억"),
-                    tr("Saves new things you share, like family, places and tastes", "가족, 장소, 취향처럼 새로 알려준 것을 저장해요"),
-                    memory.autoRemember,
-                    enabled = memory.enabled,
-                ) { v -> scope.launch { settings.setAutoRemember(v) } }
-                ValueRow(tr("Keep chat history", "대화 기록 보관"), label(RETENTION_LABELS, retention), onClick = { choice = Choice.RETENTION })
+                    tr("Voice confirmation", "음성으로 확인"),
+                    tr("Reads out what needs your OK and listens for yes, no or stop. The buttons still work. Routines speak only while the screen is on or headphones are connected", "확인이 필요한 일을 소리 내어 읽고 네, 아니요, 멈춰를 들어요. 버튼도 그대로 쓸 수 있어요. 루틴은 화면이 켜져 있거나 이어폰이 연결됐을 때만 말해요"),
+                    voiceConfirm,
+                ) { v -> scope.launch { settings.setVoiceConfirm(v) } }
+                // GOLOS K12: off by default. On: the system recognizer and voice are never used, only downloaded models.
+                SwitchRow(
+                    tr("Only local voice", "휴대폰 음성만 사용"),
+                    tr(
+                        "Speech is recognised and read only by the voice models downloaded to this phone, never by the system's voice services. Without a voice model, voice input is off until you download one",
+                        "이 휴대폰에 내려받은 음성 모델로만 말을 알아듣고 읽어요. 시스템 음성 서비스는 쓰지 않아요. 음성 모델이 없으면 내려받을 때까지 음성 입력을 쓸 수 없어요",
+                    ),
+                    localVoiceOnly,
+                ) { v -> scope.launch { settings.setLocalVoiceOnly(v) } }
+                // GOLOS K36: the voice models (Vosk, T-one, Supertonic) in the same model manager.
+                SubRow(tr("Voice models", "음성 모델"), tr("Vosk, T-one, Supertonic: on this phone", "Vosk, T-one, Supertonic: 이 휴대폰에서"), onClick = { modelManagerOpen = true })
             }
 
-            Section(tr("Connections", "연결"))
-            Group {
-                SubRow(tr("Connectors", "커넥터"), connectorsSummary.ifEmpty { tr("Google, Notion, MCP servers", "Google, Notion, MCP 서버") }, onClick = onOpenConnectors, first = true)
-                val missing = permissions.count { !it.granted }
-                ValueRow(
-                    tr("Phone permissions", "폰 권한"),
-                    if (missing == 0) tr("All allowed", "모두 허용") else tr("$missing needed", "${missing}개 필요"),
-                    onClick = { permissionsOpen = true },
-                    sub = tr("Accessibility, files, notifications, location", "접근성, 파일, 알림, 위치"),
-                    dot = if (missing == 0) c.success else c.accentText,
-                )
-            }
-
-            Section(tr("Phone control", "폰 조작"))
+            Section(tr("Security and privacy", "보안과 개인정보"))
             Group {
                 // Money, security and deletion are the user's always-confirm scope.
                 LockRow(tr("Confirm before payments and transfers", "결제 · 송금 전 확인"), first = true)
@@ -375,45 +377,8 @@ fun SettingsScreen(
                 ) { v -> scope.launch { settings.setRiskJudge(v) } }
                 ValueRow(tr("Press and hold side button", "측면 버튼 길게 누르기"), label(ASSIST_LABELS, assistAction), onClick = { choice = Choice.ASSIST })
                 ValueRow(tr("Control speed", "조작 속도"), label(SPEED_LABELS, speed), onClick = { choice = Choice.SPEED })
-            }
-
-            Section(tr("Notifications and routines", "알림과 루틴"))
-            Group {
-                SubRow(tr("Notification summary", "알림 요약"), tr("Sorts incoming notifications into replies, money and parcels", "받은 알림을 답장 필요 · 돈 · 택배로 묶어 봐요"), onClick = onOpenDigest, first = true)
-                SubRow(tr("Proactive help", "알아서 챙기기"), tr("Tells you before you ask · briefing, leaving, replies, anniversaries", "물어보기 전에 먼저 알려줘요 · 브리핑, 출발, 답장, 기념일"), onClick = onOpenNudges)
-                ValueRow(tr("Daily summary", "오늘 요약 받기"), summaryLabel(summaryMinute), onClick = { choice = Choice.SUMMARY }, mono = summaryMinute >= 0)
-                ValueRow(tr("Quiet hours", "방해하지 않는 시간"), quietLabel(quiet), onClick = { choice = Choice.QUIET }, mono = quiet.on)
-            }
-
-            Section(tr("Display and voice", "화면과 음성"))
-            Group {
-                ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true }, first = true)
-                ValueRow(tr("App language", "앱 언어"), label(AppLanguageChoice.OPTIONS, appLanguage), onClick = { choice = Choice.LANGUAGE })
-                ValueRow(tr("Text size", "글자 크기"), label(FONT_LABELS, fontSize), onClick = { choice = Choice.FONT })
-                ValueRow(tr("On the unfolded screen", "펼친 화면에서"), label(UNFOLDED_LABELS, unfolded), onClick = { choice = Choice.UNFOLDED })
-                ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE })
-                SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
-                // On by default and apart from "Read answers aloud": the user may not see the screen.
-                SwitchRow(
-                    tr("Voice confirmation", "음성으로 확인"),
-                    tr("Reads out what needs your OK and listens for yes, no or stop. The buttons still work. Routines speak only while the screen is on or headphones are connected", "확인이 필요한 일을 소리 내어 읽고 네, 아니요, 멈춰를 들어요. 버튼도 그대로 쓸 수 있어요. 루틴은 화면이 켜져 있거나 이어폰이 연결됐을 때만 말해요"),
-                    voiceConfirm,
-                ) { v -> scope.launch { settings.setVoiceConfirm(v) } }
-                // GOLOS K12: off by default. On: the system recognizer and voice are never used, only downloaded models.
-                SwitchRow(
-                    tr("Only local voice", "휴대폰 음성만 사용"),
-                    tr(
-                        "Speech is recognised and read only by the voice models downloaded to this phone, never by the system's voice services. Without a voice model, voice input is off until you download one",
-                        "이 휴대폰에 내려받은 음성 모델로만 말을 알아듣고 읽어요. 시스템 음성 서비스는 쓰지 않아요. 음성 모델이 없으면 내려받을 때까지 음성 입력을 쓸 수 없어요",
-                    ),
-                    localVoiceOnly,
-                ) { v -> scope.launch { settings.setLocalVoiceOnly(v) } }
-            }
-
-            Section(tr("Privacy", "개인정보"))
-            Group {
                 // K08: off by default; turning it on shows what goes to the provider first.
-                SwitchRow(CloudPrivacyText.TITLE, CloudPrivacyText.SUBTITLE, cloudAllowed, first = true) { v ->
+                SwitchRow(CloudPrivacyText.TITLE, CloudPrivacyText.SUBTITLE, cloudAllowed) { v ->
                     if (v) {
                         cloudDialog = true
                     } else {
@@ -427,6 +392,15 @@ fun SettingsScreen(
                 SwitchRow(UnderstandText.TITLE, if (account.mode == AuthMode.LOCAL) UnderstandText.subtitle(account.mode) else CloudPrivacyText.UNDERSTAND_LOCAL_ONLY, understand) { v ->
                     scope.launch { UnderstandScheduler.setEnabled(context, v) }
                 }
+                val missing = permissions.count { !it.granted }
+                ValueRow(
+                    tr("Phone permissions", "폰 권한"),
+                    if (missing == 0) tr("All allowed", "모두 허용") else tr("$missing needed", "${missing}개 필요"),
+                    onClick = { permissionsOpen = true },
+                    sub = tr("Accessibility, files, notifications, location", "접근성, 파일, 알림, 위치"),
+                    dot = if (missing == 0) c.success else c.accentText,
+                )
+                RowDivider(false)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -450,6 +424,59 @@ fun SettingsScreen(
                 ) {
                     Text(tr("Delete all chats and memory", "모든 대화와 기억 삭제"), fontSize = 15.sp, color = c.danger)
                 }
+            }
+
+            Section(tr("Memory", "기억"))
+            Group {
+                SubRow(
+                    tr("Manage memory", "메모리 관리"),
+                    if (memory.enabled) tr("${memory.count} things remembered", "기억하고 있는 것 ${memory.count}개") else tr("Off · ${memory.count} things remembered", "꺼짐 · 기억하고 있는 것 ${memory.count}개"),
+                    onClick = onOpenMemory,
+                    first = true,
+                )
+                SwitchRow(tr("Use memory", "기억 사용"), tr("Uses what it remembered when answering", "답할 때 기억해 둔 것을 참고해요"), memory.enabled) { v -> scope.launch { settings.setMemoryEnabled(v) } }
+                SwitchRow(
+                    tr("Remember from chats automatically", "대화에서 자동으로 기억"),
+                    tr("Saves new things you share, like family, places and tastes", "가족, 장소, 취향처럼 새로 알려준 것을 저장해요"),
+                    memory.autoRemember,
+                    enabled = memory.enabled,
+                ) { v -> scope.launch { settings.setAutoRemember(v) } }
+                ValueRow(tr("Keep chat history", "대화 기록 보관"), label(RETENTION_LABELS, retention), onClick = { choice = Choice.RETENTION })
+                SubRow(tr("Tone and name", "말투와 호칭"), styleSummary(memory.personalization), onClick = { styleDialog = true })
+                SubRow(
+                    tr("Tell me about you", "나에 대해 알려주기"),
+                    memory.personalization.about.trim().ifEmpty { tr("Job, where you live, interests", "직업, 사는 곳, 관심사") },
+                    onClick = { aboutDialog = true },
+                )
+            }
+
+            Section(tr("Check and log", "확인과 기록"))
+            Group {
+                // GOLOS K36: the first-run setup again, step by step.
+                SubRow(tr("Setup wizard", "설정 마법사"), tr("Model, voice, accessibility service, permissions, a spoken check", "모델, 음성, 접근성 서비스, 권한, 음성 확인"), onClick = onOpenSetup, first = true)
+                DiagnosticsEntry() // GOLOS K23: "Check model and voice"
+                SubRow(tr("Usage", "사용량"), tr("Requests and tokens of the cloud providers", "클라우드 제공자의 요청과 토큰"), onClick = onOpenUsage)
+            }
+
+            Section(tr("Connections", "연결"))
+            Group {
+                SubRow(tr("Connectors", "커넥터"), connectorsSummary.ifEmpty { tr("Google, Notion, MCP servers", "Google, Notion, MCP 서버") }, onClick = onOpenConnectors, first = true)
+            }
+
+            Section(tr("Notifications and routines", "알림과 루틴"))
+            Group {
+                SubRow(tr("Notification summary", "알림 요약"), tr("Sorts incoming notifications into replies, money and parcels", "받은 알림을 답장 필요 · 돈 · 택배로 묶어 봐요"), onClick = onOpenDigest, first = true)
+                SubRow(tr("Proactive help", "알아서 챙기기"), tr("Tells you before you ask · briefing, leaving, replies, anniversaries", "물어보기 전에 먼저 알려줘요 · 브리핑, 출발, 답장, 기념일"), onClick = onOpenNudges)
+                ValueRow(tr("Daily summary", "오늘 요약 받기"), summaryLabel(summaryMinute), onClick = { choice = Choice.SUMMARY }, mono = summaryMinute >= 0)
+                ValueRow(tr("Quiet hours", "방해하지 않는 시간"), quietLabel(quiet), onClick = { choice = Choice.QUIET }, mono = quiet.on)
+            }
+
+            Section(tr("Display", "화면"))
+            Group {
+                ValueRow(tr("Theme", "테마"), THEME_OPTIONS.first { it.first == theme }.second, onClick = { themeDialog = true }, first = true)
+                ValueRow(tr("App language", "앱 언어"), label(AppLanguageChoice.OPTIONS, appLanguage), onClick = { choice = Choice.LANGUAGE })
+                ValueRow(tr("Text size", "글자 크기"), label(FONT_LABELS, fontSize), onClick = { choice = Choice.FONT })
+                ValueRow(tr("On the unfolded screen", "펼친 화면에서"), label(UNFOLDED_LABELS, unfolded), onClick = { choice = Choice.UNFOLDED })
             }
 
             Section(tr("About", "정보"))
@@ -865,20 +892,18 @@ private fun AccountCard(
                 onAccountChanged()
             }
         }
-        // OpenAI on the first row, the other providers (each with its own API key) on the second.
+        // GOLOS K36: only the cloud providers here (Settings › Brain › Cloud); the phone and the owner's computer are
+        // chosen in BrainCard. OpenAI on the first row, the other providers (each with its own API key) on the second.
         Segmented(
             listOf(AuthMode.CHATGPT to tr("ChatGPT subscription", "ChatGPT 구독"), AuthMode.API_KEY to tr("OpenAI API key", "OpenAI API 키")),
             account.mode,
             choose,
         )
         Segmented(
-            listOf(AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI).map { it to ModelProviders.label(it) } +
-                (AuthMode.COMPATIBLE to tr("Other", "기타")),
+            listOf(AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI).map { it to ModelProviders.label(it) },
             account.mode,
             choose,
         )
-        // The model on this phone: no account, no internet.
-        Segmented(listOf(AuthMode.LOCAL to ModelProviders.localLabel()), account.mode, choose)
         when (account.mode) {
             AuthMode.CHATGPT -> {
                 if (loginJob != null) {
@@ -965,14 +990,11 @@ private fun AccountCard(
                 }
                 error?.let { Text(it, fontSize = 12.5.sp, color = c.danger) }
             }
-            AuthMode.COMPATIBLE -> CompatibleServerFields(settings, account, scope, onAccountChanged)
-            AuthMode.LOCAL -> {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(ModelProviders.localLabel(), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.text)
-                    Text(localModel ?: tr("No model yet", "아직 모델이 없어요"), fontSize = 12.5.sp, color = if (localModel == null) c.danger else c.textSub)
-                }
-                PuButton(tr("Set up the model", "모델 설정"), onOpenLocalModel, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
-            }
+            // Not a cloud provider: GOLOS thinks on the phone or the owner's computer until one is chosen above.
+            AuthMode.COMPATIBLE, AuthMode.LOCAL -> Text(
+                CloudText.notChosen(Brain.of(account.mode)),
+                fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub,
+            )
             AuthMode.API_KEY, AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI -> {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val title = if (account.mode == AuthMode.API_KEY) tr("OpenAI API key", "OpenAI API 키") else ModelProviders.label(account.mode) + tr(" API key", " API 키")
@@ -1138,10 +1160,11 @@ private fun UsageSummary(onOpenUsage: () -> Unit) {
 
 @Composable
 private fun Section(title: String) {
+    // GOLOS K36: larger, and a heading for TalkBack (swipe by headings jumps between the groups).
     Text(
         title,
-        Modifier.padding(start = 6.dp, end = 6.dp, top = 18.dp, bottom = 6.dp),
-        fontSize = 12.5.sp,
+        Modifier.padding(start = 6.dp, end = 6.dp, top = 20.dp, bottom = 8.dp).semantics { heading() },
+        fontSize = 14.sp,
         fontWeight = FontWeight.Bold,
         color = pu.textSub,
     )
@@ -1357,5 +1380,153 @@ private fun PermissionRow(p: PermissionStatus, first: Boolean, onOpen: () -> Uni
                 color = c.text2,
             )
         }
+    }
+}
+
+/** GOLOS K36: the words of Settings' brain card and cloud page. */
+object CloudText {
+    val PAGE_TITLE: String get() = Brain.CLOUD.title
+
+    val INTRO: String
+        get() = tr(
+            "The cloud is used only with your permission. With it on, what you ask and the screen of the task go to the provider you choose here.",
+            "클라우드는 허락했을 때만 써요. 켜면 요청과 작업 중인 화면이 여기서 고른 제공자에게 가요.",
+        )
+
+    /** The brain card's Cloud row and Settings' "Cloud" row. */
+    fun rowSub(mode: AuthMode, allowed: Boolean): String = when {
+        !allowed -> tr("Off · ChatGPT, Claude, Grok, Gemini by permission", "꺼짐 · ChatGPT, Claude, Grok, Gemini는 허락하면")
+        Brain.of(mode) == Brain.CLOUD -> tr("On · ", "켜짐 · ") + ModelProviders.label(mode)
+        else -> tr("Allowed · not chosen", "허용됨 · 선택 안 함")
+    }
+
+    /** The cloud page while the brain is the phone or the computer. */
+    fun notChosen(brain: Brain): String =
+        tr("GOLOS now thinks: ", "지금 GOLOS가 생각하는 곳: ") + brain.title + tr(". Choose a provider above to think in the cloud.", ". 클라우드에서 생각하려면 위에서 제공자를 고르세요.")
+
+    val PHONE_INTRO: String
+        get() = tr("The model works on this phone: nothing leaves it, no account, no internet.", "모델이 이 휴대폰에서 작동해요. 아무것도 밖으로 나가지 않고, 계정도 인터넷도 필요 없어요.")
+
+    val COMPUTER_INTRO: String
+        get() = tr(
+            "A model on your own computer (Ollama, LM Studio, llama.cpp) over an OpenAI-compatible address in your network.",
+            "내 컴퓨터의 모델(Ollama, LM Studio, llama.cpp)을 같은 네트워크의 OpenAI 호환 주소로 써요.",
+        )
+
+    val CLOUD_INTRO: String get() = tr("A cloud provider: ", "클라우드 제공자: ")
+
+    val OPEN_CLOUD: String get() = tr("Cloud settings", "클라우드 설정")
+}
+
+/**
+ * GOLOS K36: Settings' first card, where GOLOS thinks: on the phone (AuthMode.LOCAL), on the owner's computer
+ * (AuthMode.COMPATIBLE, its server fields here), or in the cloud (the providers are on [CloudPage]).
+ */
+@Composable
+private fun BrainCard(
+    settings: SettingsStore,
+    account: AccountInfo,
+    scope: CoroutineScope,
+    onAccountChanged: () -> Unit,
+    cloudAllowed: Boolean,
+    localModel: String?,
+    onOpenLocalModel: () -> Unit,
+    onOpenCloud: () -> Unit,
+) {
+    val c = pu
+    val brain = Brain.of(account.mode)
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(c.surface)
+            .border(1.dp, c.line, shape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Segmented(Brain.entries.map { it to it.title }, brain, { chosen ->
+            when (chosen) {
+                Brain.PHONE, Brain.COMPUTER -> scope.launch {
+                    settings.setAuthMode(if (chosen == Brain.PHONE) AuthMode.LOCAL else AuthMode.COMPATIBLE)
+                    onAccountChanged()
+                }
+                // A cloud provider is chosen on its page, where the permission is too.
+                Brain.CLOUD -> onOpenCloud()
+            }
+        })
+        when (brain) {
+            Brain.PHONE -> {
+                Text(CloudText.PHONE_INTRO, fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub)
+                Text(localModel ?: tr("No model yet", "아직 모델이 없어요"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (localModel == null) c.danger else c.text)
+                PuButton(tr("Set up the model", "모델 설정"), onOpenLocalModel, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
+            }
+            Brain.COMPUTER -> {
+                Text(CloudText.COMPUTER_INTRO, fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub)
+                CompatibleServerFields(settings, account, scope, onAccountChanged)
+            }
+            Brain.CLOUD -> {
+                // The provider and its sign-in only once the cloud is allowed; until then no provider is offered here.
+                if (cloudAllowed) Text(CloudText.CLOUD_INTRO + ModelProviders.label(account.mode) + " · " + account.summary, fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub)
+                Text(CloudText.rowSub(account.mode, cloudAllowed), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (cloudAllowed) c.text else c.danger)
+                PuButton(CloudText.OPEN_CLOUD, onOpenCloud, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
+            }
+        }
+    }
+}
+
+/** GOLOS K36: Settings › Brain › Cloud: the permission first, then the providers and their sign-in or keys. */
+@Composable
+private fun CloudPage(
+    settings: SettingsStore,
+    http: OkHttpClient,
+    account: AccountInfo,
+    cloudAllowed: Boolean,
+    scope: CoroutineScope,
+    onAccountChanged: () -> Unit,
+    onOpenUsage: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier,
+) {
+    val c = pu
+    var consent by remember { mutableStateOf(false) }
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(c.bg)
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom)),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 6.dp, end = 6.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBtn(PuIcons.Back, tr("Back", "뒤로"), onBack)
+            Text(CloudText.PAGE_TITLE, Modifier.weight(1f).semantics { heading() }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Spacer(Modifier.width(48.dp))
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(CloudText.INTRO, Modifier.padding(horizontal = 4.dp), fontSize = 15.sp, lineHeight = 22.sp, color = c.text2)
+            Group {
+                SwitchRow(CloudPrivacyText.TITLE, CloudPrivacyText.SUBTITLE, cloudAllowed, first = true) { v ->
+                    if (v) consent = true else scope.launch { settings.setCloudAllowed(false) }
+                }
+            }
+            AccountCard(settings, http, account, scope = scope, onAccountChanged = onAccountChanged, onOpenUsage = onOpenUsage)
+        }
+    }
+    if (consent) {
+        CloudConsentDialog(
+            onAllow = {
+                consent = false
+                scope.launch { settings.setCloudAllowed(true) }
+            },
+            onDismiss = { consent = false },
+        )
     }
 }

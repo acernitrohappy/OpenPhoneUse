@@ -1,6 +1,8 @@
-# GOLOS e2e (K19, K21) 01: first launch - the app opens in Russian (device locale ru-RU) and, as 0.2.1 does on a
-# clean install ("Только локальный голос" on, no voice model), offers the voice models once; "Позже" downloads
-# nothing and the offer does not come back. The conversation list is titled "ГОЛОС".
+# GOLOS e2e (K19, K21, K36) 01: first launch - the app opens in Russian (device locale ru-RU) with the first-run
+# setup (skipped here, see 05) and, as 0.2.1 does on a clean install ("Только локальный голос" on, no voice model),
+# offers the voice models once; "Позже" downloads nothing and the offer does not come back. The home screen is
+# GOLOS's own (K36): the large mic "Скажите, что сделать", the latest tasks, no quick-action cards. The conversation
+# list is titled "ГОЛОС".
 appId: com.golosai.app
 name: "01 Первый запуск - русский интерфейс, предложение голосовых моделей один раз, заголовок ГОЛОС"
 ---
@@ -17,16 +19,22 @@ name: "01 Первый запуск - русский интерфейс, пре�
     timeout: 10000
 - assertNotVisible: "Голос остаётся на телефоне"
 - takeScreenshot: 01-home
-# Home screen in Russian: the title, the composer, the buttons' descriptions (tools/i18n/ru.json).
-- assertVisible: "Сегодня"
+# Home screen in Russian (K36): the mic, the latest tasks, the composer, the buttons' descriptions (tools/i18n/ru.json).
+- assertVisible: "Скажите, что сделать"
+- assertVisible: "Последние задачи"
+- assertVisible: "Задач пока нет.*"
 - assertVisible: "Спросите что угодно"
 - assertVisible: "Разговоры"
 - assertVisible: "Новый чат"
-- assertVisible: "Голосовой ввод"
+# The top bar's chip says where GOLOS thinks; the cloud is off on a clean install, so no provider is offered.
+- assertVisible: "Модель: Облако выключено.*"
+# OpenPhoneUse's quick-action cards are gone.
+- assertNotVisible: "Попробовать сейчас"
+- assertNotVisible: "Найти рядом"
 # Not the English or Korean text of the same places.
 - assertNotVisible: "Ask me anything"
 - assertNotVisible: "무엇이든 말해 주세요"
-- assertNotVisible: "Today"
+- assertNotVisible: "Say what to do"
 # The conversation list is in Russian too, titled "ГОЛОС", and empty on a clean start.
 - tapOn: "Разговоры"
 - extendedWaitUntil:
@@ -47,3 +55,5 @@ name: "01 Первый запуск - русский интерфейс, пре�
 - waitForAnimationToEnd:
     timeout: 5000
 - assertNotVisible: "Голос остаётся на телефоне"
+# The setup was skipped: it does not open again by itself.
+- assertNotVisible: "Настроим ГОЛОС"

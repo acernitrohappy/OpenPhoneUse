@@ -1,0 +1,158 @@
+package com.phoneuse.ui.home
+
+import android.content.Context
+import com.phoneuse.i18n.tr
+
+/** GOLOS K36: the steps of the first-run setup, in order. */
+enum class SetupStep { LANGUAGE, MODEL, VOICE, ACCESSIBILITY, NOTIFICATIONS, MICROPHONE, CHECK }
+
+/** What the setup checks on the phone, read again whenever the owner comes back from a system screen. */
+data class SetupFacts(
+    /** A language model file is in place on the phone. */
+    val modelInstalled: Boolean = false,
+    /** The brain is the phone (Settings: AuthMode.LOCAL). */
+    val brainIsPhone: Boolean = false,
+    /** A Russian (or other) voice model listens without the internet (Vosk, T-one). */
+    val voiceLocal: Boolean = false,
+    val accessibility: Boolean = false,
+    /** Battery: "Unrestricted" (not optimized), so a long task is not cut off. */
+    val battery: Boolean = false,
+    val notifications: Boolean = false,
+    val microphone: Boolean = false,
+    /** What the check step heard, or null before it heard anything. */
+    val heard: String? = null,
+)
+
+/** The pure part of the setup: which steps are done, what is still missing, the words that depend on the phone. */
+object FirstRun {
+    val steps: List<SetupStep> = SetupStep.entries
+
+    fun done(step: SetupStep, f: SetupFacts): Boolean = when (step) {
+        SetupStep.LANGUAGE -> true
+        SetupStep.MODEL -> f.modelInstalled && f.brainIsPhone
+        SetupStep.VOICE -> f.voiceLocal
+        SetupStep.ACCESSIBILITY -> f.accessibility
+        SetupStep.NOTIFICATIONS -> f.notifications
+        SetupStep.MICROPHONE -> f.microphone
+        SetupStep.CHECK -> f.heard?.let(::isCheckPhrase) == true
+    }
+
+    /** The steps a task by voice cannot do without; the check step lists them and goes back to them. */
+    fun missingForTasks(f: SetupFacts): List<SetupStep> =
+        listOf(SetupStep.MODEL, SetupStep.ACCESSIBILITY, SetupStep.MICROPHONE).filterNot { done(it, f) }
+
+    /** The home screen offers the setup again after it was skipped, while a task cannot work yet. */
+    fun reminderOnHome(state: SetupState, f: SetupFacts): Boolean = state == SetupState.SKIPPED && missingForTasks(f).isNotEmpty()
+
+    /** "Open settings" in any of the app's languages and the usual ways of saying it ("открой настройки", "настройки открой"). */
+    fun isCheckPhrase(text: String): Boolean {
+        val t = text.lowercase().replace('ё', 'е')
+        val settings = listOf("настройк", "settings", "설정").any { it in t }
+        val open = listOf("откр", "зайди", "покажи", "запусти", "open", "show", "열어", "켜").any { it in t }
+        return settings && open
+    }
+
+    fun title(step: SetupStep): String = when (step) {
+        SetupStep.LANGUAGE -> tr("Language", "언어")
+        SetupStep.MODEL -> tr("Model: the brain on the phone", "모델: 휴대폰 속 두뇌")
+        SetupStep.VOICE -> tr("Voice", "음성")
+        SetupStep.ACCESSIBILITY -> tr("The accessibility service", "접근성 서비스")
+        SetupStep.NOTIFICATIONS -> tr("Notifications", "알림")
+        SetupStep.MICROPHONE -> tr("Microphone", "마이크")
+        SetupStep.CHECK -> tr("Check", "확인")
+    }
+
+    /** "Step 3 of 7". */
+    fun counter(step: SetupStep): String {
+        val n = step.ordinal + 1
+        val total = steps.size
+        return tr("Step $n of $total", "${total}단계 중 ${n}단계")
+    }
+
+    /** Which family of Android a phone has, by its maker: their settings screens differ. */
+    enum class Skin { COLOROS, MIUI, ONE_UI, OTHER }
+
+    fun skin(manufacturer: String, brand: String = ""): Skin {
+        val m = (manufacturer + " " + brand).lowercase()
+        return when {
+            listOf("oppo", "realme", "oneplus").any { it in m } -> Skin.COLOROS
+            listOf("xiaomi", "redmi", "poco").any { it in m } -> Skin.MIUI
+            "samsung" in m -> Skin.ONE_UI
+            else -> Skin.OTHER
+        }
+    }
+
+    /**
+     * Android 13+ greys out the accessibility switch of an app installed from a file until "Allow restricted
+     * settings" is chosen in the app's info screen; where that menu is depends on the phone.
+     */
+    fun restrictedHint(skin: Skin): String = when (skin) {
+        Skin.COLOROS -> tr(
+            "If GOLOS is grey in the list (realme, OPPO, OnePlus): Settings › Apps › App management › GOLOS › ⋮ at the top right › Allow restricted settings. Then turn the service on again.",
+            "목록에서 GOLOS가 회색이면(realme, OPPO, OnePlus): 설정 › 앱 › 앱 관리 › GOLOS › 오른쪽 위 ⋮ › 제한된 설정 허용. 그다음 서비스를 다시 켜 주세요.",
+        )
+        Skin.MIUI -> tr(
+            "If GOLOS is grey in the list (Xiaomi, Redmi, POCO): Settings › Apps › Manage apps › GOLOS › ⋮ at the top right › Allow restricted settings. Then turn the service on again.",
+            "목록에서 GOLOS가 회색이면(Xiaomi, Redmi, POCO): 설정 › 앱 › 앱 관리 › GOLOS › 오른쪽 위 ⋮ › 제한된 설정 허용. 그다음 서비스를 다시 켜 주세요.",
+        )
+        Skin.ONE_UI, Skin.OTHER -> tr(
+            "If GOLOS is grey in the list: Settings › Apps › GOLOS › ⋮ at the top right › Allow restricted settings. Then turn the service on again.",
+            "목록에서 GOLOS가 회색이면: 설정 › 애플리케이션 › GOLOS › 오른쪽 위 ⋮ › 제한된 설정 허용. 그다음 서비스를 다시 켜 주세요.",
+        )
+    }
+
+    /** Where "Unrestricted" battery use is set on this kind of phone. */
+    fun batteryHint(skin: Skin): String = when (skin) {
+        Skin.COLOROS -> tr(
+            "Battery: in GOLOS's app info › Battery usage, allow background activity (Unrestricted). Otherwise ColorOS stops a long task.",
+            "배터리: GOLOS 앱 정보 › 배터리 사용에서 백그라운드 활동 허용(제한 없음). 그렇지 않으면 ColorOS가 긴 작업을 멈춰요.",
+        )
+        Skin.MIUI -> tr(
+            "Battery: in GOLOS's app info › Battery saver, choose No restrictions. Otherwise MIUI stops a long task.",
+            "배터리: GOLOS 앱 정보 › 배터리 절약에서 제한 없음을 고르세요. 그렇지 않으면 MIUI가 긴 작업을 멈춰요.",
+        )
+        Skin.ONE_UI, Skin.OTHER -> tr(
+            "Battery: in GOLOS's app info › Battery, choose Unrestricted, so a long task is not cut off.",
+            "배터리: GOLOS 앱 정보 › 배터리에서 제한 없음을 고르면 긴 작업이 끊기지 않아요.",
+        )
+    }
+
+    /** The model step's advice: "Your phone has 8 GB of memory. We suggest Gemma 4 E2B (2.59 GB)…". */
+    fun modelAdvice(ramGb: Int, title: String?, size: String?): String {
+        if (title == null) return tr("Your phone has $ramGb GB of memory.", "이 휴대폰의 메모리는 $ramGb GB예요.")
+        val what = if (size == null) title else "$title ($size)"
+        return tr(
+            "Your phone has $ramGb GB of memory. We suggest $what: downloaded once, then it works without the internet.",
+            "이 휴대폰의 메모리는 $ramGb GB예요. $what 을(를) 추천해요. 한 번 내려받으면 인터넷 없이 작동해요.",
+        )
+    }
+}
+
+/** Whether the setup was finished, skipped, or not yet answered (shown on start). */
+enum class SetupState { PENDING, DONE, SKIPPED }
+
+/**
+ * Where the answer is kept: the app's own preferences file, written only when the owner finishes or skips the setup
+ * (never on start, so the phone suite's "settings unchanged" check sees no change).
+ */
+class FirstRunStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    val state: SetupState
+        get() = when (prefs.getString(KEY, null)) {
+            DONE -> SetupState.DONE
+            SKIPPED -> SetupState.SKIPPED
+            else -> SetupState.PENDING
+        }
+
+    fun finish(completed: Boolean) {
+        prefs.edit().putString(KEY, if (completed) DONE else SKIPPED).apply()
+    }
+
+    companion object {
+        const val FILE = "golos_setup"
+        private const val KEY = "state"
+        private const val DONE = "done"
+        private const val SKIPPED = "skipped"
+    }
+}
