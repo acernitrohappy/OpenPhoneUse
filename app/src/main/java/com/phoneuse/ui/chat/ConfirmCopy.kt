@@ -56,7 +56,7 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
         MessengerReply.parse(summary)?.let { (who, app, body) ->
             return ConfirmCopy(
                 kicker = tr("Confirm reply", "답장 확인"),
-                question = tr("Send this reply in $app to $who?", "$app에서 ${who}에게 이 답장을 보낼까요?"),
+                question = tr("Send this reply in $app to $who?", "${app}에서 ${who}에게 이 답장을 보낼까요?"),
                 details = listOf(body),
                 monoDetails = false,
                 note = tr("Goes from the notification, the app is not opened · ${body.length} characters", "알림에서 바로 보내요, 앱은 열지 않아요 · ${body.length}자"),
