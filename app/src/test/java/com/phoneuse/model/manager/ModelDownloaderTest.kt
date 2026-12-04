@@ -118,6 +118,39 @@ class ModelDownloaderTest {
         assertEquals("bytes=1000-", server.takeRequest().getHeader("Range"))
     }
 
+    /** GOLOS K39: "Continue" after a stall: the kept part is asked for with Range and the result is the right file. */
+    @Test fun continueAfterAStallAsksOnlyForTheRest() = runBlocking {
+        val data = bytes(400_000)
+        val m = model(data)
+        val d = downloader()
+        tmp.root.mkdirs()
+        d.partFile(m).writeBytes(data.copyOf(123_456))
+        server.enqueue(partial(data, 123_456))
+        assertArrayEquals(data, d.download(m).readBytes())
+        val r = server.takeRequest()
+        assertEquals("bytes=123456-", r.getHeader("Range"))
+        assertFalse(d.partFile(m).exists())
+    }
+
+    /** GOLOS K39: a resumed download is checked whole: a damaged kept part is caught by the SHA-256 and removed. */
+    @Test fun aResumedDownloadIsStillCheckedWhole() = runBlocking {
+        val data = bytes(200_000)
+        val m = model(data)
+        val d = downloader()
+        tmp.root.mkdirs()
+        val damaged = data.copyOf(50_000).also { it[10] = (it[10] + 1).toByte() }
+        d.partFile(m).writeBytes(damaged)
+        server.enqueue(partial(data, 50_000))
+        try {
+            d.download(m)
+            fail("a damaged part must not pass")
+        } catch (e: ModelDownloader.Failure.ChecksumMismatch) {
+            assertEquals(ModelDownloader.CHECKSUM, e.code)
+        }
+        assertFalse(d.partFile(m).exists())
+        assertFalse(d.doneFile(m).exists())
+    }
+
     @Test fun aWrongSha256DeletesTheFile() = runBlocking {
         val data = bytes(200_000)
         val m = model(data, sha256 = sha(bytes(1234)))

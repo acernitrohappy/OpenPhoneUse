@@ -92,6 +92,9 @@ fun GolosHome(
     /** The setup was skipped and something it sets up is still missing: a way back to it. */
     setupLeft: Boolean = false,
     onSetup: () -> Unit = {},
+    /** GOLOS K39: why a task could not start now (null: it could); a banner above the mic says it. */
+    brainProblem: com.phoneuse.app.BrainProblem? = null,
+    onBrainFix: (com.phoneuse.app.BrainFix) -> Unit = {},
 ) {
     val c = pu
     val zone = remember { ZoneId.systemDefault() }
@@ -114,13 +117,16 @@ fun GolosHome(
             Text(homeDateLine(now, zone), Modifier.padding(horizontal = 4.dp), style = MonoStyle, fontSize = 13.sp, color = c.textSub)
 
             if (setupLeft) SetupReminder(onSetup)
+            if (brainProblem != null) BrainBanner(brainProblem, onBrainFix)
+            val micHint = HomeText.micHint(brainProblem != null)
+            val micTitle = HomeText.micName(brainProblem != null)
 
             Column(
                 Modifier.fillMaxWidth().padding(top = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                BigMic(voice)
+                BigMic(voice, label = micTitle)
                 if (voice.state.phase == VoicePhase.IDLE) {
                     Text(
                         HomeText.MIC,
@@ -128,9 +134,9 @@ fun GolosHome(
                         fontSize = GolosSizes.TITLE_SP.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, color = c.text,
                         textAlign = TextAlign.Center,
                     )
-                    Text(HomeText.MIC_HINT, Modifier.fillMaxWidth(), fontSize = 16.sp, lineHeight = 22.sp, color = c.textSub, textAlign = TextAlign.Center)
+                    Text(micHint, Modifier.fillMaxWidth(), fontSize = 16.sp, lineHeight = 22.sp, color = c.textSub, textAlign = TextAlign.Center)
                 } else {
-                    VoiceCaption(voice.state, HomeText.MIC, HomeText.MIC_HINT, Modifier.fillMaxWidth(), align = TextAlign.Center)
+                    VoiceCaption(voice.state, HomeText.MIC, micHint, Modifier.fillMaxWidth(), align = TextAlign.Center)
                 }
             }
 

@@ -122,6 +122,8 @@ fun ChatScreen(
     /** GOLOS K36: the setup was skipped and is not complete: the home screen offers it again. */
     setupLeft: Boolean = false,
     onOpenSetup: () -> Unit = {},
+    /** GOLOS K39: why a task could not start now, for the home screen's banner (null: it could). */
+    brainProblem: com.phoneuse.app.BrainProblem? = null,
 ) {
     val c = pu
     val messages by vm.messages.collectAsState()
@@ -239,6 +241,8 @@ fun ChatScreen(
                     onNudgeClose = { proactive.ignored(it.dedupeKey) },
                     setupLeft = setupLeft,
                     onSetup = onOpenSetup,
+                    brainProblem = brainProblem,
+                    onBrainFix = { com.phoneuse.ui.home.BrainFixRequests.request(it) },
                 )
             } else {
                 MessageList(

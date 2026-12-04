@@ -121,7 +121,8 @@ class K36InterfaceTest {
         val home = source("ui/home/GolosHome.kt")
         for (word in listOf("ChatGPT", "subscription", "Claude", "QUICK_ACTIONS", "PlanConfig")) assertFalse(word, home.contains(word))
         // The mic first, then the recent tasks, then Today.
-        val mic = home.indexOf("BigMic(voice)")
+        // GOLOS K39: the mic's name follows the brain's readiness (HomeText.mic).
+        val mic = home.indexOf("BigMic(voice, label = micTitle)")
         val recent = home.indexOf("SectionTitle(HomeText.RECENT)")
         val today = home.indexOf("SectionTitle(HomeText.TODAY)")
         assertTrue(mic in 0 until recent && recent < today)

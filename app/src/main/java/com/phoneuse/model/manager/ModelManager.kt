@@ -17,6 +17,7 @@ import com.phoneuse.model.local.LocalModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -64,17 +65,43 @@ object ModelManager {
         require(model.downloadable) { "${model.id} cannot be downloaded: no SHA-256 in the catalog" }
         cancelMark(context, model).delete()
         saveRecord(context) { setProperty("wifiOnly.${model.id}", wifiOnly.toString()) }
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
-            .setRequiresStorageNotLow(true)
-            .build()
-        val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
-            .setInputData(workDataOf(KEY_ID to model.id))
-            .setConstraints(constraints)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            .addTag(TAG)
-            .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(workName(model), ExistingWorkPolicy.KEEP, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(workName(model), ExistingWorkPolicy.KEEP, request(model, wifiOnly))
+    }
+
+    private fun request(model: CatalogModel, wifiOnly: Boolean) = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+        .setInputData(workDataOf(KEY_ID to model.id))
+        .setConstraints(
+            Constraints.Builder()
+                .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                .setRequiresStorageNotLow(true)
+                .build(),
+        )
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+        .addTag(TAG)
+        .build()
+
+    /**
+     * GOLOS K39: "Continue" on a download that stopped growing ([StallWatch]): the job is replaced by a new one with
+     * the same network choice. The part file is kept (no cancel mark), so the new run asks for the rest with a Range
+     * request; a server that ignores Range sends the whole file and the download starts over. The SHA-256 check at
+     * the end is the same as for any download.
+     */
+    fun resume(context: Context, model: CatalogModel) {
+        require(model.downloadable) { "${model.id} cannot be downloaded: no SHA-256 in the catalog" }
+        val wifiOnly = record(context).getProperty("wifiOnly.${model.id}") != "false"
+        cancelMark(context, model).delete()
+        WorkManager.getInstance(context).enqueueUniqueWork(workName(model), ExistingWorkPolicy.REPLACE, request(model, wifiOnly))
+    }
+
+    /**
+     * GOLOS K39: the phone model's download while it is queued, running or being checked (the first such language
+     * model of the catalog), else null. For the "not ready" messages of a task and of the home screen.
+     */
+    suspend fun llmDownload(context: Context): ModelStatus? = withContext(Dispatchers.IO) {
+        ModelCatalog.all.filter { it.purpose == ModelPurpose.LLM && it.downloadable }.firstNotNullOfOrNull { m ->
+            val work = runCatching { work(context, m).first() }.getOrNull()
+            status(context, m, work).takeIf { it is ModelStatus.Downloading || it is ModelStatus.Waiting || it is ModelStatus.Verifying }
+        }
     }
 
     /** Stops the download of [model] and removes what was downloaded so far. */

@@ -276,6 +276,10 @@ private fun AssistantMessage(
                 fontSize = 14,
             )
         }
+        // GOLOS K39: the run had no brain: the one thing to do next (download the model, or Settings).
+        com.phoneuse.app.BrainFix.of(m.extras.brainFix)?.let { fix ->
+            PuButton(fix.label, { com.phoneuse.ui.home.BrainFixRequests.request(fix) }, height = 40.dp, radius = 12.dp, fontSize = 14)
+        }
         // Result cards from show_card, in the order the agent produced them.
         // Keyed by message and position, so a card keeps its selection when it moves to or from the result pane.
         m.cards.forEachIndexed { i, card ->

@@ -1,6 +1,7 @@
 package com.phoneuse.ui.settings
 
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +59,7 @@ import com.phoneuse.model.manager.ModelManager
 import com.phoneuse.model.manager.ModelPurpose
 import com.phoneuse.model.manager.ModelStatus
 import com.phoneuse.model.manager.ProgressSteps
+import com.phoneuse.model.manager.StallWatch
 import com.phoneuse.model.manager.WorkSnapshot
 import com.phoneuse.ui.chat.DeleteDialog
 import com.phoneuse.ui.theme.ButtonKind
@@ -67,7 +69,10 @@ import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuSwitch
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.voice.SpeechPolicy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Settings → local model → "Download a model": the catalog with what suits this phone, and for each model its size,
@@ -138,6 +143,7 @@ fun ModelManagerScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         tick = tick,
                         onDownload = { asking = model },
                         onCancel = { ModelManager.cancel(context, model); tick++ },
+                        onResume = { ModelManager.resume(context, model); tick++ },
                         onDelete = { work -> deleting = model to work },
                     )
                 }
@@ -216,6 +222,7 @@ private fun ModelCard(
     tick: Int,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
+    onResume: () -> Unit,
     onDelete: (WorkSnapshot?) -> Unit,
 ) {
     val c = pu
@@ -224,6 +231,20 @@ private fun ModelCard(
     val work by workFlow.collectAsState(initial = null)
     val status = remember(work, tick) { ModelManager.status(context, model, work) }
     val warnings = remember(profile) { profile.fit(model).warnings }
+
+    // GOLOS K39: a download whose part file has not grown for a minute is said to have stopped, with "Continue".
+    val downloading = status is ModelStatus.Downloading
+    var stalled by remember(model.id) { mutableStateOf(false) }
+    LaunchedEffect(model.id, downloading, tick) {
+        stalled = false
+        if (!downloading) return@LaunchedEffect
+        val watch = StallWatch()
+        while (true) {
+            val size = withContext(Dispatchers.IO) { ModelManager.downloader(context).partBytes(model) }
+            stalled = watch.stalled(size, SystemClock.elapsedRealtime())
+            delay(StallWatch.POLL_MS)
+        }
+    }
 
     // The spoken line: changes on a new phase, and while running only at every 10 %.
     val steps = remember(model.id) { ProgressSteps(10) }
@@ -251,7 +272,7 @@ private fun ModelCard(
             if (model.downloadable) for (w in warnings) Text(warningText(w, model, profile), fontSize = 13.sp, lineHeight = 19.sp, color = c.danger)
         }
         Text(
-            spoken,
+            if (stalled && downloading) STALLED else spoken,
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             fontSize = 13.5.sp, lineHeight = 19.sp,
             color = if (status is ModelStatus.Failed) c.danger else c.text2,
@@ -284,6 +305,15 @@ private fun ModelCard(
                 }
             }
             is ModelStatus.Waiting, is ModelStatus.Downloading, is ModelStatus.Verifying -> {
+                if (stalled && status is ModelStatus.Downloading) {
+                    Text(resumeNote(status.percent), fontSize = 13.sp, lineHeight = 19.sp, color = c.textSub)
+                    val resume = tr("Continue", "계속")
+                    PuButton(
+                        resume, { stalled = false; onResume() },
+                        Modifier.fillMaxWidth().semantics { contentDescription = tr("Continue downloading ${model.title}", "${model.title} 이어서 내려받기") },
+                        kind = ButtonKind.PRIMARY,
+                    )
+                }
                 val label = tr("Cancel download", "다운로드 취소")
                 PuButton(
                     label, onCancel,
@@ -408,6 +438,16 @@ private fun statusText(model: CatalogModel, status: ModelStatus, step: Int?): St
     }
     is ModelStatus.Failed -> failureText(status.code)
 }
+
+/** GOLOS K39: the status line of a download whose file has not grown for a minute. */
+internal val STALLED: String
+    get() = tr("The download stopped — check Wi-Fi", "다운로드가 멈췄어요 — Wi-Fi를 확인하세요")
+
+/** What "Continue" does, honestly: from where it stopped if the server allows, else from the start. */
+internal fun resumeNote(percent: Int): String = tr(
+    "Continue picks up from $percent%. If the server does not support resuming, the download starts over. The file is checked (SHA-256) either way.",
+    "계속을 누르면 $percent%부터 이어서 받아요. 서버가 이어받기를 지원하지 않으면 처음부터 다시 받아요. 어느 쪽이든 파일을 확인해요 (SHA-256).",
+)
 
 private fun failureText(code: String): String = when (code) {
     ModelDownloader.NO_SPACE -> tr("Not downloaded: not enough free space", "내려받지 못했어요: 여유 공간이 부족해요")
