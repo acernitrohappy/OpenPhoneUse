@@ -60,6 +60,9 @@ class LocalBackendTest {
     }
 
     @Test fun localIsSavedAndReadBack() = runBlocking {
+        // GOLOS 0.5: the phone's model is the default; the cloud is only by the owner's choice.
+        assertEquals(AuthMode.LOCAL, settings.authMode.first())
+        settings.setAuthMode(AuthMode.CHATGPT)
         assertEquals(AuthMode.CHATGPT, settings.authMode.first())
         settings.setAuthMode(AuthMode.LOCAL)
         assertEquals(AuthMode.LOCAL, settings.authMode.first())
