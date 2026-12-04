@@ -134,7 +134,11 @@ class SherpaSpeechToText internal constructor(
             val streamed = recognizer.getResult(stream).text.trim()
             // Nothing streamed: nothing was said, and the second pass is not asked to find words in the noise.
             val text = if (pass != null && audio != null && streamed.isNotEmpty() && id == session) {
-                pass.refine(audio, streamed).text
+                val t0 = SystemClock.elapsedRealtime()
+                val refined = pass.refine(audio, streamed)
+                // For the check on the phone (K41): which text was taken and how long the user waited; never the words.
+                runCatching { Log.i(TAG, "second pass: ${refined.source} after ${SystemClock.elapsedRealtime() - t0} ms, ${audio.sampleCount / 16} ms of speech") }
+                refined.text
             } else {
                 streamed
             }
