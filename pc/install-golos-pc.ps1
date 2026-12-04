@@ -285,13 +285,17 @@ $desktop = [Environment]::GetFolderPath("Desktop")
 if (-not $desktop) { $desktop = Join-Path $env:USERPROFILE "Desktop" }
 New-Item -ItemType Directory -Force -Path $desktop | Out-Null
 $lnk = Join-Path $desktop "ГОЛОС ПК.lnk"
+# WScript.Shell saves only to a path in the system code page: an ASCII name first, then renamed (Unicode-safe).
+$tmp = Join-Path $desktop "golos-pc-shortcut.lnk"
 $shell = New-Object -ComObject WScript.Shell
-$s = $shell.CreateShortcut($lnk)
+$s = $shell.CreateShortcut($tmp)
 $s.TargetPath = Join-Path $AppDir "golos-pc.bat"
 $s.WorkingDirectory = $AppDir
 $s.IconLocation = (Join-Path $AppDir "golos-pc.ico") + ",0"
-$s.Description = "ГОЛОС ПК: мозг ГОЛОСА на этом компьютере"
+$s.Description = "GOLOS PC: the GOLOS brain on this computer"
 $s.Save()
+if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }
+Move-Item -LiteralPath $tmp -Destination $lnk -Force
 Set-Content -Path (Join-Path $AppDir "installed.txt") -Value ("{0} {1}" -f (Get-Date -Format s), $Model) -Encoding UTF8
 Say "Ярлык: $lnk"
 
