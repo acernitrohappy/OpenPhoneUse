@@ -63,6 +63,7 @@ class NetworkAuditTest {
         "model/ClaudeClient.kt" to "Anthropic SDK client (api.anthropic.com)",
         "model/OpenAiResponsesClient.kt" to "OpenAI model calls",
         "model/manager/ModelDownloader.kt" to "download of model files with the user's consent (Hugging Face, sherpa-onnx GitHub releases), no personal data",
+        "pc/PcLink.kt" to "GOLOS K37: the owner's paired computer (golos-bridge) on the home network only, pinned TLS; the address the user typed",
         "phone/Geocoder.kt" to "Nominatim place search",
         "ui/cards/PlacesCardView.kt" to "osmdroid map: downloads OpenStreetMap tiles",
         "ui/routines/RoutineParts.kt" to "osmdroid map in the routine editor: downloads OpenStreetMap tiles",

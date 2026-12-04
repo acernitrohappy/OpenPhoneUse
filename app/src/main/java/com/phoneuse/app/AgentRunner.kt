@@ -403,7 +403,7 @@ class AgentRunner(
         try {
             // The provider is chosen first: it decides which conversation this run continues (K09, ModelSwitch).
             // GOLOS K37: the paired computer when it answers now, else the settings' own backend (with a line why).
-            val backend = PcBrain.forRun(settings, http, resolveBackend()) { st.notice = PcBrain.join(st.notice, it) }
+            val backend = resolveBackend().let { own -> PcBrain.forRun(settings, http, own) { st.notice = PcBrain.join(st.notice, it) } }
             // Privacy (K08): a cloud provider only with "Allow the cloud model" on, and never for a routine whose
             // prompt quotes a notification or a calendar event. Nothing goes to the model before this is checked.
             val refusal = if (backend == null) null else PrivacyPolicy.refusal(backend.mode, settings.cloudAllowed.first(), routine?.thirdParty == true)

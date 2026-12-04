@@ -51,7 +51,7 @@ import javax.net.ssl.X509TrustManager
  */
 @Serializable
 data class PcPairing(
-    /** `https://host:port/` ([PcAddress.Parsed.Ok.base]). */
+    /** The https base, scheme + host + port + "/" ([PcAddress.Parsed.Ok.base]). */
     val base: String,
     /** The 20 letters of the code ([PcAddress.code]). */
     val code: String,

@@ -66,15 +66,19 @@ jobs:
           "parsed: $($tokens.Count) tokens, no errors"
       - name: Bridge tests on Windows
         run: python -I pc/golos-bridge/test_golos_bridge.py
+      # This step runs in PowerShell 7 (reads the step's script as UTF-8); the installer itself in Windows PowerShell 5.1,
+      # as a double click on golos-pc.bat does.
       - name: Install without Ollama, downloads or firewall
-        shell: powershell
+        shell: pwsh
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File pc\install-golos-pc.ps1 -Unattended -SkipOllama -NoPull -NoFirewall
           if ($LASTEXITCODE -ne 0) { throw "installer exit $LASTEXITCODE" }
-          $lnk = Join-Path ([Environment]::GetFolderPath("Desktop")) "ГОЛОС ПК.lnk"
-          if (-not (Test-Path $lnk)) { throw "no desktop shortcut" }
+          $desktop = [Environment]::GetFolderPath("Desktop")
+          $lnk = Join-Path $desktop "ГОЛОС ПК.lnk"
+          Get-ChildItem $desktop -Filter *.lnk | ForEach-Object { "desktop: $($_.Name)" }
+          if (-not (Test-Path $lnk)) { throw "no desktop shortcut $lnk" }
           $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
-          "shortcut -> $($s.TargetPath), icon $($s.IconLocation)"
+          "shortcut $lnk -> $($s.TargetPath), icon $($s.IconLocation)"
           if ($s.IconLocation -notmatch "golos-pc\.ico") { throw "the shortcut has no GOLOS PC icon" }
           foreach ($f in "golos_bridge.py", "golos-pc.ico", "golos-pc.bat", "install-golos-pc.ps1", "python.txt", "installed.txt") {
             if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "GOLOS-PC\$f"))) { throw "missing $f" }
@@ -85,7 +89,7 @@ jobs:
           if ([Environment]::GetEnvironmentVariable("OLLAMA_HOST", "User") -ne "127.0.0.1:11434") { throw "OLLAMA_HOST not set to loopback" }
           "installed"
       - name: The installed bridge refuses a wrong code
-        shell: powershell
+        shell: pwsh
         run: |
           $py = (Get-Content "$env:LOCALAPPDATA\GOLOS-PC\python.txt" | Select-Object -First 1).Trim()
           $bridge = Start-Process $py -ArgumentList @("$env:LOCALAPPDATA\GOLOS-PC\golos_bridge.py", "serve", "--quiet") -PassThru -WindowStyle Hidden

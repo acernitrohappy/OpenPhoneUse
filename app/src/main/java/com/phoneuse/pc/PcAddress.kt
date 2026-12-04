@@ -19,7 +19,7 @@ object PcAddress {
     const val CODE_LENGTH = 20
 
     sealed interface Parsed {
-        /** [base] is `https://host:port/`. */
+        /** [base] is the https base: scheme, host, port and a slash. */
         data class Ok(val base: String, val host: String, val port: Int) : Parsed
         data object Invalid : Parsed
         /** An address outside the home network. */
@@ -27,7 +27,8 @@ object PcAddress {
     }
 
     /**
-     * [raw] as typed: `192.168.1.20`, `192.168.1.20:11500`, `https://192.168.1.20:11500/`, `my-pc.local`, `[fd00::5]:11500`.
+     * [raw] as typed: `192.168.1.20`, `192.168.1.20:11500`, the same with the https scheme and a path, `my-pc.local`,
+     * `[fd00::5]:11500`.
      * The scheme is always https (the bridge speaks nothing else); a path is dropped. [allowPublic] is false in the app.
      */
     fun parse(raw: String, allowPublic: Boolean = false): Parsed {
