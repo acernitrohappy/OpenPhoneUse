@@ -79,3 +79,37 @@ class ProgressSteps(private val step: Int = 10) {
         last = -1
     }
 }
+
+/**
+ * GOLOS K39: a download that stopped growing. Fed the part file's size now and then while the status is
+ * [ModelStatus.Downloading]; [stalled] once the size has not changed for more than [limitMs] (a minute by default).
+ * The size is read from the part file itself, not from the job's progress, which moves only every percent (26 MB of
+ * a 2.6 GB model). Any growth starts the minute again.
+ */
+class StallWatch(private val limitMs: Long = STALL_MS) {
+    private var bytes = -1L
+    private var since = 0L
+
+    /** [size] bytes seen at [nowMs]; true when they have not grown for longer than the limit. */
+    fun stalled(size: Long, nowMs: Long): Boolean {
+        if (size != bytes) {
+            bytes = size
+            since = nowMs
+            return false
+        }
+        return nowMs - since > limitMs
+    }
+
+    /** Forgets what was seen (the download moved on to another phase, or was continued). */
+    fun reset() {
+        bytes = -1L
+        since = 0L
+    }
+
+    companion object {
+        const val STALL_MS = 60_000L
+
+        /** How often the model manager looks at the part file while a download runs. */
+        const val POLL_MS = 5_000L
+    }
+}

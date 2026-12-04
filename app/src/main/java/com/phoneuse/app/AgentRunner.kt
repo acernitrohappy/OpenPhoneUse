@@ -364,6 +364,7 @@ class AgentRunner(
                         st.usedMemories, st.remembered.toList(), st.forgotten.toList(), st.runSteps.toList(), st.runCards.toList(),
                         st.runExecutor?.thirdPartySeen == true, st.cancelled, source, st.learned, st.tipsOn, st.modelCalls.get(),
                         st.deviceUsed, st.stayInApp, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode, st.notice,
+                        st.brainFix,
                     ),
                     runJob,
                 )
@@ -445,8 +446,9 @@ class AgentRunner(
 
             if (backend == null) {
                 finishing = true
-                st.reply = TaskReply.failure(msg.notSignedIn)
-                overlay.update(AgentEvent.Failed(msg.notSignedIn))
+                val why = notReady(st, pcNotice) // GOLOS K39: the reason, not always "sign in"
+                st.reply = TaskReply.failure(why)
+                overlay.update(AgentEvent.Failed(why))
                 return
             }
             if (refusal != null) {
@@ -752,6 +754,8 @@ class AgentRunner(
         @Volatile var tipsOn = false
         // A line from the app on the reply (K09: the run moved to a new conversation, see ModelSwitch).
         @Volatile var notice: String? = null
+        // GOLOS K39: the run had no brain; what the chat's button under the reply does (BrainFix.code).
+        @Volatile var brainFix: String? = null
     }
 
     /** What a run leaves for [endRun]; kept out of run() itself, whose size already trips the verifier on device. */
@@ -781,6 +785,7 @@ class AgentRunner(
         val serviceLost: Boolean,
         val failureCode: String?,
         val notice: String?,
+        val brainFix: String?,
     )
 
     /** The end of a run: touches back, the reply stored, usage and tips recorded, and the user told. */
@@ -800,7 +805,7 @@ class AgentRunner(
                 val cited = synchronized(e.sources) { e.sources.values.toList() }
                 val extras = ReplyExtras(
                     e.searches, cited, notice = e.notice, usedMemories = e.usedMemories, remembered = e.remembered, forgotten = e.forgotten,
-                    planUsageLimit = usageLimit,
+                    planUsageLimit = usageLimit, brainFix = e.brainFix,
                 )
                 // A run that read third-party text flags the conversation in the same write as its reply.
                 chats.addMessage(
@@ -907,6 +912,54 @@ class AgentRunner(
     /** The provider and sign-in the settings choose, or null when it has nothing configured (signed out, no key, no model file). */
     internal suspend fun resolveBackend(): ModelBackend? = settings.chosenBackend(planAuth, LocalModelSource.of(context))
 
+    /**
+     * GOLOS K39: why the task got no brain (resolveBackend and GOLOS PC gave nothing), in the run's language. The fix
+     * goes with the reply for the chat's button; GOLOS PC's "working on the phone's model" line is dropped, since the
+     * phone has no model either.
+     */
+    private suspend fun notReady(st: RunState, pcNotice: String?): String {
+        val pcUnreachable = pcNotice?.lines()?.contains(PcBrain.UNREACHABLE) == true
+        val problem = try {
+            BrainReadiness.whyNot(brainFacts(configured = false, pcReachable = if (pcUnreachable) false else null))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "brain readiness: ${e.javaClass.simpleName}")
+            if (settings.authMode.first() == AuthMode.LOCAL) BrainProblem.PhoneModelMissing else BrainProblem.CloudSignIn
+        }
+        st.brainFix = problem.fix.code
+        st.notice = BrainReadiness.withoutPcFallback(st.notice, PcBrain.UNREACHABLE)
+        return problem.text
+    }
+
+    private suspend fun brainFacts(configured: Boolean, pcReachable: Boolean?): BrainReadiness.Facts = BrainReadiness.Facts(
+        mode = settings.authMode.first(),
+        configured = configured,
+        download = com.phoneuse.model.manager.ModelManager.llmDownload(context),
+        pcChosen = BrainReadiness.pcChosen(PcBrain.load(settings)),
+        pcReachable = pcReachable,
+        cloudAllowed = settings.cloudAllowed.first(),
+    )
+
+    /**
+     * GOLOS K39: the home screen's banner: why a task could not start now, or null when it could. GOLOS PC is asked
+     * (a short health probe) only when it alone could take the task.
+     */
+    suspend fun brainProblem(): BrainProblem? {
+        val configured = resolveBackend() != null
+        val facts = brainFacts(configured, null)
+        if (configured || !facts.pcChosen || !facts.cloudAllowed) return BrainReadiness.problem(facts)
+        val pairing = PcBrain.load(settings)
+        val reachable = pairing != null && try {
+            com.phoneuse.pc.PcLink(http).reachable(pairing)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+        return BrainReadiness.problem(facts.copy(pcReachable = reachable))
+    }
+
     /** Whether a routine's question can be asked aloud: screen on or headphones. */
     private val listening by lazy { Listening(context) }
 
@@ -926,7 +979,6 @@ class AgentRunner(
     private class RunMessages(
         val serviceLost: String = SERVICE_LOST,
         val noService: String = NO_SERVICE,
-        val notSignedIn: String = NOT_SIGNED_IN,
         val cancelled: String = CANCELLED,
         val error: String = ERROR,
     )
@@ -1028,7 +1080,6 @@ class AgentRunner(
         const val TIPS_PER_APP = 3
         val SERVICE_LOST: String get() = tr("Accessibility service was turned off", "접근성 서비스가 꺼졌어요")
         val NO_SERVICE: String get() = tr("Please turn on the accessibility service", "접근성 서비스를 켜주세요")
-        val NOT_SIGNED_IN: String get() = tr("Sign in or add an API key in Settings", "설정에서 로그인하거나 API 키를 넣어 주세요")
         val CANCELLED: String get() = tr("Stopped", "중단됨")
         val ERROR: String get() = tr("Something went wrong", "오류가 발생했어요")
     }

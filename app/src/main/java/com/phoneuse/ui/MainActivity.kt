@@ -576,6 +576,30 @@ private fun AppRoot(
             dismissButton = { androidx.compose.material3.TextButton(onClick = { answered(false) }) { androidx.compose.material3.Text(com.phoneuse.voice.VoiceModelsNotice.LATER, color = pu.textSub) } },
         )
     }
+    // GOLOS K39: why a task could not start now (home screen banner); looked at again while a download moves.
+    val brainProblem by produceState<com.phoneuse.app.BrainProblem?>(null, resumeTick, authMode, cloudAllowed, screen) {
+        while (true) {
+            if (AppGraph.uiVisible.value) {
+                value = try {
+                    AppGraph.runner.brainProblem()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            kotlinx.coroutines.delay(if (value is com.phoneuse.app.BrainProblem.PhoneModelDownloading) 3_000L else 15_000L)
+        }
+    }
+    // GOLOS K39: the banner's and the chat's button: the model manager, or Settings.
+    LaunchedEffect(Unit) {
+        com.phoneuse.ui.home.BrainFixRequests.requests.collect { fix ->
+            when (fix) {
+                com.phoneuse.app.BrainFix.DOWNLOAD_MODEL -> voiceModelsOpen = true
+                com.phoneuse.app.BrainFix.OPEN_SETTINGS -> screen = Screen.SETTINGS
+            }
+        }
+    }
     if (voiceModelsOpen) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = { voiceModelsOpen = false },
@@ -661,6 +685,7 @@ private fun AppRoot(
                 brainChip = authMode?.let { com.phoneuse.ui.home.Brain.chip(it, com.phoneuse.ui.chat.modelChipName(model), cloudAllowed) },
                 setupLeft = com.phoneuse.ui.home.FirstRun.reminderOnHome(setupState, setupFacts),
                 onOpenSetup = { screen = Screen.WIZARD },
+                brainProblem = brainProblem,
             )
         }
     }

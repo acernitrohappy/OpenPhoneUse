@@ -17,6 +17,21 @@ object HomeText {
     /** Under the mic: what to say, in the owner's own kind of words. */
     val MIC_HINT: String get() = tr("For example: “Open settings” or “Set an alarm for 7”", "예: “설정 열어줘”, “7시에 알람 맞춰줘”")
 
+    /** GOLOS K39: while the brain is not ready the mic promises nothing: no examples under it, but this. */
+    val MIC_NOT_READY: String get() = tr("GOLOS cannot do tasks yet", "GOLOS는 아직 작업을 할 수 없어요")
+
+    /** GOLOS K39: after it: the banner above says why and what to do. */
+    val MIC_NOT_READY_HINT: String get() = tr("First do what the message above says", "먼저 위의 안내대로 해 주세요")
+
+    /**
+     * GOLOS K39: the line under the mic's heading: the examples, or while [notReady] that tasks cannot be done yet.
+     * The heading itself stays [MIC] (the screen's tests and the e2e flows find the home screen by it).
+     */
+    fun micHint(notReady: Boolean): String = if (notReady) "$MIC_NOT_READY. $MIC_NOT_READY_HINT" else MIC_HINT
+
+    /** GOLOS K39: the mic's name for TalkBack: [MIC], and while [notReady] that tasks cannot be done yet. */
+    fun micName(notReady: Boolean): String = if (notReady) "$MIC. $MIC_NOT_READY" else MIC
+
     val RECENT: String get() = tr("Recent tasks", "최근 작업")
     val NO_RECENT: String get() = tr("No tasks yet. Press the mic and say what to do.", "아직 작업이 없어요. 마이크를 누르고 할 일을 말해 주세요.")
     val TODAY: String get() = tr("Today", "오늘 챙길 것")

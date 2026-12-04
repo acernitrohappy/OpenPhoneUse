@@ -43,10 +43,12 @@ data class ReplyExtras(
     val remembered: List<MemoryRef> = emptyList(),
     val forgotten: List<ForgottenMemory> = emptyList(),
     val planUsageLimit: Boolean = false,
+    /** GOLOS K39: the run had no brain; the button under the reply (com.phoneuse.app.BrainFix.code). */
+    val brainFix: String? = null,
 ) {
     val isEmpty: Boolean
         get() = webSearches <= 0 && sources.isEmpty() && notice.isNullOrBlank() && usedMemories.isEmpty() &&
-            remembered.isEmpty() && forgotten.isEmpty() && !planUsageLimit
+            remembered.isEmpty() && forgotten.isEmpty() && !planUsageLimit && brainFix == null
 
     val usedMemoryIds: List<Long> get() = usedMemories.map { it.id }
 
