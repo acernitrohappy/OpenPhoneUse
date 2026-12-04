@@ -5,6 +5,7 @@ import com.phoneuse.i18n.tr
 import com.phoneuse.phone.AlarmTool
 import com.phoneuse.phone.CallTool
 import com.phoneuse.phone.ContactAdder
+import com.phoneuse.phone.MessengerReply
 import com.phoneuse.phone.SmsTool
 import com.phoneuse.risk.RiskCategory
 
@@ -49,6 +50,19 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
             note = tr("To $to · ${body.length} characters", "${if (named) "받는 사람" else "받는 번호"} $to · ${body.length}자"),
             allowLabel = tr("Send", "보내기"),
         )
+    }
+    if (category == RiskCategory.SEND) {
+        // K38: a reply through a messenger's notification; who, the app, then the whole text as it will go out.
+        MessengerReply.parse(summary)?.let { (who, app, body) ->
+            return ConfirmCopy(
+                kicker = tr("Confirm reply", "답장 확인"),
+                question = tr("Send this reply in $app to $who?", "${app}에서 ${who}에게 이 답장을 보낼까요?"),
+                details = listOf(body),
+                monoDetails = false,
+                note = tr("Goes from the notification, the app is not opened · ${body.length} characters", "알림에서 바로 보내요, 앱은 열지 않아요 · ${body.length}자"),
+                allowLabel = tr("Send", "보내기"),
+            )
+        }
     }
     if ((category == RiskCategory.SEND || category == RiskCategory.CALL) && summary.startsWith(CallTool.CONFIRM_PREFIX)) {
         val rest = summary.removePrefix(CallTool.CONFIRM_PREFIX)
@@ -151,6 +165,10 @@ fun confirmSubject(category: RiskCategory, summary: String): ConfirmSubject {
         category == RiskCategory.SEND && mark == SMS_MARK -> {
             val rest = afterLabel("→ ")
             ConfirmSubject(ConfirmSubject.Kind.SMS, recipient = rest.substringBefore('\n').trim(), text = rest.substringAfter('\n', ""))
+        }
+        category == RiskCategory.SEND && mark == MessengerReply.MARK -> {
+            val (who, app, body) = MessengerReply.parse(summary)!!
+            ConfirmSubject(ConfirmSubject.Kind.SMS, recipient = listOf(who, app).filter { it.isNotEmpty() }.joinToString(", "), text = body)
         }
         (category == RiskCategory.SEND || category == RiskCategory.CALL) && mark == CALL_MARK -> {
             val rest = afterLabel("→ ")

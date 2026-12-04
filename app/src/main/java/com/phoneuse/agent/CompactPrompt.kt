@@ -77,6 +77,12 @@ object CompactPrompt {
             "notifications", listOf("notifications_recent", "dismiss_notifications", "daily_digest"),
             listOf("уведомлени", "оповещени", "сводк", "notification", "digest"),
         ),
+        // K38: reading and answering messenger, mail and SMS notifications. The app names alone are not keywords: «открой
+        // телеграм» is a request to open the app (GoalGuard), and the model can still ask for this topic (more_tools).
+        Topic(
+            "messages", listOf("read_messages", "reply_message"),
+            listOf("сообщени", "написал", "пишут", "ответь", "ответить", "почт", "письм", "message", "mail", "reply", "메시지", "답장"),
+        ),
         // Only on the model's request.
         Topic("screen", listOf("long_press", "wait", "screenshot", "batch", "open_uri", "list_apps", "pinch"), emptyList()),
         Topic("ask", listOf("ask_user"), emptyList()),

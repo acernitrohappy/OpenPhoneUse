@@ -1,0 +1,97 @@
+{
+ "name": "s9-messenger",
+ "steps": [
+  {
+   "expect": {
+    "tools": [
+     "read_messages",
+     "reply_message",
+     "finish"
+    ]
+   },
+   "calls": [
+    {
+     "name": "read_messages",
+     "args": {}
+    }
+   ]
+  },
+  {
+   "expect": {
+    "output": [
+     "$IVAN",
+     "$IVAN_TEXT",
+     "$PETR",
+     "\"id\":\"m1\"",
+     "\"id\":\"m2\"",
+     "bank_hidden"
+    ],
+    "absent": [
+     "$BANK",
+     "$BANK_TEXT",
+     "\"id\":\"m3\""
+    ]
+   },
+   "recheck": 0,
+   "calls": [
+    {
+     "name": "reply_message",
+     "args": {
+      "id": "m1",
+      "text": "$REPLY"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "output": [
+     "CANCELLED"
+    ]
+   },
+   "recheck": 0,
+   "calls": [
+    {
+     "name": "reply_message",
+     "args": {
+      "id": "m1",
+      "text": "$REPLY"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "output": [
+     "OK: SENT"
+    ]
+   },
+   "recheck": 0,
+   "calls": [
+    {
+     "name": "reply_message",
+     "args": {
+      "id": "m2",
+      "text": "Хорошо"
+     }
+    }
+   ]
+  },
+  {
+   "expect": {
+    "output": [
+     "NO_REPLY_ACTION"
+    ]
+   },
+   "recheck": 0,
+   "calls": [
+    {
+     "name": "finish",
+     "args": {
+      "summary": "Ответил Ивану Тестову из уведомления: «$REPLY». Петру Тестову из уведомления ответить нельзя — нужно открыть приложение."
+     }
+    }
+   ]
+  }
+ ]
+}

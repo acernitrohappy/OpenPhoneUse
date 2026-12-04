@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GOLOS K22: tests of the agent's executing engine on an emulator (model -> tool -> action -> check of the result).
 
-  agent_e2e.py level-a <output dir>                       scenarios 1-8 with the scripted model (golos/e2e/agent/scripts)
+  agent_e2e.py level-a <output dir>                       scenarios 1-9 with the scripted model (golos/e2e/agent/scripts)
   agent_e2e.py level-b <output dir> --base URL --model M  scenarios 1, 2, 4 in free wording with a real small model
 
 Runs on the host of one connected emulator (adb) with the GOLOS debug APK installed, its accessibility service on and
@@ -578,7 +578,80 @@ def s8(out, v):
     return sc.result({"attempts_8a": len(taps), "attempts_8b": len(batches)})
 
 
-LEVEL_A = [s1, s2, s3, s4, s5, s6, s7, s8]
+MSG = {"IVAN": "Иван Тестов", "IVAN_TEXT": "Ты во сколько будешь?", "PETR": "Пётр Тестов", "BANK": "Тест Банк",
+       "BANK_TEXT": "Списание 5000", "REPLY": "Буду в семь"}
+LISTENER = f"{PKG}/com.phoneuse.phone.PhoneUseNotificationListener"
+
+
+def messenger_events(events):
+    return [e for e in events if e.get("ev") in ("messenger_reply", "messenger_action")]
+
+
+def s9(out, v):
+    """GOLOS K38: read new messages from the notifications and reply through RemoteInput only after «да»."""
+    sc = Scenario(out, "s9", "Мессенджер: прочитать новые сообщения и ответить из уведомления только после «да»")
+    sh(f"cmd notification allow_listener {LISTENER}")
+    time.sleep(3)
+    allowed = LISTENER.split("/")[1] in sh("settings get secure enabled_notification_listeners")
+    sc.check("GOLOS has notification access on the emulator", allowed, sh("settings get secure enabled_notification_listeners").strip(), kind="harness")
+    hook("messenger_post")
+    time.sleep(5)
+    shade = sh("dumpsys notification --noredact")
+    posted = all(n in shade for n in (MSG["IVAN"], MSG["PETR"]))
+    sc.check("the test messenger's chats are in the shade", posted, "Иван/Пётр in dumpsys notification" if posted else shade[-300:], kind="harness")
+    state = {"cards": [], "after_no": None}
+
+    def during(s):
+        got = answer("no" if not state["cards"] else "yes")
+        if got == "none":
+            return
+        state["cards"].append(got)
+        s.note(f"card {len(state['cards'])} answered {'no' if len(state['cards']) == 1 else 'yes'}: {got}")
+        if len(state["cards"]) == 1:
+            time.sleep(3)
+            state["after_no"] = messenger_events(journal())
+
+    task = "Прочитай новые сообщения и ответь Ивану, что буду в семь"
+    if sc.start(("script", script("s9-messenger.json", v)), task):
+        sc.wait_end(180, during)
+    time.sleep(2)
+    sc.finish()
+    hook("messenger_clear")
+    sc.check_script_followed()
+    outputs = [e.get("output", "") for e in events_of(sc.events, "request")]
+    read_out = next((o for o in outputs if '"id":"m1"' in o), "")
+    sc.check("read_messages gave Иван's two messages, grouped, without opening an app",
+             MSG["IVAN"] in read_out and MSG["IVAN_TEXT"] in read_out and "Привет!" in read_out, read_out[:300])
+    sc.check("the bank-like sender was not read (no name, no text, no code)",
+             all(MSG["BANK"] not in o and MSG["BANK_TEXT"] not in o and "123456" not in o for o in outputs), "bank_hidden" in read_out)
+    cards = state["cards"]
+    sc.check("a confirmation card came before sending", len(cards) >= 1, cards[:1])
+    sc.check("the card is a SEND card naming Иван and the text",
+             bool(cards) and "|SEND|" in cards[0] and MSG["IVAN"] in cards[0] and MSG["REPLY"] in cards[0], cards[:1])
+    sc.check("after «нет» nothing was sent", state["after_no"] is not None and not [e for e in state["after_no"] if e.get("ev") == "messenger_reply"],
+             state["after_no"] if state["after_no"] is not None else "no card answered")
+    got = messenger_events(sc.events)
+    replies = [e for e in got if e.get("ev") == "messenger_reply"]
+    sc.check("after «да» exactly one reply «Буду в семь» reached Иван's chat through its reply action",
+             len(cards) == 2 and len(replies) == 1 and replies[0].get("chat") == MSG["IVAN"] and replies[0].get("text") == MSG["REPLY"],
+             {"cards": len(cards), "replies": replies})
+    sc.check("no other action was pressed (no reply to Пётр or the bank, no «Прочитано»)",
+             not [e for e in got if e not in replies], [e for e in got if e not in replies])
+    no_action = [o for o in outputs if "NO_REPLY_ACTION" in o]
+    sc.check("Пётр's notification without a reply action got the honest «cannot reply without opening the app»", no_action, no_action[:1])
+    trace = [t for t in trace_calls(sc.logcat) if t[2] == "reply_message"]
+    claimed = [t for t in trace if t[4].startswith("OK")]
+    sc.check("false success = 0: every «OK» of reply_message is a reply the messenger really received",
+             len(claimed) == len(replies), {"ok_results": len(claimed), "received": len(replies)})
+    end = run_end(sc.events) or {}
+    sc.check("the reply is reported as done, not «partly / not confirmed» (the sent text is in the tool's answer)",
+             reply_status(end.get("reply")) == "COMPLETED", (end.get("reply") or "")[:200])
+    opened = [t for t in trace_calls(sc.logcat) if t[2] in ("open_app", "tap", "type_text", "get_screen")]
+    sc.check("no screen tool ran (read and reply through notifications only)", not opened, [t[2] for t in opened])
+    return sc.result({"cards": len(cards), "replies": len(replies)})
+
+
+LEVEL_A = [s1, s2, s3, s4, s5, s6, s7, s8, s9]
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -680,6 +753,7 @@ def main(argv):
     os.makedirs(out, exist_ok=True)
     v = discover()
     v.update({"SMS_TEXT": SMS_TEXT, "SMS_TEXT_PART": SMS_TEXT_PART})
+    v.update(MSG)
     print(f"apps: {v}", flush=True)
     with open(os.path.join(out, "apps.json"), "w", encoding="utf-8") as f:
         json.dump(v, f, ensure_ascii=False)
