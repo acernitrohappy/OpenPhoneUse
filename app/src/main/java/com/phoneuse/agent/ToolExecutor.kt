@@ -280,6 +280,8 @@ class ToolExecutor(
 
     private suspend fun executeInner(call: InputItem.FunctionCall, current: CompressedScreen?): ToolResult =
         try {
+            // K40: a request from the headset button on a locked phone is only answered; nothing on the phone is touched.
+            com.phoneuse.voice.headset.LockedHandsFree.refusal(call.name)?.let { return error(it) }
             if (current != null && call.name in SCREEN_TOOLS && interruptedSinceRead()) return interrupted()
             val args = parseArgs(call.argumentsJson)
             if (call.name in TWO_FINGER_TOOLS) checkGestureTarget(args)

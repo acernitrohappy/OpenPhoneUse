@@ -185,7 +185,11 @@ class SherpaSpeechToText internal constructor(
             warn("microphone could not be opened", e)
             return null
         }
-        if (record.state == AudioRecord.STATE_INITIALIZED) return record
+        if (record.state == AudioRecord.STATE_INITIALIZED) {
+            // K40: the headset (or, Settings "Microphone: phone", the phone's own) microphone, when one was chosen.
+            com.phoneuse.voice.headset.MicRouting.preferredInput?.let { runCatching { record.setPreferredDevice(it) } }
+            return record
+        }
         record.release()
         return null
     }
