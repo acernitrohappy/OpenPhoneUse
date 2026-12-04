@@ -247,6 +247,7 @@ fun SettingsScreen(
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
     val instructionMode by settings.instructionMode.collectAsState(InstructionMode.AUTO)
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
+    val cloudTasks by settings.cloudTasks.collectAsState(0) // GOLOS K42
     val mapsOnline by settings.mapsOnline.collectAsState(SettingsStore.MAPS_ONLINE_DEFAULT)
     var cloudDialog by remember { mutableStateOf(false) }
 
@@ -390,6 +391,8 @@ fun SettingsScreen(
                         scope.launch { settings.setCloudAllowed(false) }
                     }
                 }
+                // GOLOS K42: every task that went to a cloud model, the hybrid brain's included.
+                ValueRow(com.phoneuse.privacy.HybridBrain.COUNTER_TITLE, cloudTasks.toString(), onClick = { cloudOpen = true })
                 ValueRow(tr("Screen content sent to the model", "모델에 보내는 화면 내용"), label(SCREEN_LABELS, screenContent), onClick = { choice = Choice.SCREEN })
                 // K29 (audit finding 11): off by default; maps load only after a tap on "Show map".
                 SwitchRow(OnlineMap.SETTING_TITLE, OnlineMap.SETTING_SUBTITLE, mapsOnline) { v -> scope.launch { settings.setMapsOnline(v) } }
@@ -1431,6 +1434,20 @@ object CloudText {
     val CLOUD_INTRO: String get() = tr("A cloud provider: ", "클라우드 제공자: ")
 
     val OPEN_CLOUD: String get() = tr("Cloud settings", "클라우드 설정")
+
+    /** GOLOS K42: the "Auto (hybrid)" brain. */
+    val AUTO_INTRO: String
+        get() = tr(
+            "Tasks start on the phone (or on your computer when it is paired). When the phone cannot do one, GOLOS asks whether to do that one task in the cloud: each time, only with your yes.",
+            "작업은 휴대폰에서(연결된 컴퓨터가 있으면 컴퓨터에서) 시작해요. 휴대폰이 해내지 못하면 그 작업만 클라우드에서 할지 매번 물어보고, 허락할 때만 보내요.",
+        )
+
+    /** The provider the Auto brain offers ([name]: its short name), or none set up. */
+    fun autoCloud(name: String?): String = if (name.isNullOrBlank()) {
+        tr("No cloud connected: tasks stay on the phone. You can connect the cloud in Cloud settings.", "연결된 클라우드가 없어요. 작업은 휴대폰에서만 해요. 클라우드 설정에서 연결할 수 있어요.")
+    } else {
+        tr("Cloud for help: $name", "도움받을 클라우드: $name")
+    }
 }
 
 /**
@@ -1449,7 +1466,8 @@ private fun BrainCard(
     onOpenCloud: () -> Unit,
 ) {
     val c = pu
-    val brain = Brain.of(account.mode)
+    val hybrid by settings.brainHybrid.collectAsState(false)
+    val brain = Brain.of(account.mode, hybrid)
     val shape = RoundedCornerShape(18.dp)
     Column(
         Modifier
@@ -1463,11 +1481,19 @@ private fun BrainCard(
         Segmented(Brain.entries.map { it to it.title }, brain, { chosen ->
             when (chosen) {
                 Brain.PHONE, Brain.COMPUTER -> scope.launch {
+                    settings.setBrainHybrid(false)
                     settings.setAuthMode(if (chosen == Brain.PHONE) AuthMode.LOCAL else AuthMode.COMPATIBLE)
                     onAccountChanged()
                 }
                 // A cloud provider is chosen on its page, where the permission is too.
                 Brain.CLOUD -> onOpenCloud()
+                // GOLOS K42: the phone first; a cloud provider chosen before is the one offered.
+                Brain.AUTO -> scope.launch {
+                    if (account.mode in Brain.CLOUD_MODES) settings.setHybridCloud(account.mode)
+                    settings.setAuthMode(AuthMode.LOCAL)
+                    settings.setBrainHybrid(true)
+                    onAccountChanged()
+                }
             }
         })
         when (brain) {
@@ -1484,6 +1510,13 @@ private fun BrainCard(
                 // The provider and its sign-in only once the cloud is allowed; until then no provider is offered here.
                 if (cloudAllowed) Text(CloudText.CLOUD_INTRO + ModelProviders.label(account.mode) + " · " + account.summary, fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub)
                 Text(CloudText.rowSub(account.mode, cloudAllowed), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (cloudAllowed) c.text else c.danger)
+                PuButton(CloudText.OPEN_CLOUD, onOpenCloud, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
+            }
+            Brain.AUTO -> {
+                val offered by androidx.compose.runtime.produceState<AuthMode?>(null, account) { value = com.phoneuse.app.HybridCloud.configured(settings) }
+                Text(CloudText.AUTO_INTRO, fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub)
+                Text(localModel ?: tr("No model yet", "아직 모델이 없어요"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (localModel == null) c.danger else c.text)
+                Text(CloudText.autoCloud(offered?.let { Brain.cloudName(it) }), fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub)
                 PuButton(CloudText.OPEN_CLOUD, onOpenCloud, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
             }
         }
@@ -1505,6 +1538,9 @@ private fun CloudPage(
 ) {
     val c = pu
     var consent by remember { mutableStateOf(false) }
+    val dayLimit by settings.cloudDayLimit.collectAsState(com.phoneuse.privacy.CloudBudget.DAY_DEFAULT)
+    val monthLimit by settings.cloudMonthLimit.collectAsState(com.phoneuse.privacy.CloudBudget.MONTH_DEFAULT)
+    val usage by settings.cloudUsage.collectAsState(com.phoneuse.privacy.CloudBudget.Usage())
     Column(
         modifier
             .fillMaxSize()
@@ -1531,6 +1567,19 @@ private fun CloudPage(
                 SwitchRow(CloudPrivacyText.TITLE, CloudPrivacyText.SUBTITLE, cloudAllowed, first = true) { v ->
                     if (v) consent = true else scope.launch { settings.setCloudAllowed(false) }
                 }
+            }
+            // GOLOS K42: the owner's limit on cloud tasks (the hybrid brain offers the cloud no more once it is reached).
+            Group {
+                ValueRow(com.phoneuse.privacy.CloudBudget.DAY_TITLE, dayLimit.toString(), first = true, onClick = {
+                    scope.launch { settings.setCloudDayLimit(com.phoneuse.privacy.CloudBudget.next(com.phoneuse.privacy.CloudBudget.DAY_OPTIONS, dayLimit)) }
+                })
+                ValueRow(com.phoneuse.privacy.CloudBudget.MONTH_TITLE, monthLimit.toString(), onClick = {
+                    scope.launch { settings.setCloudMonthLimit(com.phoneuse.privacy.CloudBudget.next(com.phoneuse.privacy.CloudBudget.MONTH_OPTIONS, monthLimit)) }
+                })
+                ValueRow(
+                    com.phoneuse.privacy.CloudBudget.USED_TITLE, "",
+                    sub = com.phoneuse.privacy.CloudBudget.summary(usage, java.time.LocalDate.now(), dayLimit, monthLimit), onClick = {},
+                )
             }
             AccountCard(settings, http, account, scope = scope, onAccountChanged = onAccountChanged, onOpenUsage = onOpenUsage)
         }

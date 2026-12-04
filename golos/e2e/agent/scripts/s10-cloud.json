@@ -1,0 +1,6 @@
+{"name": "s10-cloud", "steps": [
+  {"expect": {"tools": ["open_app", "finish"], "task": ["Батарея"], "absent": ["app: "]},
+   "calls": [{"name": "open_app", "args": {"package": "com.android.settings", "fresh": true}}]},
+  {"expect": {"screen": ["app: com.android.settings"]}, "recheck": 3,
+   "calls": [{"name": "finish", "args": {"summary": "Открыл настройки, раздел «Батарея» в списке.", "success": true}}]}
+]}

@@ -24,6 +24,11 @@ sent SMS, settings values, the screens the engine read), not taken from the mode
     python bench/compare_models.py --models qwen2.5:7b --modes compact --pc-code ABCD-EFGH-JKLM-NPQR-STUV \
         --base https://10.0.2.2:11500/
 
+    # GOLOS K42: a cloud model for comparison, by the owner by hand only (never in CI): the key comes from the
+    # environment (OPENAI_API_KEY or ANTHROPIC_API_KEY), goes to the emulator's app in memory and is never written down
+    python bench/compare_models.py --cloud openai --models gpt-5-mini --modes full
+    python bench/compare_models.py --cloud anthropic --models claude-sonnet-4-5 --modes full
+
 Tasks: s1-s8 are the agent e2e scenarios 1-8 (golos/e2e/agent, K22) in free wording; n1-n5 are new multi-step
 tasks written for this stand (they are not among the examples of either prompt). Statuses:
   solved (решено)     the end state is on the device
@@ -416,10 +421,30 @@ TASKS = [
 # GOLOS K37: the pairing code of golos-bridge; set = every run goes through the bridge ("pc" hook), not to Ollama.
 PC_CODE = None
 
+# GOLOS K42: ("openai" | "anthropic", key) of a cloud run (the "cloud" hook); None = the model server above.
+CLOUD = None
+CLOUD_KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+
+
+def cloud_setup(provider, environ, emulator):
+    """(provider, key) for --cloud, or (None, why not). Only by hand, only on an emulator, the key only from the environment."""
+    if provider not in CLOUD_KEYS:
+        return None, f"--cloud must be one of {sorted(CLOUD_KEYS)}"
+    if environ.get("CI") or environ.get("GITHUB_ACTIONS"):
+        return None, "the cloud mode is for the owner's own computer only, never in CI"
+    if not emulator:
+        return None, "the cloud mode runs on an emulator only: on a phone the stand would send its real screens to the cloud"
+    key = (environ.get(CLOUD_KEYS[provider]) or "").strip()
+    if not key:
+        return None, f"set {CLOUD_KEYS[provider]} in the environment first (the key is never taken from the command line)"
+    return (provider, key), None
+
 
 def start(sc, base, model, mode, task, timeout_min):
     e2e.adb("logcat", "-c")
-    if PC_CODE:
+    if CLOUD:
+        e2e.hook("cloud", provider=CLOUD[0], model=model, key64=e2e.b64(CLOUD[1]), prompt=mode, timeout_min=str(timeout_min))
+    elif PC_CODE:
         e2e.hook("pc", base=base, code=PC_CODE, model=model, prompt=mode, timeout_min=str(timeout_min))
     else:
         e2e.hook("bridge", base=base, model=model, strip_effort="false", prompt=mode, timeout_min=str(timeout_min))
@@ -661,8 +686,10 @@ def main(argv):
     p.add_argument("--merge", nargs="+", default=None, help="result folders to merge into --out")
     p.add_argument("--pc-code", default=None, help="GOLOS K37: golos-bridge's pairing code; --base is then the bridge "
                    "(https://10.0.2.2:11500/ from the emulator)")
+    p.add_argument("--cloud", default=None, help="GOLOS K42: openai or anthropic; the key from OPENAI_API_KEY / "
+                   "ANTHROPIC_API_KEY; by hand on an emulator only, never in CI")
     args = p.parse_args(argv[1:])
-    global PC_CODE
+    global PC_CODE, CLOUD
     PC_CODE = args.pc_code
 
     if args.merge:
@@ -673,6 +700,12 @@ def main(argv):
         if not args.apk or not prepare(args.apk):
             return 1
     emulator = is_emulator()
+    if args.cloud:
+        CLOUD, why = cloud_setup(args.cloud, os.environ, emulator and not args.phone)
+        if not CLOUD:
+            print(f"cloud mode refused: {why}", flush=True)
+            return 2
+        args.warmup_minutes = 0  # a cloud model needs no loading; the warm-up would only cost a request
     if args.phone:
         print(e2e.adb("reverse", "tcp:11434", "tcp:11434"), flush=True)
     if PC_CODE:
@@ -684,6 +717,8 @@ def main(argv):
     tasks, skipped = chosen_tasks(args, emulator)
     device = f"{e2e.sh('getprop ro.product.model').strip()}, Android {e2e.sh('getprop ro.build.version.release').strip()}"
     via = " через golos-bridge (спаривание кодом, HTTPS с закреплённым сертификатом)" if PC_CODE else ""
+    if CLOUD:
+        base, via = f"облако {CLOUD[0]}", " (клиент приложения, ключ из переменной окружения)"
     meta = [f"Устройство: {device} ({'эмулятор' if emulator else 'телефон'}); сервер модели: {base}{via}",
             f"Задачи: {', '.join(t[0] for t in tasks)}; пропущены: {', '.join(f'{s} ({why})' for s, why in skipped) or 'нет'}",
             f"Предел на задачу: {args.minutes:g} мин; на запрос к модели: {args.request_minutes} мин"]

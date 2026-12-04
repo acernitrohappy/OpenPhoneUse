@@ -15,16 +15,26 @@ enum class Brain {
     COMPUTER,
 
     /** ChatGPT, an OpenAI key, Claude, Grok, Gemini: only with Settings "Allow the cloud model" on. */
-    CLOUD;
+    CLOUD,
+
+    /**
+     * GOLOS K42: the phone first (or the paired computer); a task its model could not do goes to the cloud only after
+     * a "yes" for that task (com.phoneuse.privacy.HybridBrain). Stored as AuthMode.LOCAL plus the hybrid setting.
+     */
+    AUTO;
 
     val title: String
         get() = when (this) {
             PHONE -> tr("On the phone", "휴대폰에서")
             COMPUTER -> tr("My computer", "내 컴퓨터")
             CLOUD -> tr("Cloud", "클라우드")
+            AUTO -> tr("Auto (hybrid)", "자동 (하이브리드)")
         }
 
     companion object {
+        /** K42: the brain the settings choose; [hybrid] is the "Auto (hybrid)" setting, which counts with the phone only. */
+        fun of(mode: AuthMode, hybrid: Boolean): Brain = if (hybrid && mode == AuthMode.LOCAL) AUTO else of(mode)
+
         fun of(mode: AuthMode): Brain = when (mode) {
             AuthMode.LOCAL -> PHONE
             AuthMode.COMPATIBLE -> COMPUTER
@@ -41,8 +51,8 @@ enum class Brain {
          * The home screen's chip: "On the phone · Gemma 4 E2B", "My computer", "Cloud · Claude", or "Cloud is off"
          * while the cloud is chosen but not allowed (no provider name, no sign-in nag on the home screen).
          */
-        fun chip(mode: AuthMode, modelName: String, cloudAllowed: Boolean): String {
-            val brain = of(mode)
+        fun chip(mode: AuthMode, modelName: String, cloudAllowed: Boolean, hybrid: Boolean = false): String {
+            val brain = of(mode, hybrid)
             return when {
                 brain == CLOUD && !cloudAllowed -> tr("Cloud is off", "클라우드 꺼짐")
                 brain == CLOUD -> brain.title + " · " + cloudName(mode)
@@ -52,8 +62,8 @@ enum class Brain {
         }
 
         /** The conversation list's line under Settings, in place of the provider's sign-in state. */
-        fun summary(mode: AuthMode, ready: Boolean, cloudAllowed: Boolean): String {
-            val brain = of(mode)
+        fun summary(mode: AuthMode, ready: Boolean, cloudAllowed: Boolean, hybrid: Boolean = false): String {
+            val brain = of(mode, hybrid)
             val state = when {
                 brain == CLOUD && !cloudAllowed -> tr("off in Settings", "설정에서 꺼짐")
                 ready -> tr("ready", "준비됨")

@@ -50,10 +50,16 @@ import java.util.concurrent.TimeUnit
  *   pc      base=<https url> code=<pairing code> model=<name>  GOLOS K37: pairs with golos-bridge as the app does
  *           (Settings → My computer: HMAC proof, pinned certificate, home network only) and uses that client as the
  *           "local model"; takes prompt= and timeout_min= as bridge does
+ *   cloud   provider=openai|anthropic model=<id> key64=<base64 key>  GOLOS K42 model stand (bench/compare_models.py
+ *           --cloud, run by the owner by hand, never in CI): the app's own OpenAI / Claude client with the owner's key from
+ *           his environment stands in as the "local model" of the next runs; the key is kept in memory only, never
+ *           written to the journal or the settings; takes prompt= (default full) and timeout_min=
+ *   hybrid  script64=<base64 JSON>  GOLOS K42: a second scripted model stands in for the cloud provider of the
+ *           "Auto (hybrid)" brain, which is switched on (after load: the local one stays the phone's model)
  *   run     task64=<base64 text>    starts a task as if typed in a new conversation; its end and reply go to the journal
  *   status                          writes whether the accessibility service is connected and a run is going
  *   messenger_post / messenger_clear  K38: posts / removes the test messenger's chat notifications (E2eMessenger.kt)
- *   clear                           back to the app's own local model
+ *   clear                           back to the app's own local model (and no stand-in cloud, hybrid off)
  * The journal: <external files>/k22/journal.jsonl (adb shell cat), one JSON object per line, also logcat tag GOLOS_K22.
  */
 class E2eReceiver : BroadcastReceiver() {
@@ -127,12 +133,39 @@ object E2eHarness {
                     else -> write(app, buildJsonObject { put("ev", "error"); put("message", "pc pairing failed: $r") })
                 }
             }
+            "cloud" -> {
+                val provider = intent.getStringExtra("provider") ?: error("provider required")
+                val model = intent.getStringExtra("model") ?: error("model required")
+                val key = decode(intent.getStringExtra("key64"))?.trim()?.takeIf { it.isNotEmpty() } ?: error("key64 required")
+                reset(app)
+                val prompt = promptMode(intent, InstructionMode.FULL)
+                AppGraph.settings.setInstructionMode(prompt)
+                val timeoutMin = intent.getStringExtra("timeout_min")?.toLongOrNull()?.coerceIn(1L, 120L) ?: BRIDGE_TIMEOUT_MIN
+                val http = AppGraph.http.newBuilder().readTimeout(timeoutMin, TimeUnit.MINUTES).callTimeout(timeoutMin, TimeUnit.MINUTES).build()
+                val backend = when (provider) {
+                    "openai" -> com.phoneuse.app.ModelBackend.OpenAi(AuthMode.API_KEY, com.phoneuse.auth.ApiKeyAuth(key))
+                    "anthropic", "claude" -> com.phoneuse.app.ModelBackend.Claude(key)
+                    else -> error("provider must be openai or anthropic")
+                }
+                useAsLocal { TimedClient(backend.client(options(model), http)) { write(app, it) } }
+                write(app, buildJsonObject { put("ev", "loaded"); put("script", "cloud"); put("provider", provider); put("model", model); put("prompt", prompt.name.lowercase()) })
+            }
+            "hybrid" -> {
+                val script = Script.parse(decode(intent.getStringExtra("script64")) ?: error("script64 required"))
+                com.phoneuse.app.HybridCloud.debugCloud = { ScriptedModelClient(script, { write(app, it) }) }
+                AppGraph.settings.setBrainHybrid(true)
+                write(app, buildJsonObject { put("ev", "hybrid_loaded"); put("script", script.name); put("steps", script.steps.size) })
+            }
             "run" -> run(app, decode(intent.getStringExtra("task64")) ?: error("task64 required"))
             "status" -> write(app, status())
             // K38: the test messenger's notifications (E2eMessenger), and their removal.
             "messenger_post" -> E2eMessenger.post(app)
             "messenger_clear" -> E2eMessenger.clear(app)
-            "clear" -> LocalModelSource.debugOverride = null
+            "clear" -> {
+                LocalModelSource.debugOverride = null
+                com.phoneuse.app.HybridCloud.debugCloud = null
+                AppGraph.settings.setBrainHybrid(false)
+            }
             else -> write(app, buildJsonObject { put("ev", "error"); put("message", "unknown cmd $cmd") })
         }
     }
@@ -148,6 +181,9 @@ object E2eHarness {
         s.setScreenContent(ScreenContent.TEXT_ONLY)
         s.setVoiceConfirm(false)
         s.setReadAloud(false)
+        // K42: the hybrid brain only where a scenario switches it on ("hybrid").
+        s.setBrainHybrid(false)
+        com.phoneuse.app.HybridCloud.debugCloud = null
         LocalModelSource.debugOverride = object : LocalModelSource {
             override fun installed() = true
             override fun client(screenshots: Boolean): ModelClient = make()
@@ -190,15 +226,20 @@ object E2eHarness {
             var conversation = withTimeoutOrNull(START_WAIT_MS) { runner.activeConversation.first { it != null && it != before } }
             runner.running.first { !it }
             val end = System.currentTimeMillis()
+            // K42: a task the hybrid brain moved to the cloud ends in a new conversation: the reply of record is there.
+            val firstConversation = conversation
+            runner.activeConversation.value?.takeIf { it != before }?.let { conversation = it }
             if (conversation == null) conversation = AppGraph.chats.conversations().first().maxByOrNull { it.updatedAt }?.id
             var reply: String? = null
             var steps: List<String> = emptyList()
+            var notice = ""
             // The reply is written as the run ends; give the write a moment.
             for (i in 0 until REPLY_POLLS) {
                 val last = conversation?.let { id -> AppGraph.chats.messages(id).first().lastOrNull { it.role == MessageRole.ASSISTANT && it.createdAt >= startedAt } }
                 if (last != null) {
                     reply = last.text
                     steps = last.steps.map { it.text }
+                    notice = last.extras.notice ?: ""
                     break
                 }
                 delay(REPLY_POLL_MS)
@@ -208,6 +249,8 @@ object E2eHarness {
                 buildJsonObject {
                     put("ev", "run_end")
                     put("conversation", conversation ?: -1L)
+                    put("first_conversation", firstConversation ?: -1L)
+                    put("notice", notice)
                     put("seconds", (end - startedAt) / 1000.0)
                     put("reply", reply ?: "")
                     put("steps", JsonArray(steps.map { JsonPrimitive(it) }))

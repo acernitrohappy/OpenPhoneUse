@@ -147,15 +147,29 @@ object PcBrain {
         return Choice(PcBackend(pairing, link, phone, style, onFallback), null)
     }
 
-    /** [choose] with the stored pairing and settings: AgentRunner's interactive tasks only. */
-    suspend fun forRun(settings: SettingsStore, http: OkHttpClient, phone: ModelBackend?, onNotice: (String) -> Unit): ModelBackend? {
+    /**
+     * [choose] with the stored pairing and settings: AgentRunner's interactive tasks only. [reachWithinMs]: the longest
+     * wait for the computer's answer (GOLOS K42, the hybrid brain: 3 s, then the phone); null = the probe's own limit.
+     */
+    suspend fun forRun(
+        settings: SettingsStore,
+        http: OkHttpClient,
+        phone: ModelBackend?,
+        reachWithinMs: Long? = null,
+        onNotice: (String) -> Unit,
+    ): ModelBackend? {
         val pairing = load(settings) ?: return phone
         val link = PcLink(http)
         val style = PromptChoice.style(settings.instructionMode.first(), AuthMode.LOCAL)
-        val c = choose(pairing, settings.cloudAllowed.first(), phone, style, link, { link.reachable(it) }, onNotice)
+        val probe: suspend (PcPairing) -> Boolean = { link.reachable(it) }
+        val c = choose(pairing, settings.cloudAllowed.first(), phone, style, link, if (reachWithinMs == null) probe else within(reachWithinMs, probe), onNotice)
         c.notice?.let(onNotice)
         return c.backend
     }
+
+    /** K42: [probe], or "not reachable" when it has not answered in [ms]. */
+    fun within(ms: Long, probe: suspend (PcPairing) -> Boolean): suspend (PcPairing) -> Boolean =
+        { p -> kotlinx.coroutines.withTimeoutOrNull(ms) { probe(p) } ?: false }
 
     /** Two notices of one answer, one per line. */
     fun join(a: String?, b: String?): String? = listOfNotNull(a, b).distinct().joinToString("\n").ifEmpty { null }
