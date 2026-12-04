@@ -70,6 +70,7 @@ import androidx.core.content.ContextCompat
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.AuthMode
 import com.phoneuse.i18n.AppLanguage
+import com.phoneuse.i18n.Lang
 import com.phoneuse.i18n.tr
 import com.phoneuse.model.local.LocalModel
 import com.phoneuse.model.manager.DeviceProfile
@@ -335,8 +336,9 @@ private fun LanguageStep() {
     StatusLine(true, tr("screen language: ", "화면 언어: ") + languageName(chosen))
 }
 
+/** The chosen language's name; while the app follows the device, the language it shows now ("Русский"). */
 private fun languageName(language: AppLanguage?): String =
-    AppLanguageChoice.OPTIONS.firstOrNull { it.first == language }?.second ?: ""
+    AppLanguageChoice.OPTIONS.firstOrNull { it.first == (language ?: Lang.current) }?.second ?: ""
 
 @Composable
 private fun ModelStep(facts: SetupFacts, onOpen: () -> Unit, onUsePhone: () -> Unit) {

@@ -313,7 +313,8 @@ fun SettingsScreen(
                     else -> modelDisplayName(model)
                 }
                 ValueRow(tr("Default model", "기본 모델"), modelValue, onClick = onOpenModelSheet, first = true)
-                if (ModelProviders.supportsFast(account.mode)) SwitchRow(FAST_MODE_LABEL, tr("Faster answers, uses your plan or credits faster", "답이 빨라지고 요금제나 크레딧을 더 빨리 써요"), fast) { v -> scope.launch { settings.setFastMode(v) } }
+                // OpenAI's fast mode is a cloud setting: shown only while the cloud is allowed.
+                if (cloudAllowed && ModelProviders.supportsFast(account.mode)) SwitchRow(FAST_MODE_LABEL, tr("Faster answers, uses your plan or credits faster", "답이 빨라지고 요금제나 크레딧을 더 빨리 써요"), fast) { v -> scope.launch { settings.setFastMode(v) } }
                 ValueRow(REASONING_EFFORT_LABEL, EFFORT_OPTIONS.first { it.first == effort }.second, onClick = onOpenModelSheet)
                 // The model file on this phone (K07).
                 ValueRow(ModelProviders.localLabel(), localModel?.name ?: tr("Not set", "없음"), onClick = { localModelOpen = true })
@@ -1457,7 +1458,8 @@ private fun BrainCard(
                 CompatibleServerFields(settings, account, scope, onAccountChanged)
             }
             Brain.CLOUD -> {
-                Text(CloudText.CLOUD_INTRO + ModelProviders.label(account.mode) + " · " + account.summary, fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub)
+                // The provider and its sign-in only once the cloud is allowed; until then no provider is offered here.
+                if (cloudAllowed) Text(CloudText.CLOUD_INTRO + ModelProviders.label(account.mode) + " · " + account.summary, fontSize = 14.sp, lineHeight = 20.sp, color = c.textSub)
                 Text(CloudText.rowSub(account.mode, cloudAllowed), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (cloudAllowed) c.text else c.danger)
                 PuButton(CloudText.OPEN_CLOUD, onOpenCloud, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
             }

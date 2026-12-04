@@ -297,6 +297,9 @@ class K36InterfaceTest {
         val account = s.substring(s.indexOf("private fun AccountCard("), s.indexOf("private fun CompatibleServerFields("))
         assertFalse(account.contains("AuthMode.LOCAL to"))
         assertFalse(account.contains("AuthMode.COMPATIBLE to"))
+        // With the cloud off the first screen names no provider: no sign-in line, no OpenAI fast mode.
+        assertTrue(s.contains("if (cloudAllowed) Text(CloudText.CLOUD_INTRO"))
+        assertTrue(s.contains("if (cloudAllowed && ModelProviders.supportsFast(account.mode)) SwitchRow(FAST_MODE_LABEL,"))
         // The switches the e2e checks read keep their names on the first screen.
         assertTrue(s.contains("SwitchRow(CloudPrivacyText.TITLE, CloudPrivacyText.SUBTITLE, cloudAllowed) {"))
         Lang.choose(AppLanguage.RUSSIAN)
