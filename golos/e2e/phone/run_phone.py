@@ -113,7 +113,8 @@ class Phone:
         time.sleep(0.8)
         return self.wait_for(then)
 
-    def scroll_to(self, label, tries=14):
+    # GOLOS K36: Settings is longer (the brain card, the groups), so up to 30 swipes of a third of the screen.
+    def scroll_to(self, label, tries=30):
         root = self.look()
         for _ in range(tries):
             if root is not None and has(root, label):

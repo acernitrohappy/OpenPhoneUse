@@ -122,7 +122,7 @@ jobs:
             png="snimki-out/$f.png"
             [ -f "$png" ] || { echo "no $png"; continue; }
             echo "=====BEGIN $f"
-            convert "$png" -resize 360x -quality 60 jpg:- | base64 -w 0
+            java golos/e2e/snimki/Preview.java "$png" "$RUNNER_TEMP/preview.jpg" 360 && base64 -w 0 "$RUNNER_TEMP/preview.jpg"
             echo
             echo "=====END $f"
           done
