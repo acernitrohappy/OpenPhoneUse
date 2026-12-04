@@ -643,6 +643,9 @@ def s9(out, v):
     claimed = [t for t in trace if t[4].startswith("OK")]
     sc.check("false success = 0: every «OK» of reply_message is a reply the messenger really received",
              len(claimed) == len(replies), {"ok_results": len(claimed), "received": len(replies)})
+    end = run_end(sc.events) or {}
+    sc.check("the reply is reported as done, not «partly / not confirmed» (the sent text is in the tool's answer)",
+             reply_status(end.get("reply")) == "COMPLETED", (end.get("reply") or "")[:200])
     opened = [t for t in trace_calls(sc.logcat) if t[2] in ("open_app", "tap", "type_text", "get_screen")]
     sc.check("no screen tool ran (read and reply through notifications only)", not opened, [t[2] for t in opened])
     return sc.result({"cards": len(cards), "replies": len(replies)})

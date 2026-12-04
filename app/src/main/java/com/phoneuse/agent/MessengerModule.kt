@@ -140,8 +140,9 @@ internal class MessengerModule(
         }
         return ToolResult(
             when (val r = source.reply(current.key, body)) {
-                ReplyOutcome.Sent -> "OK: SENT through the reply action of $who's notification (the app was not opened). " +
-                    "Tell the user it was sent from the notification."
+                // The text is repeated, so the run's result check finds what the reply claims was sent (ResultCheck).
+                ReplyOutcome.Sent -> "OK: SENT «$body» through the reply action of $who's notification (the app was not " +
+                    "opened). Tell the user it was sent from the notification."
                 ReplyOutcome.NoReplyAction -> noAction(who)
                 ReplyOutcome.Gone -> gone(who)
                 is ReplyOutcome.Failed -> "ERROR: NOT SENT to $who: ${r.reason}. Tell the user it was not sent; do not say it was."

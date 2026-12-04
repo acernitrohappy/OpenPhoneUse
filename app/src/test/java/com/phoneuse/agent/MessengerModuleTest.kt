@@ -109,7 +109,7 @@ class MessengerModuleTest {
         m.read()
         // A recipient in the arguments is not a parameter and changes nothing.
         val r = m.run(MessengerModule.REPLY, args("id" to "m1", "text" to "Буду в семь", "to" to "+79990000000"), ctx)
-        assertTrue(r.output, r.output.startsWith("OK: SENT"))
+        assertTrue(r.output, r.output.startsWith("OK: SENT «Буду в семь»"))
         assertEquals(listOf("0|com.whatsapp|1|ivan" to "Буду в семь"), s.sent)
         val props = MessengerModule.SPECS.first { it.name == MessengerModule.REPLY }.parameters["properties"]!!.jsonObject
         assertEquals(setOf("id", "text"), props.keys)
