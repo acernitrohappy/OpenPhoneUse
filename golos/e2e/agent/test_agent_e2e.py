@@ -39,9 +39,9 @@ class AgentE2eTest(unittest.TestCase):
 
     def test_scripts_are_valid_and_fully_substituted(self):
         values = {"CONTACTS": "com.android.contacts", "SMS": "com.google.android.apps.messaging",
-                  "SMS_TEXT": agent_e2e.SMS_TEXT, "SMS_TEXT_PART": agent_e2e.SMS_TEXT_PART}
+                  "SMS_TEXT": agent_e2e.SMS_TEXT, "SMS_TEXT_PART": agent_e2e.SMS_TEXT_PART, **agent_e2e.MSG}
         names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(agent_e2e.HERE, "scripts", "*.json")))
-        self.assertGreaterEqual(len(names), 9)
+        self.assertGreaterEqual(len(names), 10)
         for name in names:
             text = agent_e2e.script(name, values)
             data = json.loads(text)
@@ -53,7 +53,7 @@ class AgentE2eTest(unittest.TestCase):
                     self.assertIn("name", call, name)
 
     def test_every_scenario_is_wired(self):
-        self.assertEqual([f.__name__ for f in agent_e2e.LEVEL_A], ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"])
+        self.assertEqual([f.__name__ for f in agent_e2e.LEVEL_A], ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"])
 
     def test_result_and_verdict(self):
         with tempfile.TemporaryDirectory() as out:

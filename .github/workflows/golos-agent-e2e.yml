@@ -3,7 +3,8 @@ name: GOLOS agent e2e
 # Tests of the agent's executing engine on an Android emulator (GOLOS K22): model -> tool -> action on the screen ->
 # check of the result, in real apps (Contacts, Messages, Settings).
 #   Level A: a scripted model (debug build only, app/src/debug/.../e2e) answers with tool calls written down in
-#            golos/e2e/agent/scripts and checks what the engine shows it; scenarios 1-8 in golos/e2e/agent/agent_e2e.py.
+#            golos/e2e/agent/scripts and checks what the engine shows it; scenarios 1-9 in golos/e2e/agent/agent_e2e.py
+#            (9, K38: the test messenger's notifications, read and answered through RemoteInput).
 #   Level B: a real small model (Ollama on the runner's CPU) through the same debug hook, scenarios 1, 2, 4 in free
 #            wording. A measurement, not a pass mark: continue-on-error.
 #   Release: the release variant (R8) is built and checked to carry neither the scripted model nor its hook.
@@ -12,7 +13,7 @@ name: GOLOS agent e2e
 
 on:
   push:
-    branches: ['golos/k22-*', 'golos/k34-*', 'golos/k35-*']
+    branches: ['golos/k22-*', 'golos/k34-*', 'golos/k35-*', 'golos/k38-*']
     # A report alone changes nothing under test.
     paths-ignore: ['golos/otchety/**']
   workflow_dispatch:
@@ -157,6 +158,9 @@ jobs:
       - name: 'Check: 8 recovery after an error'
         if: always()
         run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s8
+      - name: 'Check: 9 messenger: read and reply from the notification only after confirmation (K38)'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s9
       - name: 'Check: no app crash'
         if: always()
         run: python3 -I golos/e2e/agent/verdict_agent.py agent-out crashes

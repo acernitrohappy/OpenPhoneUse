@@ -128,6 +128,23 @@ class PhoneUseNotificationListener : NotificationListenerService() {
         fun enabled(context: Context): Boolean =
             NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
+        /**
+         * The notifications now in the shade (all apps), or null while the listener is not connected (K38: read_messages
+         * and reply_message; a reply action only exists on a notification still in the shade).
+         */
+        fun active(): List<StatusBarNotification>? {
+            val listener = instance ?: return null
+            return try {
+                listener.activeNotifications?.toList().orEmpty()
+            } catch (e: SecurityException) {
+                Log.w(TAG, "reading active notifications failed", e)
+                null
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "reading active notifications failed", e)
+                null
+            }
+        }
+
         /** Clears [keys] from the notification shade while the listener is connected; otherwise nothing. */
         fun cancel(keys: List<String>) {
             val listener = instance ?: return

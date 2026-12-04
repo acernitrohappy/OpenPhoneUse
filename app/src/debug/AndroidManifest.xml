@@ -13,5 +13,9 @@
                 <action android:name="com.phoneuse.DEBUG_K22" />
             </intent-filter>
         </receiver>
+        <!-- GOLOS K38: the test messenger's reply and read actions (its own PendingIntents only). -->
+        <receiver
+            android:name="com.phoneuse.e2e.E2eReplyReceiver"
+            android:exported="false" />
     </application>
 </manifest>

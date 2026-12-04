@@ -49,6 +49,7 @@ import java.util.concurrent.TimeUnit
  *           bridge to auto, which is compact for this "local model"; bridge also takes timeout_min=<minutes per request>)
  *   run     task64=<base64 text>    starts a task as if typed in a new conversation; its end and reply go to the journal
  *   status                          writes whether the accessibility service is connected and a run is going
+ *   messenger_post / messenger_clear  K38: posts / removes the test messenger's chat notifications (E2eMessenger.kt)
  *   clear                           back to the app's own local model
  * The journal: <external files>/k22/journal.jsonl (adb shell cat), one JSON object per line, also logcat tag GOLOS_K22.
  */
@@ -104,6 +105,9 @@ object E2eHarness {
             }
             "run" -> run(app, decode(intent.getStringExtra("task64")) ?: error("task64 required"))
             "status" -> write(app, status())
+            // K38: the test messenger's notifications (E2eMessenger), and their removal.
+            "messenger_post" -> E2eMessenger.post(app)
+            "messenger_clear" -> E2eMessenger.clear(app)
             "clear" -> LocalModelSource.debugOverride = null
             else -> write(app, buildJsonObject { put("ev", "error"); put("message", "unknown cmd $cmd") })
         }
