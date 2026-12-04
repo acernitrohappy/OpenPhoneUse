@@ -243,6 +243,26 @@ class SettingsStore internal constructor(
     val cloudAllowed: Flow<Boolean> = store.data.map { it[CLOUD_ALLOWED] ?: false }
 
     /**
+     * GOLOS K42, Settings › Brain › "Auto (hybrid)": a task starts on the phone (or the paired computer); when that
+     * model could not do it, GOLOS asks whether to do this one task in the cloud. Off by default. Counts only while
+     * the phone is the chosen brain ([AuthMode.LOCAL], see [HybridCloud.active]). A "yes" is for one task: it never
+     * turns [cloudAllowed] on.
+     */
+    val brainHybrid: Flow<Boolean> = store.data.map { it[BRAIN_HYBRID] ?: false }
+
+    /** K42: the cloud provider the hybrid brain offers; null = the first one with a sign-in or a key. */
+    val hybridCloud: Flow<AuthMode?> = store.data.map { prefs -> prefs[HYBRID_CLOUD]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } }
+
+    /** K42, Settings › Privacy: how many tasks have gone to a cloud model on this phone. */
+    val cloudTasks: Flow<Int> = store.data.map { it[CLOUD_TASKS] ?: 0 }
+
+    /** K42: the chosen model of [mode], whichever provider is chosen now (the hybrid brain's cloud run). */
+    fun modelOf(mode: AuthMode): Flow<String> = store.data.map { ModelProviders.chosenModel(it, mode) }
+
+    /** K42: the light model of [mode] (null: none), whichever provider is chosen now. */
+    fun lightModelOf(mode: AuthMode): Flow<String?> = store.data.map { ModelProviders.lightModel(it, mode) }
+
+    /**
      * Settings "Maps from the internet" (K29, audit finding 11): off by default. While off, a places card or a
      * routine's area shows no map until the user taps "Show map" on it (tiles come from tile.openstreetmap.org,
      * which sees the area, the IP and the app). On, maps load by themselves.
@@ -489,6 +509,20 @@ class SettingsStore internal constructor(
         store.edit { it[CLOUD_ALLOWED] = v }
     }
 
+    suspend fun setBrainHybrid(v: Boolean) {
+        store.edit { it[BRAIN_HYBRID] = v }
+    }
+
+    /** K42: [mode] must be a cloud provider; null = the first one configured. */
+    suspend fun setHybridCloud(mode: AuthMode?) {
+        store.edit { if (mode == null) it.remove(HYBRID_CLOUD) else it[HYBRID_CLOUD] = mode.name }
+    }
+
+    /** K42: one more task went to a cloud model. */
+    suspend fun addCloudTask() {
+        store.edit { it[CLOUD_TASKS] = (it[CLOUD_TASKS] ?: 0) + 1 }
+    }
+
     suspend fun setMapsOnline(v: Boolean) {
         store.edit { it[MAPS_ONLINE] = v }
     }
@@ -579,6 +613,9 @@ class SettingsStore internal constructor(
         private val APP_LANGUAGE = stringPreferencesKey("app_language")
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
         private val CLOUD_ALLOWED = booleanPreferencesKey("cloud_allowed")
+        private val BRAIN_HYBRID = booleanPreferencesKey("brain_hybrid")
+        private val HYBRID_CLOUD = stringPreferencesKey("hybrid_cloud")
+        private val CLOUD_TASKS = intPreferencesKey("cloud_tasks")
         private val MAPS_ONLINE = booleanPreferencesKey("maps_online")
         private val INSTRUCTION_MODE = stringPreferencesKey("instruction_mode")
 

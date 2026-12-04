@@ -172,6 +172,14 @@ class AgentLoop(
     private val helper = helperModel?.let { Helper(it, executor) }
 
     /**
+     * GOLOS K42: why this run ended unfinished for a reason of the model ([ModelFault]: going round in circles, the
+     * step limit, a reply with no tool call, a model error or timeout), or null. Read by the runner once the run's
+     * events are collected; the "Auto (hybrid)" brain offers the cloud only for such a reason.
+     */
+    @Volatile var fault: String? = null
+        private set
+
+    /**
      * GOLOS K31: a local model gets the compact prompt and tool list ([CompactPrompt]); every other model the full
      * [instructions] and every tool, exactly as before. Only what is sent differs: the executor, its gates, the
      * repeat limit and the result check below run the same for both.
@@ -305,8 +313,10 @@ class AgentLoop(
         var circling = GoalGuard.Circling(oneGoal = goal != null)
 
         /** The end of a run the code stopped ([note] says why): PARTIAL when something went through, else FAILED. */
-        fun stopped(note: String): AgentEvent.Finished =
-            AgentEvent.Finished("", false, if (evidence.done.isNotEmpty()) TaskStatus.PARTIAL else TaskStatus.FAILED, note)
+        fun stopped(note: String, why: String): AgentEvent.Finished {
+            fault = why
+            return AgentEvent.Finished("", false, if (evidence.done.isNotEmpty()) TaskStatus.PARTIAL else TaskStatus.FAILED, note)
+        }
 
         /** The finish of the run, with the status the check of [summary] found (only COMPLETED when confirmed). */
         suspend fun FlowCollector<AgentEvent>.finished(summary: String, success: Boolean, stay: Boolean): AgentEvent.Finished {
@@ -413,10 +423,13 @@ class AgentLoop(
             }
             // K35: a one-goal request has [GoalGuard.ONE_GOAL_STEPS] model steps; then the run stops with an honest status.
             if (goal != null && step >= minOf(stepLimit, GoalGuard.ONE_GOAL_STEPS)) {
-                emit(stopped(GoalGuard.stepsNote()))
+                emit(stopped(GoalGuard.stepsNote(), ModelFault.STEP_LIMIT))
                 return
             }
-            if (step >= stepLimit) throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
+            if (step >= stepLimit) {
+                fault = ModelFault.STEP_LIMIT
+                throw Fail(tr("Step limit exceeded", "단계 한도 초과"))
+            }
             step++
             emit(AgentEvent.Thinking)
             trimToBudget()
@@ -429,7 +442,10 @@ class AgentLoop(
                     streamTurn(input, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
                 } catch (e: Overflow) {
                     // Too long for the model after all: cut down to the last couple of steps and try once more.
-                    if (overflowRetried || !compact(MIN_KEEP_STEPS)) throw Fail(ModelRetry.message(e.error))
+                    if (overflowRetried || !compact(MIN_KEEP_STEPS)) {
+                        fault = ModelFault.MODEL_ERROR
+                        throw Fail(ModelRetry.message(e.error))
+                    }
                     overflowRetried = true
                     continue
                 }
@@ -476,6 +492,7 @@ class AgentLoop(
             if (turn.calls.isEmpty()) {
                 reportTimings()
                 // An empty reply is a fault (a response we failed to read), never a silent success.
+                if (turn.text == null) fault = ModelFault.EMPTY_REPLY
                 val text = turn.text ?: throw Fail(tr("Error: the model's reply was empty. Please try again", "오류: 모델 답이 비어 있어요. 다시 시도해 주세요"))
                 // The user wrote while this answer was being written: it goes on with the new instruction.
                 if (!steering.closeIfEmpty()) {
@@ -484,7 +501,10 @@ class AgentLoop(
                     input += InputItem.AssistantText(text)
                     continue
                 }
-                emit(finished(text, success = true, stay = false))
+                // K42: words instead of a tool call that the check did not confirm as the answer.
+                val done = finished(text, success = true, stay = false)
+                if (done.status != TaskStatus.COMPLETED) fault = ModelFault.NO_TOOL_CALL
+                emit(done)
                 return
             }
             // The model's own reasoning goes back in, so the next step remembers its plan and what it tried.
@@ -528,6 +548,7 @@ class AgentLoop(
                 if (refusal != null) {
                     if (TRACE_ON) TRACE.info("step=$step refused=${call.name} args=${call.argumentsJson.take(300)}")
                     if (repeats.exhausted) {
+                        fault = ModelFault.CIRCLING
                         throw Fail(
                             tr("Stopped: the same step kept failing", "같은 단계가 계속 실패해서 멈췄어요") + " ($description). " +
                                 tr("The task is not done.", "작업을 끝내지 못했어요."),
@@ -599,7 +620,7 @@ class AgentLoop(
                     if (reason != null) {
                         if (TRACE_ON) TRACE.info("step=$step circling: $reason")
                         reportTimings()
-                        emit(stopped(GoalGuard.stopNote(reason)))
+                        emit(stopped(GoalGuard.stopNote(reason), ModelFault.CIRCLING))
                         return
                     }
                 }
@@ -830,7 +851,11 @@ class AgentLoop(
         when {
             status == 401 || status == 403 -> throw Fail(e.message ?: tr("Authentication failed", "인증에 실패했어요"))
             ModelRetry.contextOverflow(e) -> throw Overflow(e)
-            else -> throw Fail(ModelRetry.message(e), e.code)
+            else -> {
+                // K42: the model failed or timed out (not the plan's usage limit, which another model would not change).
+                if (e.code != ModelException.PLAN_USAGE_LIMIT) fault = ModelFault.MODEL_ERROR
+                throw Fail(ModelRetry.message(e), e.code)
+            }
         }
     }
 

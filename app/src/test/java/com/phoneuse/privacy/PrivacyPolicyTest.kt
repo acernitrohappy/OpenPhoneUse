@@ -117,8 +117,8 @@ class PrivacyPolicyTest {
         // Wiring: the refusal comes right after the backend is resolved, before the first model client is built.
         val dir = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val runner = File(dir, "com/phoneuse/app/AgentRunner.kt").readText()
-        val resolved = runner.indexOf("val backend = resolveBackend()")
-        val refusal = runner.indexOf("PrivacyPolicy.refusal(backend.mode, settings.cloudAllowed.first(), routine?.thirdParty == true)")
+        val resolved = runner.indexOf("val backend = forced?.backend ?: resolveBackend()") // K42: the hybrid brain's cloud run brings its own
+        val refusal = runner.indexOf("PrivacyPolicy.refusal(backend.mode, forced != null || settings.cloudAllowed.first(), routine?.thirdParty == true)") // K42: a yes for one task
         val firstClient = runner.indexOf("backend.client(options, http)")
         assertTrue("resolve $resolved, refusal $refusal, client $firstClient", resolved in 0 until refusal && refusal < firstClient)
         // The memories of the prompt stay on the phone: a cloud model asks for them through recall.

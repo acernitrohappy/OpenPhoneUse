@@ -483,6 +483,7 @@ private fun AppRoot(
     val webSearch by settings.webSearch.collectAsState(true)
     // GOLOS K36: where GOLOS thinks, for the top bar's chip and the conversation list.
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
+    val brainHybrid by settings.brainHybrid.collectAsState(false) // GOLOS K42: "Auto (hybrid)"
     val setupFacts by produceState(com.phoneuse.ui.home.SetupFacts(), resumeTick, authMode, screen) {
         value = withContext(Dispatchers.Default) { com.phoneuse.ui.home.readFacts(context, authMode) }
     }
@@ -658,7 +659,7 @@ private fun AppRoot(
                 layout = layout,
                 paneState = chatPaneState,
                 onOpenDigest = { openDigest(Screen.CHAT) },
-                brainChip = authMode?.let { com.phoneuse.ui.home.Brain.chip(it, com.phoneuse.ui.chat.modelChipName(model), cloudAllowed) },
+                brainChip = authMode?.let { com.phoneuse.ui.home.Brain.chip(it, com.phoneuse.ui.chat.modelChipName(model), cloudAllowed, brainHybrid) },
                 setupLeft = com.phoneuse.ui.home.FirstRun.reminderOnHome(setupState, setupFacts),
                 onOpenSetup = { screen = Screen.WIZARD },
             )
@@ -694,7 +695,7 @@ private fun AppRoot(
         fun drawer(modifier: Modifier) = DrawerContent(
             conversations = conversations,
             current = current,
-            accountLine = authMode?.let { com.phoneuse.ui.home.Brain.summary(it, brainReady(account, setupFacts.modelInstalled), cloudAllowed) } ?: account.summary,
+            accountLine = authMode?.let { com.phoneuse.ui.home.Brain.summary(it, brainReady(account, setupFacts.modelInstalled), cloudAllowed, brainHybrid) } ?: account.summary,
             onNewChat = {
                 vm.newChat()
                 scope.launch { drawerState.close() }

@@ -105,19 +105,26 @@ interface LocalModelSource {
  * The provider and sign-in these settings choose, or null when it has nothing configured (signed out, no key, no
  * model file). [planAuth] is the caller's one plan sign-in; [local] the on-device model (null = none on this build).
  */
-internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth, local: LocalModelSource? = null): ModelBackend? {
-    val mode = authMode.first()
+internal suspend fun SettingsStore.chosenBackend(planAuth: ModelAuth, local: LocalModelSource? = null): ModelBackend? =
+    backendFor(authMode.first(), planAuth, local)
+
+/**
+ * The backend of provider [mode] as these settings have it, whichever provider is chosen now, or null when it has
+ * nothing configured (GOLOS K42: the hybrid brain's cloud run uses the provider set up in Settings › Cloud).
+ */
+internal suspend fun SettingsStore.backendFor(mode: AuthMode, planAuth: ModelAuth, local: LocalModelSource? = null): ModelBackend? {
     // GOLOS K31: Settings "Instruction" (auto = compact for a local model, full for the cloud).
     val style = PromptChoice.style(instructionMode.first(), mode, if (mode == AuthMode.COMPATIBLE) compatibleBaseUrl.first() else "")
+    val light = lightModelOf(mode).first()
     return when (mode) {
-        AuthMode.CHATGPT -> if (SettingsPlanStore(this).load() != null) ModelBackend.OpenAi(mode, planAuth, lightModel.first(), style) else null
-        AuthMode.API_KEY -> apiKey.first().takeIf { it.isNotBlank() }?.let { ModelBackend.OpenAi(mode, ApiKeyAuth(it), lightModel.first(), style) }
-        AuthMode.CLAUDE -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { ModelBackend.Claude(it, lightModel.first(), style) }
+        AuthMode.CHATGPT -> if (SettingsPlanStore(this).load() != null) ModelBackend.OpenAi(mode, planAuth, light, style) else null
+        AuthMode.API_KEY -> apiKey.first().takeIf { it.isNotBlank() }?.let { ModelBackend.OpenAi(mode, ApiKeyAuth(it), light, style) }
+        AuthMode.CLAUDE -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { ModelBackend.Claude(it, light, style) }
         AuthMode.GROK, AuthMode.GEMINI -> providerKey(mode).first().takeIf { it.isNotBlank() }?.let { key ->
             ModelBackend.Chat(mode, ModelProviders.endpoint(mode)!!, key, style)
         }
         // A local server may take no key; a server and a model are what it needs.
-        AuthMode.COMPATIBLE -> compatibleBaseUrl.first().takeIf { it.isNotBlank() && model.first().isNotBlank() }?.let { base ->
+        AuthMode.COMPATIBLE -> compatibleBaseUrl.first().takeIf { it.isNotBlank() && modelOf(mode).first().isNotBlank() }?.let { base ->
             ModelBackend.Chat(mode, ModelProviders.compatibleEndpoint(base), providerKey(mode).first(), style)
         }
         AuthMode.LOCAL -> local?.takeIf { it.installed() }?.let { ModelBackend.Local(it, screenContent.first() == ScreenContent.ALL, style) }

@@ -16,6 +16,8 @@ import com.phoneuse.agent.SteeringQueue
 import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.ToolRegistry
 import com.phoneuse.privacy.CloudModel
+import com.phoneuse.privacy.HybridBrain
+import com.phoneuse.privacy.RunPlace
 import com.phoneuse.privacy.ModelSwitch
 import com.phoneuse.privacy.CloudScreenGuard
 import com.phoneuse.privacy.PrivacyGuard
@@ -350,20 +352,24 @@ class AgentRunner(
         // A Stop used to abort the process here (ART: 'divide by zero' with a pending JobCancellationException)
         // while this cleanup sat at the end of the very large body, so nothing was saved, the chat never came
         // back and the running-task notification stayed.
-        val st = RunState()
+        val first = RunState()
+        // GOLOS K42: the run whose result ends the task: [first], or the cloud run the owner said yes to.
+        var st = first
         try {
-            runBody(st, conversationId, text, source, overlay, attachments, routine, suggested)
+            runBody(first, conversationId, text, source, overlay, attachments, routine, suggested)
+            hybridCloudRun(first, text, source, overlay, attachments, routine, suggested)?.let { st = it }
         } finally {
             st.watcher?.cancel()
             val runJob = currentCoroutineContext().job
+            val end = st
             withContext(NonCancellable) {
                 // The run slot is freed by the job's completion (RunSlot, see send()), never here.
                 endRun(
                     EndOfRun(
-                        overlay, st.progress, st.conversation, st.reply, st.sources, st.searchCount(),
-                        st.usedMemories, st.remembered.toList(), st.forgotten.toList(), st.runSteps.toList(), st.runCards.toList(),
-                        st.runExecutor?.thirdPartySeen == true, st.cancelled, source, st.learned, st.tipsOn, st.modelCalls.get(),
-                        st.deviceUsed, st.stayInApp, st.outcome, st.runTitle, routine, st.serviceLost.get(), st.failureCode, st.notice,
+                        overlay, end.progress, end.conversation, end.reply, end.sources, end.searchCount(),
+                        end.usedMemories, end.remembered.toList(), end.forgotten.toList(), end.runSteps.toList(), end.runCards.toList(),
+                        end.runExecutor?.thirdPartySeen == true, end.cancelled, source, end.learned, end.tipsOn, end.modelCalls.get(),
+                        end.deviceUsed, end.stayInApp, end.outcome, end.runTitle, routine, end.serviceLost.get(), end.failureCode, end.notice,
                     ),
                     runJob,
                 )
@@ -380,6 +386,8 @@ class AgentRunner(
         attachments: List<Attachment>,
         routine: RoutineRun?,
         suggested: Boolean,
+        /** GOLOS K42: the cloud provider of the one task the owner said yes to (the hybrid brain); null = as Settings say. */
+        forced: HybridCloud.Offer? = null,
     ) {
         st.runJob = currentCoroutineContext()[Job]
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
@@ -403,11 +411,12 @@ class AgentRunner(
         try {
             // The provider is chosen first: it decides which conversation this run continues (K09, ModelSwitch).
             // GOLOS K37: the paired computer when it answers now, else the settings' own backend (with a line why).
-            val backend = resolveBackend().let { own -> PcBrain.forRun(settings, http, own) { st.notice = PcBrain.join(st.notice, it) } }
+            val backend = forced?.backend ?: resolveBackend().let { own -> PcBrain.forRun(settings, http, own) { st.notice = PcBrain.join(st.notice, it) } }
             val pcNotice = st.notice
             // Privacy (K08): a cloud provider only with "Allow the cloud model" on, and never for a routine whose
             // prompt quotes a notification or a calendar event. Nothing goes to the model before this is checked.
-            val refusal = if (backend == null) null else PrivacyPolicy.refusal(backend.mode, settings.cloudAllowed.first(), routine?.thirdParty == true)
+            // K42: the owner's "yes" for this one task allows it, never the switch itself.
+            val refusal = if (backend == null) null else PrivacyPolicy.refusal(backend.mode, forced != null || settings.cloudAllowed.first(), routine?.thirdParty == true)
             val onPhone = backend != null && PrivacyPolicy.isLocal(backend.mode)
             // K09: a conversation that ran on the local model goes on with a cloud model only as a new one (no history).
             val start = ModelSwitch.start(
@@ -416,6 +425,7 @@ class AgentRunner(
             )
             if (start.left != null) st.notice = ModelSwitch.NEW_CONVERSATION
             if (pcNotice != null) st.notice = PcBrain.join(pcNotice, st.notice) // K37: why not the computer, kept too
+            notePlace(st, backend, refusal, forced) // K42: where the task runs, on its result
             val firstId = start.conversationId
             st.conversation = firstId
             _activeConversation.value = firstId
@@ -496,7 +506,7 @@ class AgentRunner(
             }
             val options = ModelOptions(
                 // Routines use the light model when "루틴은 가벼운 모델로" is on.
-                if (source == Source.ROUTINE) settings.routineModel.first() else settings.model.first(),
+                forced?.model ?: if (source == Source.ROUTINE) settings.routineModel.first() else settings.model.first(),
                 settings.fastMode.first(),
                 settings.reasoningEffort.first().name.lowercase(),
                 webSearch = settings.webSearch.first(),
@@ -541,8 +551,9 @@ class AgentRunner(
                 onStop = { stop() },
                 locked = listening::locked,
             )
+            st.gate = runGate
             val cloudLabel = (backend as? PcBackend)?.let { "${PcBrain.LABEL} (${it.pairing.model})" } ?: "${ModelProviders.label(backend.mode)} (${options.model})"
-            val cloudModel = if (onPhone) null else CloudModel(cloudLabel) { settings.cloudAllowed.first() }
+            val cloudModel = if (onPhone) null else if (forced != null) HybridBrain.cloudForTask(cloudLabel) else CloudModel(cloudLabel) { settings.cloudAllowed.first() }
             val loop = AgentLoop(
                 model,
                 ToolExecutor(
@@ -597,6 +608,7 @@ class AgentRunner(
             )
             steps = st.runSteps
             steering = queue
+            st.loop = loop
             loop.run(history, message.text, observeFirst = source == Source.ASSIST, images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {
@@ -715,7 +727,10 @@ class AgentRunner(
     }
 
     /** One run's state, filled in by [runBody] and read by run()'s end; fields, not locals of the very large body. */
-    private class RunState {
+    private class RunState(
+        // K42: the cloud run of a task shares the first run's watcher of the accessibility service.
+        val serviceLost: AtomicBoolean = AtomicBoolean(false),
+    ) {
         @Volatile var cancelled = false
         @Volatile var conversation: Long? = null
         // The assistant reply stored when the run ends; null stores nothing.
@@ -723,7 +738,6 @@ class AgentRunner(
         val runSteps: MutableList<StepLog> = Collections.synchronizedList(ArrayList())
         // Cards shown during this run; they are stored with its reply, in order.
         val runCards: MutableList<CardSpec> = Collections.synchronizedList(ArrayList())
-        val serviceLost = AtomicBoolean(false)
         // Web use of this run: searches made and cited sources (first title per URL).
         // Searches are counted by item id; the current turn's are dropped when its model call is retried.
         @Volatile var earlierSearches = 0
@@ -752,6 +766,75 @@ class AgentRunner(
         @Volatile var tipsOn = false
         // A line from the app on the reply (K09: the run moved to a new conversation, see ModelSwitch).
         @Volatile var notice: String? = null
+        // K42: where the run went (null: it never reached a model), its confirmation gate, and its loop (its ModelFault).
+        @Volatile var place: RunPlace? = null
+        @Volatile var gate: com.phoneuse.agent.UserGate? = null
+        @Volatile var loop: AgentLoop? = null
+    }
+
+    /** K42: the place of a run that reached a model goes on its result, and a cloud run is counted (Settings › Privacy). */
+    private suspend fun notePlace(st: RunState, backend: ModelBackend?, refusal: String?, forced: HybridCloud.Offer?) {
+        if (backend == null || refusal != null) return
+        val place = RunPlace.of(backend.mode, backend is PcBackend)
+        st.place = place
+        if (place == RunPlace.CLOUD) guarded("cloud count") { settings.addCloudTask() }
+        st.notice = PcBrain.join(place.line(forced?.name ?: com.phoneuse.ui.home.Brain.cloudName(backend.mode)), st.notice)
+        if (forced != null) st.notice = PcBrain.join(st.notice, HybridBrain.CLOUD_RUN)
+    }
+
+    /**
+     * GOLOS K42, the "Auto (hybrid)" brain ([HybridBrain]): after a run the phone's (or the computer's) model could not
+     * do, asks whether to do this task in the cloud. On a yes the local result is stored where it ran and the task
+     * runs again on the cloud model in a new conversation with only its words; the state of that run is returned. Null:
+     * the local result stays (not offered, no provider, a "no" or no answer in 30 s).
+     */
+    private suspend fun hybridCloudRun(
+        st: RunState,
+        text: String,
+        source: Source,
+        overlay: OverlaySession,
+        attachments: List<Attachment>,
+        routine: RoutineRun?,
+        suggested: Boolean,
+    ): RunState? {
+        if (!HybridCloud.active(settings.brainHybrid.first(), settings.authMode.first())) return null
+        val ended = HybridBrain.Ended(st.place, st.cancelled, st.outcome == RunOutcome.FINISHED, st.loop?.fault)
+        val interactive = HybridBrain.interactive(source, suggested, routine != null, attachments.isNotEmpty())
+        if (HybridBrain.decide(true, interactive, text, ended, cloudReady = true) == HybridBrain.Offer.NONE) return null
+        val offer = HybridCloud.provider(settings, planAuth)
+        if (offer == null) {
+            st.notice = PcBrain.join(st.notice, HybridBrain.SETUP_HINT)
+            return null
+        }
+        val gate = st.gate ?: return null
+        if (!HybridBrain.ask(gate, st.place, offer.name)) {
+            st.notice = PcBrain.join(st.notice, HybridBrain.KEPT_LOCAL)
+            return null
+        }
+        st.notice = PcBrain.join(st.notice, HybridBrain.HANDED_OVER)
+        keepLocalPart(st)
+        // The cloud run posts its own running-task notification.
+        endProgress(st.progress)
+        val cloud = RunState(st.serviceLost).also { it.watcher = st.watcher }
+        finishing = false
+        val task = HybridBrain.cloudTask(text)
+        runBody(cloud, task.conversationId, task.text, source, overlay, task.attachments, null, false, offer)
+        return cloud
+    }
+
+    /** K42: the local run's reply, steps and cards, stored in its own conversation before the cloud run starts. */
+    private suspend fun keepLocalPart(st: RunState) {
+        val id = st.conversation ?: return
+        val answer = st.reply ?: return
+        val thirdParty = st.runExecutor?.thirdPartySeen == true
+        try {
+            chats.addMessage(id, MessageRole.ASSISTANT, answer, st.runSteps.toList(), st.runCards.toList(), ReplyExtras(notice = st.notice), thirdParty = thirdParty)
+        } catch (x: Exception) {
+            Log.e(TAG, "saving the reply failed", x)
+        }
+        if (thirdParty) guarded("third-party flag") { chats.markThirdPartySeen(id) }
+        val calls = st.modelCalls.get()
+        if (calls > 0) guarded("usage log") { usage.record(if (st.deviceUsed) RequestKind.DEVICE else RequestKind.CHAT, count = calls) }
     }
 
     /** What a run leaves for [endRun]; kept out of run() itself, whose size already trips the verifier on device. */

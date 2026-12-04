@@ -53,7 +53,7 @@ class AgentE2eTest(unittest.TestCase):
                     self.assertIn("name", call, name)
 
     def test_every_scenario_is_wired(self):
-        self.assertEqual([f.__name__ for f in agent_e2e.LEVEL_A], ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"])
+        self.assertEqual([f.__name__ for f in agent_e2e.LEVEL_A], ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"])
 
     def test_result_and_verdict(self):
         with tempfile.TemporaryDirectory() as out:

@@ -123,8 +123,8 @@ class ModelSwitchTest {
     @Test fun theRunnerDecidesBeforeReadingTheHistory() {
         val dir = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val runner = File(dir, "com/phoneuse/app/AgentRunner.kt").readText()
-        val resolved = runner.indexOf("val backend = resolveBackend()")
-        val refusal = runner.indexOf("PrivacyPolicy.refusal(backend.mode, settings.cloudAllowed.first(), routine?.thirdParty == true)")
+        val resolved = runner.indexOf("val backend = forced?.backend ?: resolveBackend()") // K42: the hybrid brain's cloud run brings its own
+        val refusal = runner.indexOf("PrivacyPolicy.refusal(backend.mode, forced != null || settings.cloudAllowed.first(), routine?.thirdParty == true)") // K42: a yes for one task
         val start = runner.indexOf("ModelSwitch.start(")
         val history = runner.indexOf("HistoryBuilder.build(chats.messages(firstId)")
         val marked = runner.indexOf("if (onPhone) ModelSwitch.ranLocal(chats, id)")

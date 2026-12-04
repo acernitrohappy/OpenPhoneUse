@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GOLOS K22: tests of the agent's executing engine on an emulator (model -> tool -> action -> check of the result).
 
-  agent_e2e.py level-a <output dir>                       scenarios 1-9 with the scripted model (golos/e2e/agent/scripts)
+  agent_e2e.py level-a <output dir>                       scenarios 1-10 with the scripted model (golos/e2e/agent/scripts)
   agent_e2e.py level-b <output dir> --base URL --model M  scenarios 1, 2, 4 in free wording with a real small model
 
 Runs on the host of one connected emulator (adb) with the GOLOS debug APK installed, its accessibility service on and
@@ -651,7 +651,115 @@ def s9(out, v):
     return sc.result({"cards": len(cards), "replies": len(replies)})
 
 
-LEVEL_A = [s1, s2, s3, s4, s5, s6, s7, s8, s9]
+HYBRID_TASK = "Открой настройки и найди раздел «Батарея»"
+
+
+def start_hybrid(sc, local, cloud, task):
+    """GOLOS K42: the phone's scripted model, then the stand-in cloud of the hybrid brain, then the task."""
+    adb("logcat", "-c")
+    hook("load", script64=b64(local))
+    if not sc.wait_event("loaded", 20):
+        sc.check("hook loaded the phone's model", False, "no 'loaded' in the journal", kind="harness")
+        return False
+    hook("hybrid", script64=b64(cloud))
+    if not sc.wait_event("hybrid_loaded", 20):
+        sc.check("hook loaded the stand-in cloud", False, "no 'hybrid_loaded' in the journal", kind="harness")
+        return False
+    sc.started = time.time()
+    hook("run", task64=b64(task))
+    if not sc.wait_event("run_start", 20) or not events_of(sc.events, "run_start")[-1].get("started"):
+        sc.check("run started", False, "no started run_start in the journal", kind="harness")
+        return False
+    return True
+
+
+def of_script(events, name):
+    return [e for e in events if e.get("script") == name]
+
+
+def s10(out, v):
+    """GOLOS K42: the hybrid brain. The phone's model goes round in circles; the cloud only after «да», for this task."""
+    sc = Scenario(out, "s10", "Гибрид: телефон кружит → вопрос → облако только после «да»; «нет» и молчание оставляют результат телефона")
+    local, cloud = script("s10-local-circles.json", v), script("s10-cloud.json", v)
+    found = {}
+    # 10a: «да».
+    state = {"cards": [], "yes_ms": None}
+
+    def during_yes(s):
+        got = answer("yes")
+        if got == "none":
+            return
+        if not state["cards"]:
+            state["yes_ms"] = device_ms()
+        state["cards"].append(got)
+        s.note(f"10a card {len(state['cards'])} approved: {got}")
+
+    sh("am force-stop com.android.settings")
+    if start_hybrid(sc, local, cloud, HYBRID_TASK):
+        sc.wait_end(240, during_yes)
+    sc.finish()
+    ev_a = sc.events
+    local_req = of_script(ev_a, "s10-local-circles")
+    cloud_req = [e for e in of_script(ev_a, "s10-cloud") if e.get("ev") == "request"]
+    mm = [e for e in ev_a if e.get("ev") == "mismatch"]
+    sc.check("10a: the scripted models found what each step expected", not mm, [f"{e.get('script')} step {e.get('step')}: {e.get('why')}" for e in mm])
+    reopen = [t for t in trace_calls(sc.logcat) if t[2] == "open_app"]
+    sc.check("10a: the phone's model went round in circles (open_app of the open app) and was stopped", len(reopen) >= 2,
+             f"{len(reopen)} open_app; {len([e for e in local_req if e.get('ev') == 'request'])} phone requests")
+    cards = state["cards"]
+    sc.check("10a: the first card is the question «через облако?»", bool(cards) and "облак" in cards[0].lower() and "|SEND|" in cards[0], cards[:1])
+    early = [e for e in cloud_req if state["yes_ms"] is None or e.get("t", 0) < state["yes_ms"]]
+    sc.check("10a: nothing reached the cloud before «да»", cloud_req and not early, f"{len(early)} early of {len(cloud_req)}")
+    first = cloud_req[0] if cloud_req else {}
+    sc.check("10a: the cloud got only the words of the task (no screen, no history of the phone's run)",
+             cloud_req and int(first.get("items", 99)) <= 2 and "app: " not in first.get("output", "") and "Батарея" in first.get("output", ""),
+             {"items": first.get("items"), "output": (first.get("output") or "")[:200]})
+    end = run_end(ev_a) or {}
+    sc.check("10a: the cloud run is a new conversation", end.get("conversation", -1) not in (-1, end.get("first_conversation", -1)),
+             {"first": end.get("first_conversation"), "final": end.get("conversation")})
+    sc.check("10a: the result says it ran in the cloud", "облак" in (end.get("notice") or "").lower(), end.get("notice"))
+    found["10a"] = {"cards": cards, "cloud_requests": len(cloud_req), "reply": end.get("reply"), "status": reply_status(end.get("reply"))}
+    for name in ("journal.jsonl", "logcat.txt"):
+        os.replace(os.path.join(sc.dir, name), os.path.join(sc.dir, name.replace(".", "-10a.", 1)))
+
+    # 10b: «нет»; 10c: no answer (30 s). The phone's result stays, nothing reaches the cloud.
+    for part, mode in (("10b", "no"), ("10c", None)):
+        st = {"cards": []}
+
+        def during(s, mode=mode, st=st):
+            if mode is None:
+                return
+            got = answer(mode)
+            if got != "none":
+                st["cards"].append(got)
+                s.note(f"{part} card answered {mode}: {got}")
+
+        sh("am force-stop com.android.settings")
+        if start_hybrid(sc, local, cloud, HYBRID_TASK):
+            sc.wait_end(180, during)
+        sc.finish()
+        ev = sc.events
+        creq = [e for e in of_script(ev, "s10-cloud") if e.get("ev") == "request"]
+        end = run_end(ev) or {}
+        if mode == "no":
+            sc.check(f"{part}: the question came and was answered «нет»", st["cards"] and "облак" in st["cards"][0].lower(), st["cards"][:1])
+        else:
+            sc.check(f"{part}: the run ended by itself after 30 s without an answer", bool(end) and (end.get("seconds") or 0) >= 30, end.get("seconds"))
+        sc.check(f"{part}: nothing reached the cloud", not creq, f"{len(creq)} cloud request(s)")
+        sc.check(f"{part}: the phone's result stays in its own conversation", end.get("conversation", -1) != -1 and end.get("conversation") == end.get("first_conversation"),
+                 {"first": end.get("first_conversation"), "final": end.get("conversation")})
+        notice = (end.get("notice") or "").lower()
+        sc.check(f"{part}: the result says it ran on the phone and the cloud was not used", "телефон" in notice and "не использовал" in notice, end.get("notice"))
+        sc.check(f"{part}: not reported as done", reply_status(end.get("reply")) != "COMPLETED", (end.get("reply") or "")[:200])
+        found[part] = {"cards": st["cards"], "cloud_requests": len(creq), "seconds": end.get("seconds"), "status": reply_status(end.get("reply"))}
+        if part == "10b":
+            for name in ("journal.jsonl", "logcat.txt"):
+                os.replace(os.path.join(sc.dir, name), os.path.join(sc.dir, name.replace(".", "-10b.", 1)))
+    hook("clear")
+    return sc.result({"hybrid": found})
+
+
+LEVEL_A = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10]
 
 
 # ----------------------------------------------------------------------------------------------------------------
