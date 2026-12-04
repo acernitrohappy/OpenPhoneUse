@@ -12,9 +12,9 @@
 | Остановившаяся загрузка | `StallWatch`: размер `.part`-файла не растёт > 60 с → строка «Загрузка остановилась — проверьте Wi-Fi», пояснение «„Продолжить" докачает с N%. Если сервер не поддерживает докачку, загрузка начнётся заново. Файл в любом случае проверяется (SHA-256).» и кнопка «Продолжить» (`ModelManager.resume`: задание заменяется, part сохраняется). | `StallWatchTest` (4 теста) |
 | Докачка | Проверено: загрузчик уже умел Range-докачку (K11): `.part`, `Range: bytes=N-`, проверка `Content-Range`, при 200 — заново с нуля, SHA-256 всего файла в конце. Логика проверки не менялась. | `ModelDownloaderTest.continueAfterAStallAsksOnlyForTheRest`, `aResumedDownloadIsStillCheckedWhole` (повреждённый part → ChecksumMismatch, файл удалён) + прежние тесты докачки |
 | Тексты | Через `tr()` + `tools/i18n/ru.json` (15 строк) + `python3 tools/check_tr.py --generate`: MISSING 0. | шаг «Russian translation check» — success |
-| К1 GOLOS build | зелёный | прогон **47427879975 — success** (06f42db) |
+| К1 GOLOS build | зелёный | прогоны **47427879975** (06f42db) и **47432112317** (ed448b6) — success |
 | К2 юнит-тесты | 3 причины, баннер, хранение кнопки, обнаружение остановки, докачка | в том же прогоне |
-| К3 e2e | `golos/k39-*` добавлен в триггеры `golos-agent-e2e.yml`. Прогон 47427880316: level-a success, level-b success; release-check — failure до компиляции: Gradle не скачал плагин `org.jetbrains.kotlin.plugin.compose:2.4.21` из репозиториев (сбой сети раннера). Перезапустить из среды нельзя (HTTP 403), поэтому прогон запущен заново коммитом отчёта. | см. итог в сообщении Архитектору |
+| К3 e2e | `golos/k39-*` добавлен в триггеры `golos-agent-e2e.yml`. Прогон 47427880316: level-a success, level-b success; release-check — failure до компиляции: Gradle не скачал плагин `org.jetbrains.kotlin.plugin.compose:2.4.21` из репозиториев (сбой сети раннера). Перезапустить из среды нельзя (HTTP 403), поэтому прогон запущен заново коммитом отчёта: **47432112239 (ed448b6) — success** (release-check, level-a, level-b). | 47432112239 — success |
 
 ## 2. Изменённые файлы
 - `app/src/main/java/com/phoneuse/app/BrainReadiness.kt` (новый): `BrainFix`, `BrainProblem`, `BrainReadiness`.
