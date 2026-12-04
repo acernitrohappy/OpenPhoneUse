@@ -1,0 +1,319 @@
+name: GOLOS PC bridge
+
+# GOLOS K37: "ГОЛОС ПК" (pc/). Three parts, none of them the build of record (that stays golos-build.yml):
+#   bridge    the bridge's own tests (pc/golos-bridge/test_golos_bridge.py) on Linux
+#   windows   the installer on a Windows runner without Ollama and without downloads (-SkipOllama -NoPull
+#             -NoFirewall): PowerShell parses it, it sets up the bridge and the desktop shortcut, the bridge answers
+#             401 to a wrong code over HTTPS; the bridge tests on Windows' Python
+#   bench     the model comparison stand (bench/compare_models.py, K31) with every request through golos-bridge, as the
+#             app's "My computer" sends it (pairing code, pinned certificate): qwen2.5:3b against qwen2.5:7b on the
+#             runner's CPU, compact instruction, and a check that Ollama is not reachable from the network
+# A bench job is a measurement: red only when the stand itself could not run.
+
+on:
+  push:
+    branches: ['golos/k37-*']
+    paths:
+      - 'pc/**'
+      - 'app/**'
+      - 'bench/compare_models.py'
+      - 'golos/e2e/agent/**'
+      - '.github/workflows/golos-k37-pc.yml'
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Ollama models, comma-separated
+        default: 'qwen2.5:3b,qwen2.5:7b'
+      bench:
+        description: Run the emulator bench (true/false)
+        default: 'true'
+
+concurrency:
+  group: golos-k37-pc-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Ollama (MIT, ollama/ollama), pinned as in golos-model-bench.yml; the archive is checked against GitHub's SHA-256 digest.
+  OLLAMA_VERSION: 'v0.12.11'
+
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Bridge tests
+        run: python3 -I -W ignore::ResourceWarning pc/golos-bridge/test_golos_bridge.py
+      - name: Stand self-test
+        run: python3 -I bench/test_compare_models.py
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: PowerShell parses the installer (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $errors = $null
+          $tokens = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\pc\install-golos-pc.ps1", [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count) { $errors | Format-List; exit 1 }
+          $bytes = [System.IO.File]::ReadAllBytes("$PWD\pc\install-golos-pc.ps1")
+          if ($bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) { throw "install-golos-pc.ps1 lost its UTF-8 BOM" }
+          if ((Get-Content -Raw pc\golos-pc.bat) -notmatch "`r`n") { throw "golos-pc.bat is not CRLF" }
+          "parsed: $($tokens.Count) tokens, no errors"
+      - name: Bridge tests on Windows
+        run: python -I pc/golos-bridge/test_golos_bridge.py
+      # This step runs in PowerShell 7 (reads the step's script as UTF-8); the installer itself in Windows PowerShell 5.1,
+      # as a double click on golos-pc.bat does.
+      - name: Install without Ollama, downloads or firewall
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File pc\install-golos-pc.ps1 -Unattended -SkipOllama -NoPull -NoFirewall
+          if ($LASTEXITCODE -ne 0) { throw "installer exit $LASTEXITCODE" }
+          $desktop = [Environment]::GetFolderPath("Desktop")
+          $lnk = Join-Path $desktop "ГОЛОС ПК.lnk"
+          Get-ChildItem $desktop -Filter *.lnk | ForEach-Object { "desktop: $($_.Name)" }
+          if (-not (Test-Path $lnk)) { throw "no desktop shortcut $lnk" }
+          # WScript.Shell reads only paths in the system code page (en-US here): read a copy under an ASCII name.
+          $copy = Join-Path $env:RUNNER_TEMP "golos-pc-check.lnk"
+          Copy-Item -LiteralPath $lnk -Destination $copy -Force
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($copy)
+          "shortcut $lnk -> $($s.TargetPath), icon $($s.IconLocation)"
+          if ($s.TargetPath -notmatch "GOLOS-PC\\golos-pc\.bat$") { throw "the shortcut does not start golos-pc.bat" }
+          if ($s.IconLocation -notmatch "golos-pc\.ico") { throw "the shortcut has no GOLOS PC icon" }
+          foreach ($f in "golos_bridge.py", "golos-pc.ico", "golos-pc.bat", "install-golos-pc.ps1", "python.txt", "installed.txt") {
+            if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "GOLOS-PC\$f"))) { throw "missing $f" }
+          }
+          foreach ($f in "config.json", "cert.pem", "key.pem") {
+            if (-not (Test-Path (Join-Path $env:APPDATA "GOLOS-PC\$f"))) { throw "missing profile file $f" }
+          }
+          if ([Environment]::GetEnvironmentVariable("OLLAMA_HOST", "User") -ne "127.0.0.1:11434") { throw "OLLAMA_HOST not set to loopback" }
+          "installed"
+      - name: The installed bridge refuses a wrong code
+        shell: pwsh
+        run: |
+          $py = (Get-Content "$env:LOCALAPPDATA\GOLOS-PC\python.txt" | Select-Object -First 1).Trim()
+          $bridge = Start-Process $py -ArgumentList @("$env:LOCALAPPDATA\GOLOS-PC\golos_bridge.py", "serve", "--quiet") -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          $code = & $py -c "import json,os; print(json.load(open(os.path.join(os.environ['APPDATA'],'GOLOS-PC','config.json')))['code'])"
+          & $py -c @"
+          import http.client, ssl, sys
+          ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+          def get(auth):
+              c = http.client.HTTPSConnection('127.0.0.1', 11500, context=ctx, timeout=10)
+              c.request('GET', '/golos/health', headers={'Authorization': auth} if auth else {})
+              s = c.getresponse().status; c.close(); return s
+          r = (get(None), get('Bearer AAAAAAAAAAAAAAAAAAAA'), get('Bearer $code'))
+          print('no code, wrong code, right code:', r)
+          sys.exit(0 if r == (401, 401, 200) else 1)
+          "@
+          $rc = $LASTEXITCODE
+          Stop-Process -Id $bridge.Id -Force
+          exit $rc
+
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+      bench: ${{ steps.m.outputs.bench }}
+    steps:
+      - id: m
+        env:
+          MODELS: ${{ inputs.models || 'qwen2.5:3b,qwen2.5:7b' }}
+          BENCH: ${{ inputs.bench || 'true' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          models = [m.strip() for m in os.environ["MODELS"].split(",") if re.fullmatch(r"[A-Za-z0-9._:/-]+", m.strip())]
+          print("matrix=" + json.dumps({"include": [{"model": m} for m in models]}))
+          print("bench=" + ("true" if os.environ["BENCH"] == "true" else "false"))
+          PY
+
+  bench:
+    needs: [plan, bridge]
+    if: needs.plan.outputs.bench == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: bench ${{ matrix.model }} via golos-bridge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Debug build with the action journal
+        run: |
+          ./gradlew assembleDebug -Pgolos.trace=true --console=plain
+          mkdir -p out
+          cp "$(ls app/build/outputs/apk/debug/*.apk | head -1)" out/GOLOS-debug-trace.apk
+          ./gradlew --stop
+
+      - name: Install Ollama (pinned version, SHA-256 checked)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ver="$OLLAMA_VERSION"
+          for asset in ollama-linux-amd64.tgz ollama-linux-amd64.tar.zst; do
+            digest=$(gh api "repos/ollama/ollama/releases/tags/${ver}" --jq ".assets[] | select(.name == \"$asset\") | .digest // \"\"")
+            [ -n "$digest" ] && break
+          done
+          echo "asset $asset, GitHub digest: ${digest:-none}"
+          test -n "$digest"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$asset" "https://github.com/ollama/ollama/releases/download/${ver}/$asset"
+          echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ollama"
+          case "$asset" in
+            *.tgz) tar -C "$RUNNER_TEMP/ollama" -xzf "$RUNNER_TEMP/$asset" ;;
+            *) tar -C "$RUNNER_TEMP/ollama" --use-compress-program=unzstd -xf "$RUNNER_TEMP/$asset" ;;
+          esac
+          rm -f "$RUNNER_TEMP/$asset"
+          echo "$RUNNER_TEMP/ollama/bin" >> "$GITHUB_PATH"
+          echo "OLLAMA_USED=$ver" >> "$GITHUB_ENV"
+
+      - name: Ollama on loopback only, the model, golos-bridge in front
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          # As the installer sets it on Windows: Ollama on 127.0.0.1 only. The 7B model with the emulator needs the
+          # smaller cache (flash attention, 8-bit KV); 3b keeps K31's settings so its numbers compare.
+          case "$MODEL" in
+            qwen2.5:3b) ;;
+            *) export OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0; echo "flash attention, KV cache q8_0" ;;
+          esac
+          OLLAMA_HOST=127.0.0.1:11434 OLLAMA_CONTEXT_LENGTH=32768 OLLAMA_NUM_PARALLEL=1 OLLAMA_KEEP_ALIVE=-1 \
+            nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 2; done
+          ollama pull "$MODEL"
+          ollama show "$MODEL" | head -20
+          # The bridge, set up as the installer does (code and certificate in the profile folder), on every address.
+          python3 -I pc/golos-bridge/golos_bridge.py init --model "$MODEL"
+          nohup python3 -I pc/golos-bridge/golos_bridge.py serve > "$RUNNER_TEMP/bridge.log" 2>&1 &
+          sleep 3
+          code=$(python3 -I -c "import json,os; print(json.load(open(os.path.expanduser('~/.config/golos-pc/config.json')))['code'])")
+          echo "::add-mask::$code"
+          echo "PC_CODE=$code" >> "$GITHUB_ENV"
+          time curl -fsS http://127.0.0.1:11434/api/generate -d "{\"model\":\"$MODEL\",\"prompt\":\"ok\",\"stream\":false}" | head -c 200; echo
+
+      - name: 'Check: Ollama is not visible from the network, the bridge wants the code'
+        run: |
+          set +e -uo pipefail
+          lan=$(python3 -I -c "import sys; sys.path.insert(0,'pc/golos-bridge'); import golos_bridge as g; print((g.lan_addresses() or [''])[0])")
+          echo "runner address: ${lan:-none}"
+          test -n "$lan" || exit 1
+          if curl -sS -m 5 "http://$lan:11434/api/version"; then echo "FAIL: Ollama answers on $lan:11434"; exit 1; fi
+          echo "ok: Ollama does not answer on $lan:11434"
+          # The bridge from the runner's network address, with Python's TLS client as the app does it (no trust, any name).
+          LAN="$lan" python3 -I - <<'PY' | tee "$RUNNER_TEMP/exposure.txt"
+          import http.client, os, ssl, sys
+          lan, code = os.environ["LAN"], os.environ["PC_CODE"]
+          ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+          def status(auth):
+              try:
+                  c = http.client.HTTPSConnection(lan, 11500, context=ctx, timeout=15)
+                  c.request("GET", "/v1/models", headers={"Authorization": auth} if auth else {})
+                  r = c.getresponse(); r.read(); c.close(); return r.status
+              except Exception as e:
+                  return repr(e)
+          def plain():
+              try:
+                  c = http.client.HTTPConnection(lan, 11500, timeout=10); c.request("GET", "/v1/models"); return c.getresponse().status
+              except Exception as e:
+                  return "no answer (" + type(e).__name__ + ")"
+          got = (status(None), status("Bearer AAAAAAAAAAAAAAAAAAAA"), status("Bearer " + code), plain())
+          print(f"bridge on {lan}:11500 - no code: {got[0]}, wrong code: {got[1]}, right code: {got[2]}, plain http: {got[3]}")
+          sys.exit(0 if got[:3] == (401, 401, 200) and got[3] != 200 else 1)
+          PY
+          rc=$?
+          [ $rc = 0 ] || { echo "bridge log:"; cat "$RUNNER_TEMP/bridge.log"; }
+          {
+            echo "### Exposure check (${{ matrix.model }})"
+            echo "- Ollama on $lan:11434 from the network: no answer"
+            echo "- $(cat "$RUNNER_TEMP/exposure.txt")"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator run, model bench through golos-bridge (API 34, x86_64)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 2
+          ram-size: 4096M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          disable-spellchecker: true
+          script: bash golos/e2e/agent/run_agent.sh out/GOLOS-debug-trace.apk bench-out compare --models ${{ matrix.model }} --modes compact --base https://10.0.2.2:11500/ --pc-code "$PC_CODE" --minutes 12 --request-minutes 25 --warmup-minutes 45
+
+      - name: Table
+        if: always()
+        run: |
+          mkdir -p bench-out
+          cp "$RUNNER_TEMP/ollama.log" bench-out/ollama.log 2>/dev/null || true
+          cp "$RUNNER_TEMP/exposure.txt" bench-out/exposure.txt 2>/dev/null || true
+          # The bridge log has times, addresses, paths and statuses only (no bodies, no code).
+          cp "$RUNNER_TEMP/bridge.log" bench-out/bridge.log 2>/dev/null || true
+          grep -c '" 200 ' bench-out/bridge.log 2>/dev/null | sed 's/^/bridge requests answered 200: /' || true
+          cat bench-out/compare/COMPARE.md 2>/dev/null || echo "no table"
+          cat bench-out/compare/COMPARE.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Artifact name
+        if: always()
+        id: name
+        env:
+          COMBO: ${{ matrix.model }}-bridge
+        run: echo "name=GOLOS-pc-bench-$(echo "$COMBO" | tr -c 'A-Za-z0-9._\n-' '_')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload journals and table
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.name.outputs.name }}-${{ github.run_number }}
+          path: bench-out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  merge:
+    needs: bench
+    if: always() && needs.bench.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: One table for both models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          mkdir -p parts
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'GOLOS-pc-bench-*' --dir parts || true
+          python3 -I bench/compare_models.py --merge parts --out compare | tee compare.txt
+          cat compare/COMPARE.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Upload the merged table
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GOLOS-pc-bench-merged-${{ github.run_number }}
+          path: compare/
+          if-no-files-found: warn
+          retention-days: 30

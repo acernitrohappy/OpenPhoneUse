@@ -19,6 +19,11 @@ sent SMS, settings values, the screens the engine read), not taken from the mode
     # merge the result folders of several runs (CI jobs) into one table
     python bench/compare_models.py --merge out1 out2 ... --out compare
 
+    # GOLOS K37: the model through golos-bridge (pc/golos-bridge), as the app's "My computer" reaches it: the app pairs
+    # with the code (HMAC proof, pinned certificate, home network only) and sends every request with it
+    python bench/compare_models.py --models qwen2.5:7b --modes compact --pc-code ABCD-EFGH-JKLM-NPQR-STUV \
+        --base https://10.0.2.2:11500/
+
 Tasks: s1-s8 are the agent e2e scenarios 1-8 (golos/e2e/agent, K22) in free wording; n1-n5 are new multi-step
 tasks written for this stand (they are not among the examples of either prompt). Statuses:
   solved (решено)     the end state is on the device
@@ -408,9 +413,16 @@ TASKS = [
 # ----------------------------------------------------------------------------------------------------------------
 # running
 
+# GOLOS K37: the pairing code of golos-bridge; set = every run goes through the bridge ("pc" hook), not to Ollama.
+PC_CODE = None
+
+
 def start(sc, base, model, mode, task, timeout_min):
     e2e.adb("logcat", "-c")
-    e2e.hook("bridge", base=base, model=model, strip_effort="false", prompt=mode, timeout_min=str(timeout_min))
+    if PC_CODE:
+        e2e.hook("pc", base=base, code=PC_CODE, model=model, prompt=mode, timeout_min=str(timeout_min))
+    else:
+        e2e.hook("bridge", base=base, model=model, strip_effort="false", prompt=mode, timeout_min=str(timeout_min))
     if not sc.wait_event("loaded", 30):
         sc.check("hook loaded the model", False, "no 'loaded' in the journal", kind="harness")
         return False
@@ -647,7 +659,11 @@ def main(argv):
     p.add_argument("--prepare", action="store_true", help="install --apk and turn the service on first")
     p.add_argument("--apk", default=None)
     p.add_argument("--merge", nargs="+", default=None, help="result folders to merge into --out")
+    p.add_argument("--pc-code", default=None, help="GOLOS K37: golos-bridge's pairing code; --base is then the bridge "
+                   "(https://10.0.2.2:11500/ from the emulator)")
     args = p.parse_args(argv[1:])
+    global PC_CODE
+    PC_CODE = args.pc_code
 
     if args.merge:
         return merge(args.merge, args.out or "compare")
@@ -659,12 +675,16 @@ def main(argv):
     emulator = is_emulator()
     if args.phone:
         print(e2e.adb("reverse", "tcp:11434", "tcp:11434"), flush=True)
-    base = args.base or ("http://10.0.2.2:11434/v1/" if emulator and not args.phone else "http://127.0.0.1:11434/v1/")
+    if PC_CODE:
+        base = args.base or "https://10.0.2.2:11500/"
+    else:
+        base = args.base or ("http://10.0.2.2:11434/v1/" if emulator and not args.phone else "http://127.0.0.1:11434/v1/")
     v = e2e.discover()
     v.update({"SMS_TEXT": e2e.SMS_TEXT, "SMS_TEXT_PART": e2e.SMS_TEXT_PART})
     tasks, skipped = chosen_tasks(args, emulator)
     device = f"{e2e.sh('getprop ro.product.model').strip()}, Android {e2e.sh('getprop ro.build.version.release').strip()}"
-    meta = [f"Устройство: {device} ({'эмулятор' if emulator else 'телефон'}); сервер модели: {base}",
+    via = " через golos-bridge (спаривание кодом, HTTPS с закреплённым сертификатом)" if PC_CODE else ""
+    meta = [f"Устройство: {device} ({'эмулятор' if emulator else 'телефон'}); сервер модели: {base}{via}",
             f"Задачи: {', '.join(t[0] for t in tasks)}; пропущены: {', '.join(f'{s} ({why})' for s, why in skipped) or 'нет'}",
             f"Предел на задачу: {args.minutes:g} мин; на запрос к модели: {args.request_minutes} мин"]
     if os.environ.get("OLLAMA_USED"):

@@ -402,7 +402,9 @@ class AgentRunner(
 
         try {
             // The provider is chosen first: it decides which conversation this run continues (K09, ModelSwitch).
-            val backend = resolveBackend()
+            // GOLOS K37: the paired computer when it answers now, else the settings' own backend (with a line why).
+            val backend = resolveBackend().let { own -> PcBrain.forRun(settings, http, own) { st.notice = PcBrain.join(st.notice, it) } }
+            val pcNotice = st.notice
             // Privacy (K08): a cloud provider only with "Allow the cloud model" on, and never for a routine whose
             // prompt quotes a notification or a calendar event. Nothing goes to the model before this is checked.
             val refusal = if (backend == null) null else PrivacyPolicy.refusal(backend.mode, settings.cloudAllowed.first(), routine?.thirdParty == true)
@@ -413,6 +415,7 @@ class AgentRunner(
                 title = Attachment.title(text, attachments, TITLE_CHARS),
             )
             if (start.left != null) st.notice = ModelSwitch.NEW_CONVERSATION
+            if (pcNotice != null) st.notice = PcBrain.join(pcNotice, st.notice) // K37: why not the computer, kept too
             val firstId = start.conversationId
             st.conversation = firstId
             _activeConversation.value = firstId
@@ -538,7 +541,8 @@ class AgentRunner(
                 onStop = { stop() },
                 locked = listening::locked,
             )
-            val cloudModel = if (onPhone) null else CloudModel("${ModelProviders.label(backend.mode)} (${options.model})") { settings.cloudAllowed.first() }
+            val cloudLabel = (backend as? PcBackend)?.let { "${PcBrain.LABEL} (${it.pairing.model})" } ?: "${ModelProviders.label(backend.mode)} (${options.model})"
+            val cloudModel = if (onPhone) null else CloudModel(cloudLabel) { settings.cloudAllowed.first() }
             val loop = AgentLoop(
                 model,
                 ToolExecutor(
