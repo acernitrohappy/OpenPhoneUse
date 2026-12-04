@@ -74,6 +74,7 @@ import com.phoneuse.i18n.Lang
 import com.phoneuse.i18n.tr
 import com.phoneuse.model.local.LocalModel
 import com.phoneuse.model.manager.DeviceProfile
+import com.phoneuse.model.manager.ModelCatalog
 import com.phoneuse.model.manager.ModelManager
 import com.phoneuse.model.manager.ModelSizes
 import com.phoneuse.ui.settings.AppLanguageChoice
@@ -369,7 +370,11 @@ private fun ModelStep(facts: SetupFacts, onOpen: () -> Unit, onUsePhone: () -> U
 
 @Composable
 private fun VoiceStep(facts: SetupFacts, onOpen: () -> Unit) {
+    val context = LocalContext.current
+    // GOLOS K41: on phones with 8 GB or more, GigaAM is suggested too (accurate second pass after Vosk).
+    val ramGb = remember { runCatching { DeviceProfile.read(context).ramGb }.getOrDefault(0) }
     Body(tr("To understand speech without the internet, GOLOS needs a voice model: Vosk small-ru, 24 MB. Download it in the model manager under Speech recognition.", "인터넷 없이 말을 알아들으려면 음성 모델이 필요해요: Vosk small-ru, 24 MB. 모델 관리의 음성 인식에서 내려받으세요."))
+    FirstRun.accurateSpeechAdvice(ramGb, ModelCatalog.STT_GIGAAM_RU.sizeBytes?.let(ModelSizes::format))?.let { Body(it) }
     StatusLine(facts.voiceLocal, if (facts.voiceLocal) tr("GOLOS understands speech on the phone", "GOLOS가 휴대폰에서 말을 알아들어요") else tr("no voice model yet", "아직 음성 모델이 없어요"))
     OpenButton(onOpen)
 }

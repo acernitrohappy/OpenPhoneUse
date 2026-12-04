@@ -5,3 +5,5 @@ sherpa-onnx-core==2.0.3
 numpy==2.5.5
 soundfile==0.14.0
 num2words==0.5.14
+# GOLOS K41: reads the Golos test Parquet file (Apache-2.0).
+pyarrow==26.0.1

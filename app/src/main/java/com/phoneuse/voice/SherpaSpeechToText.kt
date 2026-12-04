@@ -22,6 +22,11 @@ import com.k2fsa.sherpa.onnx.OnlineStream
  * (Settings "Only local voice", GOLOS K13) the session ends with [VoiceError.NEEDS_MODEL] and nothing else listens.
  * Called on the main thread; the microphone and the model run on a worker thread, events come back on main
  * ([onMain]). [load] and [onMain] are replaced in JVM tests.
+ *
+ * GOLOS K41, two passes: when [secondPass] gives one for the session's language (GigaAM downloaded and Settings →
+ * Voice → Recognition allows it), the phrase's audio is also kept in memory ([PhraseAudio]) and, once the phrase has
+ * ended, heard again by it ([SecondPass]); its text is the result, or this model's own when the second pass is not
+ * there in time. The partial text on screen is always this model's, so the answer to speaking stays instant.
  */
 class SherpaSpeechToText internal constructor(
     private val micAllowed: () -> Boolean,
@@ -30,12 +35,15 @@ class SherpaSpeechToText internal constructor(
     private val onBroken: (LocalVoiceModel) -> Unit,
     private val load: (SttModel) -> OnlineRecognizer,
     private val onMain: (() -> Unit) -> Unit,
+    /** The second pass for a session's language, or null (GOLOS K41). */
+    private val secondPass: (String) -> SecondPass? = { null },
 ) : SpeechToText {
     constructor(
         context: Context,
         model: SttModel,
         fallback: (() -> SpeechToText)?,
         onBroken: (LocalVoiceModel) -> Unit,
+        secondPass: (String) -> SecondPass? = { null },
     ) : this(
         micAllowed = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
         model = model,
@@ -43,6 +51,7 @@ class SherpaSpeechToText internal constructor(
         onBroken = onBroken,
         load = SherpaModels::recognizer,
         onMain = onMainThread(),
+        secondPass = secondPass,
     )
 
     /** Bumped by every start, cancel and release, so a worker from an older session stops and stays quiet. */
@@ -95,6 +104,9 @@ class SherpaSpeechToText internal constructor(
             onMain { useFallback(id, languageTag, listener) }
             return
         }
+        // GOLOS K41: the second pass starts loading now, so it is ready when the phrase ends.
+        val pass = runCatching { secondPass(languageTag) }.getOrNull()?.also { it.prepare() }
+        val audio = pass?.let { PhraseAudio() }
         val record = openMicrophone() ?: run {
             post(id) { listener.onError(VoiceError.AUDIO) }
             return
@@ -107,7 +119,7 @@ class SherpaSpeechToText internal constructor(
                 return
             }
             post(id) { listener.onReady() }
-            val outcome = hear(id, recognizer, stream, record, listener)
+            val outcome = hear(id, recognizer, stream, record, listener, audio)
             record.stop()
             if (outcome == Outcome.CANCELLED || id != session) return
             if (outcome == Outcome.FAILED) {
@@ -119,7 +131,17 @@ class SherpaSpeechToText internal constructor(
             stream.acceptWaveform(FloatArray(SherpaAudio.TAIL_PADDING), SherpaAudio.SAMPLE_RATE)
             stream.inputFinished()
             while (recognizer.isReady(stream)) recognizer.decode(stream)
-            val text = recognizer.getResult(stream).text.trim()
+            val streamed = recognizer.getResult(stream).text.trim()
+            // Nothing streamed: nothing was said, and the second pass is not asked to find words in the noise.
+            val text = if (pass != null && audio != null && streamed.isNotEmpty() && id == session) {
+                val t0 = SystemClock.elapsedRealtime()
+                val refined = pass.refine(audio, streamed)
+                // For the check on the phone (K41): which text was taken and how long the user waited; never the words.
+                runCatching { Log.i(TAG, "second pass: ${refined.source} after ${SystemClock.elapsedRealtime() - t0} ms, ${audio.sampleCount / 16} ms of speech") }
+                refined.text
+            } else {
+                streamed
+            }
             post(id) { listener.onResults(listOfNotNull(text.takeIf { it.isNotEmpty() })) }
         } catch (t: Throwable) {
             warn("local speech recognition failed", t)
@@ -139,6 +161,7 @@ class SherpaSpeechToText internal constructor(
         stream: OnlineStream,
         record: AudioRecord,
         listener: SpeechToText.Listener,
+        audio: PhraseAudio?,
     ): Outcome {
         val pcm = ShortArray(SherpaAudio.CHUNK)
         val started = SystemClock.elapsedRealtime()
@@ -154,6 +177,7 @@ class SherpaSpeechToText internal constructor(
             val level = SherpaAudio.levelDb(samples)
             post(id) { listener.onLevel(level) }
             stream.acceptWaveform(samples, SherpaAudio.SAMPLE_RATE)
+            audio?.append(samples)
             while (recognizer.isReady(stream)) recognizer.decode(stream)
             val text = recognizer.getResult(stream).text.trim()
             if (text != shown && text.isNotEmpty()) {

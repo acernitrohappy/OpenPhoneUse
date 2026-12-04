@@ -21,6 +21,23 @@ class NormalizeTest(unittest.TestCase):
         self.assertEqual(textnorm.normalize("через 20 минут"), "через двадцать минут")
 
 
+    def test_brands_in_latin_and_cyrillic_are_one_word(self):
+        self.assertEqual(textnorm.normalize("Открой WhatsApp!"), "открой вотсап")
+        self.assertEqual(textnorm.normalize("открой ватсап"), "открой вотсап")
+        self.assertEqual(textnorm.normalize("включи Wi-Fi"), "включи вайфай")
+        self.assertEqual(textnorm.normalize("включи вай фай"), "включи вайфай")
+        self.assertEqual(textnorm.normalize("открой Google Maps"), "открой гугл мапс")
+        # Only whole words: "инстанция" is not "инста".
+        self.assertEqual(textnorm.normalize("инстанция"), "инстанция")
+
+    @unittest.skipIf(textnorm.num2words is None, "num2words not installed")
+    def test_phone_number_groups_become_words(self):
+        self.assertEqual(
+            textnorm.normalize("+375 29 123-45-67"),
+            "триста семьдесят пять двадцать девять сто двадцать три сорок пять шестьдесят семь",
+        )
+
+
 class RatesTest(unittest.TestCase):
     def test_exact(self):
         c = textnorm.counts("открой телеграм", "Открой Телеграм.")

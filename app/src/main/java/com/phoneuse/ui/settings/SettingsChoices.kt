@@ -9,9 +9,10 @@ import com.phoneuse.app.QuietHours
 import com.phoneuse.app.ScreenContent
 import com.phoneuse.app.UnfoldedLayout
 import com.phoneuse.app.VoiceLanguage
+import com.phoneuse.voice.RecognitionMode
 
 /** The settings that open a choice dialog. */
-enum class Choice { RETENTION, ASSIST, SPEED, SUMMARY, QUIET, FONT, UNFOLDED, VOICE, SCREEN, LANGUAGE, INSTRUCTION }
+enum class Choice { RETENTION, ASSIST, SPEED, SUMMARY, QUIET, FONT, UNFOLDED, VOICE, SCREEN, LANGUAGE, INSTRUCTION, RECOGNITION }
 
 val RETENTION_LABELS get() = listOf(30 to tr("30 days", "30일"), 90 to tr("90 days", "90일"), 365 to tr("1 year", "1년"), 0 to tr("Forever", "무기한"))
 val ASSIST_LABELS get() = listOf(AssistAction.SUGGEST to tr("Ideas for this screen", "이 화면으로 할 일"), AssistAction.TYPE to tr("Talk right away", "바로 말하기"))
@@ -24,6 +25,12 @@ val INSTRUCTION_LABELS get() = listOf(
     InstructionMode.AUTO to tr("Auto", "자동"),
     InstructionMode.COMPACT to tr("Compact", "간단히"),
     InstructionMode.FULL to tr("Full", "전체"),
+)
+/** GOLOS K41: Settings → Voice → Recognition (voice/RecognitionMode). */
+val RECOGNITION_LABELS get() = listOf(
+    RecognitionMode.AUTO to tr("Auto", "자동"),
+    RecognitionMode.FAST to tr("Fast (Vosk)", "빠르게 (Vosk)"),
+    RecognitionMode.ACCURATE to tr("Accurate (GigaAM)", "정확하게 (GigaAM)"),
 )
 val SCREEN_LABELS get() = listOf(ScreenContent.ALL to tr("Everything", "전부"), ScreenContent.TEXT_ONLY to tr("Text only", "글자만"))
 

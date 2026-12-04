@@ -2,6 +2,7 @@ package com.phoneuse.ui.home
 
 import android.content.Context
 import com.phoneuse.i18n.tr
+import com.phoneuse.voice.SpeechPolicy
 
 /** GOLOS K36: the steps of the first-run setup, in order. */
 enum class SetupStep { LANGUAGE, MODEL, VOICE, ACCESSIBILITY, NOTIFICATIONS, MICROPHONE, CHECK }
@@ -124,6 +125,19 @@ object FirstRun {
         return tr(
             "Your phone has $ramGb GB of memory. We suggest $what: downloaded once, then it works without the internet.",
             "이 휴대폰의 메모리는 $ramGb GB예요. $what 을(를) 추천해요. 한 번 내려받으면 인터넷 없이 작동해요.",
+        )
+    }
+
+    /**
+     * GOLOS K41: the voice step's second suggestion, on phones with enough memory only ([SpeechPolicy.offerAccurate]);
+     * null on the others, which get Vosk alone.
+     */
+    fun accurateSpeechAdvice(ramGb: Int, size: String?): String? {
+        if (!SpeechPolicy.offerAccurate(ramGb)) return null
+        val what = if (size == null) "GigaAM" else "GigaAM ($size)"
+        return tr(
+            "Your phone has $ramGb GB of memory, so it can also hear accurately: download $what too. Vosk shows the words as you speak, then GigaAM hears the whole phrase again, with about half the mistakes.",
+            "이 휴대폰의 메모리는 $ramGb GB라서 더 정확하게 들을 수도 있어요: $what 도 내려받으세요. 말하는 동안 Vosk가 글자를 보여 주고, 그다음 GigaAM이 문장 전체를 다시 들어 실수가 절반쯤으로 줄어요.",
         )
     }
 }

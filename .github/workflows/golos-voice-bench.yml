@@ -3,11 +3,13 @@ name: GOLOS voice bench
 # GOLOS K32: compares on-device speech recognition (accuracy WER/CER, speed RTF, size, memory) and speech synthesis
 # (speed RTF, size, intelligibility) engines of sherpa-onnx on Russian, and makes voice samples to listen to.
 # Models are k2-fsa/sherpa-onnx release assets checked against the SHA-256 in bench/voice/engines.json; test speech
-# is FLEURS ru (CC-BY-4.0). Uses no secrets. Runs by hand and on pushes to the K32 branch.
+# is FLEURS ru (CC-BY-4.0); GOLOS K41 adds Golos crowd test (SberDevices, real requests to a voice assistant, clean
+# and at 10-15 dB SNR), synthetic commands, and the app's two-pass scheme (Vosk streaming -> GigaAM on the phrase).
+# Uses no secrets. Runs by hand and on pushes to the K32 and K41 branches.
 
 on:
   push:
-    branches: ['golos/k32-golos-dvizhki']
+    branches: ['golos/k32-golos-dvizhki', 'golos/k41-gigaam']
     paths:
       - 'bench/voice/**'
       - '.github/workflows/golos-voice-bench.yml'
@@ -59,7 +61,7 @@ jobs:
           . "$RUNNER_TEMP/venv/bin/activate"
           python3 -I bench/voice/fetch.py --models "$MODELS" --only "$ONLY"
 
-      - name: Test speech (FLEURS ru + synthetic commands)
+      - name: Test speech (FLEURS ru + Golos + synthetic commands)
         run: |
           . "$RUNNER_TEMP/venv/bin/activate"
           python3 -I bench/voice/dataset.py --models "$MODELS" --work "$WORK"
@@ -69,8 +71,9 @@ jobs:
           set -euo pipefail
           . "$RUNNER_TEMP/venv/bin/activate"
           python3 -I bench/voice/run.py --models "$MODELS" --work "$WORK" --out "$OUT" --only "$ONLY"
-          cp bench/voice/engines.json bench/voice/data.json bench/voice/commands.txt "$OUT/"
+          cp bench/voice/engines.json bench/voice/data.json bench/voice/commands-k41.txt "$OUT/"
           cp "$WORK/data/fleurs-info.json" "$OUT/" || true
+          # Only the synthetic commands: Golos audio is used for measuring, not passed on.
           mkdir -p "$OUT/commands-audio" && cp "$WORK"/data/commands/*.wav "$OUT/commands-audio/"
           cat "$OUT/REPORT.md" >> "$GITHUB_STEP_SUMMARY"
 

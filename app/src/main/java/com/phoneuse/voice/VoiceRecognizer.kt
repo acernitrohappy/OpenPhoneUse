@@ -37,7 +37,8 @@ class VoiceRecognizer(
     private val slot = RecognizerSlot(
         engines,
         systemAvailable = { systemEngine != VoiceEngine.Dialog },
-        local = { model, fallback -> SherpaSpeechToText(context, model, fallback = fallback, onBroken = engines::markBroken) },
+        // GOLOS K41: GigaAM hears the finished phrase again when it is downloaded and Settings allow it.
+        local = { model, fallback -> SherpaSpeechToText(context, model, fallback = fallback, onBroken = engines::markBroken, secondPass = engines::secondPass) },
         // While "Only local voice" is on, the one system recognizer allowed is the on-device one (K20).
         system = { SystemSpeechToText(context, if (engines.onlyLocal) VoiceEngine.OnDevice else systemEngine) },
     )

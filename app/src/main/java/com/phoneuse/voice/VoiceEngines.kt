@@ -5,6 +5,7 @@ import android.os.Build
 import android.speech.SpeechRecognizer
 import com.phoneuse.app.LocalVoiceOnly
 import com.phoneuse.i18n.tr
+import com.phoneuse.model.manager.DeviceProfile
 import java.io.File
 
 /**
@@ -19,11 +20,19 @@ import java.io.File
  * the caller says [needsModelMessage] instead. The one system engine allowed then is Android's on-device recognizer
  * ([onDeviceRecognizer], SpeechRecognizer.createOnDeviceSpeechRecognizer, API 31+), which by its contract never
  * leaves the phone; the caller then makes that one ([VoiceEngine.OnDevice]), never a named service.
+ *
+ * GOLOS K41: [secondPass] gives the second pass (GigaAM over the finished phrase) for a streaming local recognizer,
+ * when its model is under [root] and Settings → Voice → Recognition ([recognitionMode]) and the phone's memory
+ * ([ramGb]) call for it ([SpeechPolicy.useSecondPass]).
  */
 class VoiceEngines(
     private val root: File,
     // Before localOnly, which stays last: callers pass it as a trailing lambda.
     private val onDeviceRecognizer: () -> Boolean = { false },
+    private val recognitionMode: () -> RecognitionMode = { RecognitionMode.FAST },
+    private val ramGb: () -> Int = { 0 },
+    /** Makes the second pass for a model (the app's: GigaAM through sherpa-onnx; tests give fakes). */
+    private val makeSecondPass: (RefinerModel, onBroken: () -> Unit) -> SecondPass = { m, onBroken -> sherpaSecondPass(m, onBroken) },
     private val localOnly: () -> Boolean = { false },
 ) {
     sealed interface Choice {
@@ -104,6 +113,27 @@ class VoiceEngines(
         synchronized(broken) { broken += key(model) }
     }
 
+    /** The second pass in use, one per model (it keeps its worker thread and loaded recognizer). */
+    private var pass: Pair<String, SecondPass>? = null
+
+    /**
+     * The second pass for a phrase in [languageTag] (GOLOS K41), or null: no GigaAM model for that language, it
+     * failed before, or the setting and the phone's memory say "fast" ([SpeechPolicy.useSecondPass]).
+     */
+    fun secondPass(languageTag: String): SecondPass? {
+        val model = LocalVoiceModels.refiner(root, languageTag)
+        val mode = runCatching(recognitionMode).getOrDefault(RecognitionMode.AUTO)
+        val ram = runCatching(ramGb).getOrDefault(0)
+        if (model == null || !SpeechPolicy.useSecondPass(mode, ram, accurateInstalled = true)) return null
+        if (localUnlessBroken(model) == null) return null
+        val key = key(model)
+        synchronized(this) {
+            pass?.let { (k, p) -> if (k == key) return p }
+            pass?.second?.shutdown()
+            return makeSecondPass(model) { markBroken(model) }.also { pass = key to it }
+        }
+    }
+
     private fun localUnlessBroken(model: LocalVoiceModel): Choice.Local? =
         if (synchronized(broken) { key(model) in broken }) null else Choice.Local(model)
 
@@ -116,12 +146,36 @@ class VoiceEngines(
         /** The app's engines, with models under filesDir/[LocalVoiceModels.ROOT_DIR], following "Only local voice". */
         fun of(context: Context): VoiceEngines =
             instance ?: synchronized(this) {
-                instance ?: VoiceEngines(
-                    File(context.applicationContext.filesDir, LocalVoiceModels.ROOT_DIR),
-                    localOnly = LocalVoiceOnly::current,
-                    onDeviceRecognizer = { onDeviceAvailable(context.applicationContext) },
-                ).also { instance = it }
+                instance ?: context.applicationContext.let { app ->
+                    val modes = RecognitionModeStore(app)
+                    val ram by lazy { DeviceProfile.read(app).ramGb }
+                    VoiceEngines(
+                        File(app.filesDir, LocalVoiceModels.ROOT_DIR),
+                        localOnly = LocalVoiceOnly::current,
+                        onDeviceRecognizer = { onDeviceAvailable(app) },
+                        recognitionMode = { modes.mode },
+                        ramGb = { ram },
+                    )
+                }.also { instance = it }
             }
+
+        /** GigaAM through sherpa-onnx (SherpaModels), within [SecondPass.BUDGET_MS]. */
+        fun sherpaSecondPass(model: RefinerModel, onBroken: () -> Unit): SecondPass = SecondPass(
+            load = {
+                val recognizer = SherpaModels.refiner(model)
+                SecondPass.PhraseRecognizer { samples, rate ->
+                    val stream = recognizer.createStream()
+                    try {
+                        stream.acceptWaveform(samples, rate)
+                        recognizer.decode(stream)
+                        recognizer.getResult(stream).text
+                    } finally {
+                        stream.release()
+                    }
+                }
+            },
+            onBroken = onBroken,
+        )
 
         /** Whether Android's on-device recognizer is there (API 31+ and SpeechRecognizer says so). */
         fun onDeviceAvailable(context: Context): Boolean =

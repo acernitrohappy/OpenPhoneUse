@@ -159,6 +159,36 @@ object ModelCatalog {
     )
 
     /**
+     * GOLOS K41: accurate Russian speech recognition, the second pass: GigaAM v3 RNN-T (int8 encoder), by the
+     * GigaChat team (Sber), MIT, as sherpa-onnx packs it (a NeMo transducer). It does not stream: it hears the finished
+     * phrase again after Vosk (voice/SecondPass). About 229 MB on the phone and 400 MB of memory while it decodes,
+     * so it is offered on phones with 8 GB or more (voice/SpeechPolicy). WER 3.9% against Vosk small's 9.3% on
+     * FLEURS ru (GOLOS K32 bench); see the K41 report for the command sets. Size and SHA-256: GOLOS K32 bench
+     * (bench/voice/engines.json, measured on the downloaded archive 2026-12-03), checked again 2026-12-04.
+     */
+    val STT_GIGAAM_RU = CatalogModel(
+        id = "sherpa-stt-ru-gigaam-v3",
+        purpose = ModelPurpose.SPEECH_TO_TEXT,
+        title = "GigaAM v3",
+        languages = listOf("ru"),
+        fileName = "sherpa-onnx-nemo-transducer-giga-am-v3-russian-2025-12-16.tar.bz2",
+        sizeBytes = 167_388_020L,
+        url = SHERPA + "asr-models/sherpa-onnx-nemo-transducer-giga-am-v3-russian-2025-12-16.tar.bz2",
+        sha256 = "20a439491904b839f35eb8efaa3d99cbfaaad0c6dcba22d06ff218bb0056772d",
+        license = "MIT",
+        minRamGb = 8,
+        abis = ARM64,
+        source = "GOLOS K32 bench (bench/voice/engines.json, SHA-256 of the downloaded archive 2026-12-03), checked again 2026-12-04",
+        archive = ArchiveContents(
+            installDir = "voice_models/refine/ru",
+            files = listOf("tokens.txt", "encoder.int8.onnx", "decoder.onnx", "joiner.onnx"),
+            // The four files and LICENSE, as listed in the archive.
+            unpackedBytes = 229_344_179L,
+        ),
+        licenseUrl = "https://github.com/salute-developers/GigaAM/blob/main/LICENSE",
+    )
+
+    /**
      * The voice: Supertonic 3 (int8), by Supertone, 31 languages including ru, uk, bg, es and en. The weights are
      * under OpenRAIL-M (open, with limits on use), the sample code under MIT.
      */
@@ -193,7 +223,10 @@ object ModelCatalog {
     )
 
     /** The voice models; their files are laid out as voice/LocalVoiceModels reads them. */
-    val voice: List<CatalogModel> = listOf(STT_VOSK_RU, STT_TONE_RU, TTS_SUPERTONIC)
+    val voice: List<CatalogModel> = listOf(STT_VOSK_RU, STT_TONE_RU, STT_GIGAAM_RU, TTS_SUPERTONIC)
+
+    /** The accurate recognizers of the second pass (GOLOS K41): offered by memory, see voice/SpeechPolicy. */
+    val secondPass: List<CatalogModel> = listOf(STT_GIGAAM_RU)
 
     val all: List<CatalogModel> = listOf(GEMMA4_E2B, GEMMA4_E4B) + voice
 
