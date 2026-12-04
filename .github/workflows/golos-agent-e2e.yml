@@ -13,6 +13,7 @@ name: GOLOS agent e2e
 
 on:
   push:
+    # K39: the runner's "no brain" branch and the home screen changed, so its branches run these scenarios too.
     branches: ['golos/k22-*', 'golos/k34-*', 'golos/k35-*', 'golos/k36-*', 'golos/k38-*', 'golos/k39-*']
     # A report alone changes nothing under test.
     paths-ignore: ['golos/otchety/**']
