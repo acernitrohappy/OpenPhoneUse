@@ -77,8 +77,12 @@ jobs:
           $lnk = Join-Path $desktop "ГОЛОС ПК.lnk"
           Get-ChildItem $desktop -Filter *.lnk | ForEach-Object { "desktop: $($_.Name)" }
           if (-not (Test-Path $lnk)) { throw "no desktop shortcut $lnk" }
-          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+          # WScript.Shell reads only paths in the system code page (en-US here): read a copy under an ASCII name.
+          $copy = Join-Path $env:RUNNER_TEMP "golos-pc-check.lnk"
+          Copy-Item -LiteralPath $lnk -Destination $copy -Force
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut($copy)
           "shortcut $lnk -> $($s.TargetPath), icon $($s.IconLocation)"
+          if ($s.TargetPath -notmatch "GOLOS-PC\\golos-pc\.bat$") { throw "the shortcut does not start golos-pc.bat" }
           if ($s.IconLocation -notmatch "golos-pc\.ico") { throw "the shortcut has no GOLOS PC icon" }
           foreach ($f in "golos_bridge.py", "golos-pc.ico", "golos-pc.bat", "install-golos-pc.ps1", "python.txt", "installed.txt") {
             if (-not (Test-Path (Join-Path $env:LOCALAPPDATA "GOLOS-PC\$f"))) { throw "missing $f" }
