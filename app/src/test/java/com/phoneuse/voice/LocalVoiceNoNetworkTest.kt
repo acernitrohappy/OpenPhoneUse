@@ -18,6 +18,9 @@ class LocalVoiceNoNetworkTest {
         "SherpaAudio.kt",
         "LocalVoiceModels.kt",
         "VoiceEngines.kt",
+        // GOLOS K41: the second pass keeps the phrase's audio in memory only.
+        "SecondPass.kt",
+        "RecognitionMode.kt",
     )
 
     private val network = listOf(

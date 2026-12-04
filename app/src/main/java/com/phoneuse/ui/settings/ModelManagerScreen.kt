@@ -66,6 +66,7 @@ import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuSwitch
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.voice.SpeechPolicy
 import kotlinx.coroutines.launch
 
 /**
@@ -118,7 +119,19 @@ fun ModelManagerScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 ModelPurpose.TEXT_TO_SPEECH to tr("Voice", "음성"),
             )) {
                 Text(section, Modifier.padding(top = 6.dp).semantics { heading() }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text2)
-                for (model in ModelCatalog.all.filter { it.purpose == purpose }) {
+                // GOLOS K41: GigaAM only on phones with 8 GB or more (or when it is already here, to delete it).
+                val shown = remember(tick) {
+                    ModelCatalog.all.filter { m ->
+                        m.purpose == purpose && SpeechPolicy.listed(
+                            modelIsAccurate = m in ModelCatalog.secondPass,
+                            ramGb = profile.ramGb,
+                            onPhoneOrLoading = m in ModelCatalog.secondPass && runCatching {
+                                ModelManager.isReady(context, m) || ModelManager.downloader(context).partBytes(m) > 0
+                            }.getOrDefault(true),
+                        )
+                    }
+                }
+                for (model in shown) {
                     ModelCard(
                         model, profile,
                         recommended = model == recommendation.model,
@@ -437,6 +450,10 @@ private fun note(model: CatalogModel): String? = when (model.id) {
     ModelCatalog.GEMMA4_E4B.id -> tr("Smarter but slower. For phones with 12 GB of memory or more.", "더 똑똑하지만 느려요. 메모리 12GB 이상인 휴대폰용이에요.")
     ModelCatalog.STT_VOSK_RU.id -> tr("The main choice: small and fast. Writes lowercase text without punctuation.", "기본 선택: 작고 빨라요. 구두점 없이 소문자로 적어요.")
     ModelCatalog.STT_TONE_RU.id -> tr("More accurate, but larger and slower than Vosk.", "Vosk보다 정확하지만 더 크고 느려요.")
+    ModelCatalog.STT_GIGAAM_RU.id -> tr(
+        "Accurate: about half the mistakes of Vosk. Vosk shows the words as you speak, then GigaAM hears the whole phrase again. Needs Vosk or T-one. For phones with 8 GB of memory or more.",
+        "정확해요: Vosk보다 실수가 절반쯤이에요. 말하는 동안 Vosk가 글자를 보여 주고, 그다음 GigaAM이 문장 전체를 다시 들어요. Vosk나 T-one이 필요해요. 메모리 8GB 이상인 휴대폰용이에요.",
+    )
     ModelCatalog.TTS_SUPERTONIC.id -> tr("Speaks 31 languages, including Russian, Ukrainian, Bulgarian, Spanish and English.", "러시아어, 우크라이나어, 불가리아어, 스페인어, 영어 등 31개 언어로 말해요.")
     else -> if (!model.downloadable) tr("Will be added in a later version.", "다음 버전에서 추가돼요.") else null
 }

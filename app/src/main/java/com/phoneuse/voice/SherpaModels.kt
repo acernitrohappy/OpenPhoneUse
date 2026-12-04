@@ -2,6 +2,10 @@ package com.phoneuse.voice
 
 import com.k2fsa.sherpa.onnx.EndpointConfig
 import com.k2fsa.sherpa.onnx.FeatureConfig
+import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
@@ -22,6 +26,7 @@ object SherpaModels {
     private const val THREADS = 2
 
     private var recognizer: Pair<String, OnlineRecognizer>? = null
+    private var refiner: Pair<String, OfflineRecognizer>? = null
     private var tts: Pair<String, OfflineTts>? = null
 
     @Synchronized
@@ -31,6 +36,15 @@ object SherpaModels {
         // The one replaced is freed by its finalizer once no session uses it.
         recognizer = null
         return OnlineRecognizer(null, recognizerConfig(model)).also { recognizer = key to it }
+    }
+
+    /** The second-pass recognizer of whole phrases (GigaAM, GOLOS K41); kept like the streaming one. */
+    @Synchronized
+    fun refiner(model: RefinerModel): OfflineRecognizer {
+        val key = key(model)
+        refiner?.let { (k, r) -> if (k == key) return r }
+        refiner = null
+        return OfflineRecognizer(null, refinerConfig(model)).also { refiner = key to it }
     }
 
     @Synchronized
@@ -76,6 +90,23 @@ object SherpaModels {
             decodingMethod = "greedy_search",
         )
     }
+
+    // GigaAM v3 RNN-T as sherpa-onnx ships it: a NeMo transducer on 16 kHz audio (the bench, bench/voice, uses the same).
+    private fun refinerConfig(model: RefinerModel) = OfflineRecognizerConfig(
+        featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
+        modelConfig = OfflineModelConfig(
+            transducer = OfflineTransducerModelConfig(
+                encoder = model.encoder.absolutePath,
+                decoder = model.decoder.absolutePath,
+                joiner = model.joiner.absolutePath,
+            ),
+            tokens = model.tokens.absolutePath,
+            numThreads = THREADS,
+            provider = "cpu",
+            modelType = "nemo_transducer",
+        ),
+        decodingMethod = "greedy_search",
+    )
 
     private fun ttsConfig(model: TtsModel) = OfflineTtsConfig(
         model = OfflineTtsModelConfig(

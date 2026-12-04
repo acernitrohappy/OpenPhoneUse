@@ -10,14 +10,18 @@ import java.util.Locale
  * engine is used. Pure (java.io only), so it is tested on the JVM.
  *
  *     voice_models/
- *       stt/<language>/   one streaming recognizer per language (ISO 639-1, e.g. ru), see [SttModel]
- *       tts/              one multilingual voice, see [TtsModel]
+ *       stt/<language>/      one streaming recognizer per language (ISO 639-1, e.g. ru), see [SttModel]
+ *       refine/<language>/   an optional second-pass recognizer of whole phrases (GigaAM, GOLOS K41), see [RefinerModel]
+ *       tts/                 one multilingual voice, see [TtsModel]
  */
 object LocalVoiceModels {
     /** Under the app's filesDir. */
     const val ROOT_DIR = "voice_models"
     const val STT_DIR = "stt"
     const val TTS_DIR = "tts"
+
+    /** GOLOS K41: the second pass (a non-streaming recognizer that hears the finished phrase again). */
+    const val REFINE_DIR = "refine"
 
     const val TOKENS = "tokens.txt"
 
@@ -28,6 +32,11 @@ object LocalVoiceModels {
 
     /** Streaming T-one CTC (Russian): one model file and the tokens. */
     const val TONE_CTC_MODEL = "model.onnx"
+
+    /** NeMo transducer for whole phrases (GigaAM RNN-T): the encoder int8 or not, decoder and joiner as shipped. */
+    val NEMO_ENCODER = listOf("encoder.int8.onnx", "encoder.onnx")
+    val NEMO_DECODER = listOf("decoder.onnx", "decoder.int8.onnx")
+    val NEMO_JOINER = listOf("joiner.onnx", "joiner.int8.onnx")
 
     /** Supertonic 3 (int8), every file required. */
     val SUPERTONIC_FILES = listOf(
@@ -58,6 +67,18 @@ object LocalVoiceModels {
             .filter { sttIn(it, it.name) != null }
             .map { it.name }
             .toSet()
+
+    /** The second-pass recognizer for [language] under [root] (GOLOS K41), or null when there is none or it is unusable. */
+    fun refiner(root: File, language: String): RefinerModel? {
+        val code = languageCode(language) ?: return null
+        val dir = File(File(root, REFINE_DIR), code)
+        val tokens = File(dir, TOKENS)
+        if (!usable(tokens)) return null
+        val encoder = first(dir, NEMO_ENCODER) ?: return null
+        val decoder = first(dir, NEMO_DECODER) ?: return null
+        val joiner = first(dir, NEMO_JOINER) ?: return null
+        return RefinerModel(dir, code, tokens, encoder, decoder, joiner)
+    }
 
     /** The voice under [root], or null when unusable. */
     fun tts(root: File): TtsModel? {
@@ -127,6 +148,22 @@ data class SttModel(override val dir: File, val language: String, val tokens: Fi
             is Kind.Transducer -> listOf(kind.encoder, kind.decoder, kind.joiner)
             is Kind.ToneCtc -> listOf(kind.model)
         }
+}
+
+/**
+ * A recognizer of whole phrases for one [language] (GigaAM RNN-T, a NeMo transducer; GOLOS K41). It does not stream:
+ * it hears a finished phrase again after the streaming recognizer ([SttModel]) and its text replaces the streamed one
+ * (voice/SecondPass).
+ */
+data class RefinerModel(
+    override val dir: File,
+    val language: String,
+    val tokens: File,
+    val encoder: File,
+    val decoder: File,
+    val joiner: File,
+) : LocalVoiceModel {
+    override val files: List<File> get() = listOf(tokens, encoder, decoder, joiner)
 }
 
 /** A Supertonic voice that speaks [languages]. */

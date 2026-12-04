@@ -105,6 +105,7 @@ import com.phoneuse.ui.theme.PuSwitch
 import com.phoneuse.ui.theme.Segmented
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.home.Brain
+import com.phoneuse.voice.RecognitionModeStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -240,6 +241,9 @@ fun SettingsScreen(
     val readAloud by settings.readAloud.collectAsState(false)
     val voiceConfirm by settings.voiceConfirm.collectAsState(true)
     val localVoiceOnly by settings.localVoiceOnly.collectAsState(SettingsStore.LOCAL_VOICE_ONLY_DEFAULT)
+    // GOLOS K41: Voice → Recognition, kept in its own small preferences file (voice/RecognitionModeStore).
+    val recognitionStore = remember { RecognitionModeStore(context) }
+    var recognition by remember { mutableStateOf(recognitionStore.mode) }
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
     val instructionMode by settings.instructionMode.collectAsState(InstructionMode.AUTO)
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
@@ -353,8 +357,9 @@ fun SettingsScreen(
                     ),
                     localVoiceOnly,
                 ) { v -> scope.launch { settings.setLocalVoiceOnly(v) } }
-                // GOLOS K36: the voice models (Vosk, T-one, Supertonic) in the same model manager.
-                SubRow(tr("Voice models", "음성 모델"), tr("Vosk, T-one, Supertonic: on this phone", "Vosk, T-one, Supertonic: 이 휴대폰에서"), onClick = { modelManagerOpen = true })
+                ValueRow(tr("Recognition", "음성 인식"), label(RECOGNITION_LABELS, recognition), onClick = { choice = Choice.RECOGNITION })
+                // GOLOS K36: the voice models (Vosk, T-one, GigaAM, Supertonic) in the same model manager.
+                SubRow(tr("Voice models", "음성 모델"), tr("Vosk, T-one, GigaAM, Supertonic: on this phone", "Vosk, T-one, GigaAM, Supertonic: 이 휴대폰에서"), onClick = { modelManagerOpen = true })
             }
 
             Section(tr("Security and privacy", "보안과 개인정보"))
@@ -558,6 +563,16 @@ fun SettingsScreen(
             Choice.FONT -> ChoiceDialog(tr("Text size", "글자 크기"), FONT_LABELS, fontSize, close) { v -> scope.launch { settings.setFontSize(v) } }
             Choice.UNFOLDED -> ChoiceDialog(tr("On the unfolded screen", "펼친 화면에서"), UNFOLDED_LABELS, unfolded, close) { v -> scope.launch { settings.setUnfoldedLayout(v) } }
             Choice.VOICE -> ChoiceDialog(tr("Speak by voice", "음성으로 말하기"), VOICE_LABELS, voice, close) { v -> scope.launch { settings.setVoiceLanguage(v) } }
+            Choice.RECOGNITION -> ChoiceDialog(
+                tr("Recognition", "음성 인식"), RECOGNITION_LABELS, recognition, close,
+                note = tr(
+                    "Fast: Vosk writes the words as you speak. Accurate: Vosk shows the words, then GigaAM hears the whole phrase again, with about half the mistakes; if it is not done in 2.5 seconds, Vosk's text is used. GigaAM is downloaded in Voice models. Auto: accurate on phones with 8 GB of memory or more.",
+                    "빠르게: 말하는 동안 Vosk가 글자를 적어요. 정확하게: Vosk가 글자를 보여 준 뒤 GigaAM이 문장 전체를 다시 들어 실수가 절반쯤으로 줄어요. 2.5초 안에 끝나지 않으면 Vosk의 글자를 써요. GigaAM은 음성 모델에서 내려받아요. 자동: 메모리 8GB 이상인 휴대폰에서 정확하게.",
+                ),
+            ) { v ->
+                recognition = v
+                recognitionStore.mode = v
+            }
             Choice.LANGUAGE -> ChoiceDialog(tr("App language", "앱 언어"), AppLanguageChoice.OPTIONS, appLanguage, close) { v ->
                 appLanguage = v
                 scope.launch { settings.setAppLanguage(v) }
