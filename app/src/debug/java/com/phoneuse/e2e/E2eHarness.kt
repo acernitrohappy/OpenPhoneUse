@@ -50,6 +50,10 @@ import java.util.concurrent.TimeUnit
  *   pc      base=<https url> code=<pairing code> model=<name>  GOLOS K37: pairs with golos-bridge as the app does
  *           (Settings → My computer: HMAC proof, pinned certificate, home network only) and uses that client as the
  *           "local model"; takes prompt= and timeout_min= as bridge does
+ *   cloud   provider=openai|anthropic model=<id> key64=<base64 key>  GOLOS K42 model stand (bench/compare_models.py
+ *           --cloud, run by the owner by hand, never in CI): the app's own OpenAI / Claude client with the owner's key from
+ *           his environment stands in as the "local model" of the next runs; the key is kept in memory only, never
+ *           written to the journal or the settings; takes prompt= (default full) and timeout_min=
  *   hybrid  script64=<base64 JSON>  GOLOS K42: a second scripted model stands in for the cloud provider of the
  *           "Auto (hybrid)" brain, which is switched on (after load: the local one stays the phone's model)
  *   run     task64=<base64 text>    starts a task as if typed in a new conversation; its end and reply go to the journal
@@ -128,6 +132,23 @@ object E2eHarness {
                     }
                     else -> write(app, buildJsonObject { put("ev", "error"); put("message", "pc pairing failed: $r") })
                 }
+            }
+            "cloud" -> {
+                val provider = intent.getStringExtra("provider") ?: error("provider required")
+                val model = intent.getStringExtra("model") ?: error("model required")
+                val key = decode(intent.getStringExtra("key64"))?.trim()?.takeIf { it.isNotEmpty() } ?: error("key64 required")
+                reset(app)
+                val prompt = promptMode(intent, InstructionMode.FULL)
+                AppGraph.settings.setInstructionMode(prompt)
+                val timeoutMin = intent.getStringExtra("timeout_min")?.toLongOrNull()?.coerceIn(1L, 120L) ?: BRIDGE_TIMEOUT_MIN
+                val http = AppGraph.http.newBuilder().readTimeout(timeoutMin, TimeUnit.MINUTES).callTimeout(timeoutMin, TimeUnit.MINUTES).build()
+                val backend = when (provider) {
+                    "openai" -> com.phoneuse.app.ModelBackend.OpenAi(AuthMode.API_KEY, com.phoneuse.auth.ApiKeyAuth(key))
+                    "anthropic", "claude" -> com.phoneuse.app.ModelBackend.Claude(key)
+                    else -> error("provider must be openai or anthropic")
+                }
+                useAsLocal { TimedClient(backend.client(options(model), http)) { write(app, it) } }
+                write(app, buildJsonObject { put("ev", "loaded"); put("script", "cloud"); put("provider", provider); put("model", model); put("prompt", prompt.name.lowercase()) })
             }
             "hybrid" -> {
                 val script = Script.parse(decode(intent.getStringExtra("script64")) ?: error("script64 required"))

@@ -55,6 +55,9 @@ object HybridBrain {
     /** How long the question waits for an answer; then the local result stays. */
     const val ASK_TIMEOUT_MS = 30_000L
 
+    /** How long a task of the hybrid brain waits for the paired computer to answer; then it starts on the phone. */
+    const val PC_WAIT_MS = 3_000L
+
     /** What to do after a run on the phone or the computer. */
     enum class Offer {
         /** Nothing: the result stays as it is. */
@@ -65,6 +68,12 @@ object HybridBrain {
 
         /** The run qualifies but no cloud provider is set up: say that one can be connected in Settings. */
         SUGGEST_SETUP,
+
+        /** No internet: the cloud is not offered (the result says why). */
+        OFFLINE,
+
+        /** The owner's limit of cloud tasks is reached ([CloudBudget]): not offered (the result says so). */
+        LIMIT,
     }
 
     /** How a local run ended: [place] (null: it never reached a model), [completed] (COMPLETED), [fault] (ModelFault). */
@@ -78,16 +87,33 @@ object HybridBrain {
     fun interactive(source: Source, suggested: Boolean, routine: Boolean, attachments: Boolean): Boolean =
         (source == Source.APP || source == Source.ASSIST) && !suggested && !routine && !attachments
 
-    /** The offer after a run ([active]: the hybrid brain is on; [cloudReady]: a provider is set up). */
-    fun decide(active: Boolean, interactive: Boolean, task: String, ended: Ended, cloudReady: Boolean): Offer = when {
+    /**
+     * The offer after a run ([active]: the hybrid brain is on; [cloudReady]: a provider is set up; [online]: the phone
+     * reaches the internet; [budget]: the owner's cloud limit).
+     */
+    fun decide(
+        active: Boolean,
+        interactive: Boolean,
+        task: String,
+        ended: Ended,
+        cloudReady: Boolean,
+        online: Boolean = true,
+        budget: CloudBudget.State = CloudBudget.State.OK,
+    ): Offer = when {
         !active || !interactive -> Offer.NONE
         ended.cancelled || ended.completed -> Offer.NONE
         ended.place == null || ended.place == RunPlace.CLOUD -> Offer.NONE
         ended.fault == null || ended.fault !in ModelFault.ALL -> Offer.NONE
         simple(task) -> Offer.NONE
         !cloudReady -> Offer.SUGGEST_SETUP
+        !online -> Offer.OFFLINE
+        budget != CloudBudget.State.OK -> Offer.LIMIT
         else -> Offer.ASK
     }
+
+    /** The line on the local result when there was no internet for the cloud. */
+    val OFFLINE_NOTE: String
+        get() = tr("No internet: the cloud was not offered.", "인터넷이 없어서 클라우드를 제안하지 않았어요.")
 
     private val ALARM = Regex("""будильник|таймер|разбуди|alarm|timer|wake me""", RegexOption.IGNORE_CASE)
     private val READ_MESSAGES = Regex(

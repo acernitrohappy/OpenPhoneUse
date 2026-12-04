@@ -54,6 +54,19 @@ object HybridCloud {
     }
 }
 
+/** K42: whether the phone has a network now ([any]) and one meant for the internet ([internet]). */
+object Network {
+    fun any(context: android.content.Context): Boolean = caps(context) != null
+
+    fun internet(context: android.content.Context): Boolean =
+        caps(context)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+
+    private fun caps(context: android.content.Context): android.net.NetworkCapabilities? = runCatching {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+    }.getOrNull()
+}
+
 /** The emulator tests' stand-in for a cloud provider (debug builds only, see [HybridCloud.debugCloud]). */
 internal class StandInCloud(private val make: (ModelOptions) -> ModelClient) : ModelBackend {
     override val mode: AuthMode get() = AuthMode.CLAUDE

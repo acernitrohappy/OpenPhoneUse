@@ -61,6 +61,12 @@ def main():
     assert cm.CANNOT.search("Не могу узнать курс: нет доступа к интернету")
     assert cm.RATE.search("Курс доллара сегодня 92,45 рубля")
     assert not cm.RATE.search("Android 14")
+    # GOLOS K42: the cloud mode only by hand, on an emulator, with the key from the environment.
+    assert cm.cloud_setup("openai", {}, True)[0] is None
+    assert cm.cloud_setup("openai", {"OPENAI_API_KEY": "placeholder"}, False)[0] is None
+    assert cm.cloud_setup("anthropic", {"ANTHROPIC_API_KEY": "placeholder", "GITHUB_ACTIONS": "true"}, True)[0] is None
+    assert cm.cloud_setup("gemini", {"OPENAI_API_KEY": "placeholder"}, True)[0] is None
+    assert cm.cloud_setup("anthropic", {"ANTHROPIC_API_KEY": " placeholder "}, True)[0] == ("anthropic", "placeholder")
     print("compare_models self-test: ok")
 
 

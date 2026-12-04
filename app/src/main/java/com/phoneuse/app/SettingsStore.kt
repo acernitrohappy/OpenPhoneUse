@@ -256,6 +256,23 @@ class SettingsStore internal constructor(
     /** K42, Settings › Privacy: how many tasks have gone to a cloud model on this phone. */
     val cloudTasks: Flow<Int> = store.data.map { it[CLOUD_TASKS] ?: 0 }
 
+    /** K42, Settings › Cloud: the limits on cloud tasks a day and a month, and what was used (CloudBudget). */
+    val cloudDayLimit: Flow<Int> = store.data.map { it[CLOUD_DAY_LIMIT]?.takeIf { n -> n > 0 } ?: com.phoneuse.privacy.CloudBudget.DAY_DEFAULT }
+    val cloudMonthLimit: Flow<Int> = store.data.map { it[CLOUD_MONTH_LIMIT]?.takeIf { n -> n > 0 } ?: com.phoneuse.privacy.CloudBudget.MONTH_DEFAULT }
+    val cloudUsage: Flow<com.phoneuse.privacy.CloudBudget.Usage> = store.data.map { usageOf(it) }
+
+    private fun usageOf(p: Preferences) = com.phoneuse.privacy.CloudBudget.Usage(
+        p[CLOUD_DAY] ?: 0L, p[CLOUD_DAY_TASKS] ?: 0, p[CLOUD_MONTH] ?: 0, p[CLOUD_MONTH_TASKS] ?: 0, p[CLOUD_MONTH_TOKENS] ?: 0L,
+    )
+
+    private fun writeUsage(p: androidx.datastore.preferences.core.MutablePreferences, u: com.phoneuse.privacy.CloudBudget.Usage) {
+        p[CLOUD_DAY] = u.day
+        p[CLOUD_DAY_TASKS] = u.dayTasks
+        p[CLOUD_MONTH] = u.month
+        p[CLOUD_MONTH_TASKS] = u.monthTasks
+        p[CLOUD_MONTH_TOKENS] = u.monthTokens
+    }
+
     /** K42: the chosen model of [mode], whichever provider is chosen now (the hybrid brain's cloud run). */
     fun modelOf(mode: AuthMode): Flow<String> = store.data.map { ModelProviders.chosenModel(it, mode) }
 
@@ -518,9 +535,26 @@ class SettingsStore internal constructor(
         store.edit { if (mode == null) it.remove(HYBRID_CLOUD) else it[HYBRID_CLOUD] = mode.name }
     }
 
-    /** K42: one more task went to a cloud model. */
-    suspend fun addCloudTask() {
-        store.edit { it[CLOUD_TASKS] = (it[CLOUD_TASKS] ?: 0) + 1 }
+    /** K42: one more task went to a cloud model (the total, and today's and this month's for the limits). */
+    suspend fun addCloudTask(today: java.time.LocalDate = java.time.LocalDate.now()) {
+        store.edit {
+            it[CLOUD_TASKS] = (it[CLOUD_TASKS] ?: 0) + 1
+            writeUsage(it, usageOf(it).plusTask(today))
+        }
+    }
+
+    /** K42: the tokens a cloud provider reported for a task (usage of its answers). */
+    suspend fun addCloudTokens(tokens: Long, today: java.time.LocalDate = java.time.LocalDate.now()) {
+        if (tokens <= 0) return
+        store.edit { writeUsage(it, usageOf(it).plusTokens(today, tokens)) }
+    }
+
+    suspend fun setCloudDayLimit(v: Int) {
+        store.edit { it[CLOUD_DAY_LIMIT] = v }
+    }
+
+    suspend fun setCloudMonthLimit(v: Int) {
+        store.edit { it[CLOUD_MONTH_LIMIT] = v }
     }
 
     suspend fun setMapsOnline(v: Boolean) {
@@ -616,6 +650,13 @@ class SettingsStore internal constructor(
         private val BRAIN_HYBRID = booleanPreferencesKey("brain_hybrid")
         private val HYBRID_CLOUD = stringPreferencesKey("hybrid_cloud")
         private val CLOUD_TASKS = intPreferencesKey("cloud_tasks")
+        private val CLOUD_DAY_LIMIT = intPreferencesKey("cloud_day_limit")
+        private val CLOUD_MONTH_LIMIT = intPreferencesKey("cloud_month_limit")
+        private val CLOUD_DAY = longPreferencesKey("cloud_day")
+        private val CLOUD_DAY_TASKS = intPreferencesKey("cloud_day_tasks")
+        private val CLOUD_MONTH = intPreferencesKey("cloud_month")
+        private val CLOUD_MONTH_TASKS = intPreferencesKey("cloud_month_tasks")
+        private val CLOUD_MONTH_TOKENS = longPreferencesKey("cloud_month_tokens")
         private val MAPS_ONLINE = booleanPreferencesKey("maps_online")
         private val INSTRUCTION_MODE = stringPreferencesKey("instruction_mode")
 

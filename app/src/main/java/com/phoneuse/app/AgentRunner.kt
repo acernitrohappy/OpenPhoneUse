@@ -16,6 +16,7 @@ import com.phoneuse.agent.SteeringQueue
 import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.ToolRegistry
 import com.phoneuse.privacy.CloudModel
+import com.phoneuse.privacy.CloudBudget
 import com.phoneuse.privacy.HybridBrain
 import com.phoneuse.privacy.RunPlace
 import com.phoneuse.privacy.ModelSwitch
@@ -363,6 +364,8 @@ class AgentRunner(
             val runJob = currentCoroutineContext().job
             val end = st
             withContext(NonCancellable) {
+                // K42: the tokens the cloud provider reported, for Settings › Cloud.
+                for (r in setOf(first, end)) if (r.place == RunPlace.CLOUD) guarded("cloud tokens") { settings.addCloudTokens(r.tokens.get()) }
                 // The run slot is freed by the job's completion (RunSlot, see send()), never here.
                 endRun(
                     EndOfRun(
@@ -411,7 +414,7 @@ class AgentRunner(
         try {
             // The provider is chosen first: it decides which conversation this run continues (K09, ModelSwitch).
             // GOLOS K37: the paired computer when it answers now, else the settings' own backend (with a line why).
-            val backend = forced?.backend ?: resolveBackend().let { own -> PcBrain.forRun(settings, http, own) { st.notice = PcBrain.join(st.notice, it) } }
+            val backend = forced?.backend ?: resolveBackend().let { own -> pcOrOwn(st, own) }
             val pcNotice = st.notice
             // Privacy (K08): a cloud provider only with "Allow the cloud model" on, and never for a routine whose
             // prompt quotes a notification or a calendar event. Nothing goes to the model before this is checked.
@@ -647,8 +650,10 @@ class AgentRunner(
                     is AgentEvent.Sources -> synchronized(st.sources) {
                         for (s in event.sources) st.sources.putIfAbsent(s.url, SourceLink(s.title, s.url))
                     }
-                    is AgentEvent.Usage ->
+                    is AgentEvent.Usage -> {
+                        st.tokens.addAndGet((event.inputTokens + event.outputTokens).toLong()) // K42: the cloud's count
                         Log.i(TAG, "step=${event.step} in=${event.inputTokens} cached=${event.cachedTokens} out=${event.outputTokens} ms=${event.millis}")
+                    }
                     is AgentEvent.Finished -> {
                         finishing = true
                         // K24: the status goes in front of the model's words; only a confirmed result reads as done.
@@ -770,6 +775,17 @@ class AgentRunner(
         @Volatile var place: RunPlace? = null
         @Volatile var gate: com.phoneuse.agent.UserGate? = null
         @Volatile var loop: AgentLoop? = null
+        val tokens = java.util.concurrent.atomic.AtomicLong(0)
+    }
+
+    /**
+     * K37: the paired computer when it answers now, else [own] (with a line why). K42, the hybrid brain: with no network
+     * at all straight to the phone, and the computer gets at most [HybridBrain.PC_WAIT_MS] to answer.
+     */
+    private suspend fun pcOrOwn(st: RunState, own: ModelBackend?): ModelBackend? {
+        val hybrid = HybridCloud.active(settings.brainHybrid.first(), settings.authMode.first())
+        if (hybrid && !Network.any(context)) return own
+        return PcBrain.forRun(settings, http, own, if (hybrid) HybridBrain.PC_WAIT_MS else null) { st.notice = PcBrain.join(st.notice, it) }
     }
 
     /** K42: the place of a run that reached a model goes on its result, and a cloud run is counted (Settings › Privacy). */
@@ -802,10 +818,16 @@ class AgentRunner(
         val interactive = HybridBrain.interactive(source, suggested, routine != null, attachments.isNotEmpty())
         if (HybridBrain.decide(true, interactive, text, ended, cloudReady = true) == HybridBrain.Offer.NONE) return null
         val offer = HybridCloud.provider(settings, planAuth)
-        if (offer == null) {
-            st.notice = PcBrain.join(st.notice, HybridBrain.SETUP_HINT)
-            return null
+        val today = java.time.LocalDate.now()
+        val budget = CloudBudget.state(settings.cloudUsage.first(), today, settings.cloudDayLimit.first(), settings.cloudMonthLimit.first())
+        val decision = HybridBrain.decide(true, interactive, text, ended, offer != null, Network.internet(context), budget)
+        when (decision) {
+            HybridBrain.Offer.SUGGEST_SETUP -> st.notice = PcBrain.join(st.notice, HybridBrain.SETUP_HINT)
+            HybridBrain.Offer.OFFLINE -> st.notice = PcBrain.join(st.notice, HybridBrain.OFFLINE_NOTE)
+            HybridBrain.Offer.LIMIT -> st.notice = PcBrain.join(st.notice, CloudBudget.reached(budget))
+            HybridBrain.Offer.ASK, HybridBrain.Offer.NONE -> Unit
         }
+        if (decision != HybridBrain.Offer.ASK || offer == null) return null
         val gate = st.gate ?: return null
         if (!HybridBrain.ask(gate, st.place, offer.name)) {
             st.notice = PcBrain.join(st.notice, HybridBrain.KEPT_LOCAL)

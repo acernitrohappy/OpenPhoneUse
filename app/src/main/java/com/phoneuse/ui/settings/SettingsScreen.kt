@@ -1523,6 +1523,9 @@ private fun CloudPage(
 ) {
     val c = pu
     var consent by remember { mutableStateOf(false) }
+    val dayLimit by settings.cloudDayLimit.collectAsState(com.phoneuse.privacy.CloudBudget.DAY_DEFAULT)
+    val monthLimit by settings.cloudMonthLimit.collectAsState(com.phoneuse.privacy.CloudBudget.MONTH_DEFAULT)
+    val usage by settings.cloudUsage.collectAsState(com.phoneuse.privacy.CloudBudget.Usage())
     Column(
         modifier
             .fillMaxSize()
@@ -1549,6 +1552,19 @@ private fun CloudPage(
                 SwitchRow(CloudPrivacyText.TITLE, CloudPrivacyText.SUBTITLE, cloudAllowed, first = true) { v ->
                     if (v) consent = true else scope.launch { settings.setCloudAllowed(false) }
                 }
+            }
+            // GOLOS K42: the owner's limit on cloud tasks (the hybrid brain offers the cloud no more once it is reached).
+            Group {
+                ValueRow(com.phoneuse.privacy.CloudBudget.DAY_TITLE, dayLimit.toString(), first = true, onClick = {
+                    scope.launch { settings.setCloudDayLimit(com.phoneuse.privacy.CloudBudget.next(com.phoneuse.privacy.CloudBudget.DAY_OPTIONS, dayLimit)) }
+                })
+                ValueRow(com.phoneuse.privacy.CloudBudget.MONTH_TITLE, monthLimit.toString(), onClick = {
+                    scope.launch { settings.setCloudMonthLimit(com.phoneuse.privacy.CloudBudget.next(com.phoneuse.privacy.CloudBudget.MONTH_OPTIONS, monthLimit)) }
+                })
+                ValueRow(
+                    com.phoneuse.privacy.CloudBudget.USED_TITLE, "",
+                    sub = com.phoneuse.privacy.CloudBudget.summary(usage, java.time.LocalDate.now(), dayLimit, monthLimit), onClick = {},
+                )
             }
             AccountCard(settings, http, account, scope = scope, onAccountChanged = onAccountChanged, onOpenUsage = onOpenUsage)
         }
