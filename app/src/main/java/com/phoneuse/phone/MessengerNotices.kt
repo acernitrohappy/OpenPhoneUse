@@ -60,12 +60,13 @@ object MessengerApps {
     )
 
     /**
-     * Debug e2e only (app/src/debug, E2eHarness "messenger_post"): the test messenger, package -> name. The release
-     * build never sets it, so it stays empty there.
+     * Debug e2e only (the agent e2e's test messenger in app/src/debug): package -> name. Nothing in main sets it, and
+     * a release build does not even read it ([app] checks BuildConfig.DEBUG first).
      */
     @Volatile var testApps: Map<String, String> = emptyMap()
 
-    fun app(packageName: String): App? = KNOWN[packageName] ?: testApps[packageName]?.let { App(it, Kind.MESSENGER) }
+    fun app(packageName: String): App? =
+        KNOWN[packageName] ?: if (com.phoneuse.BuildConfig.DEBUG) testApps[packageName]?.let { App(it, Kind.MESSENGER) } else null
 
     /** The read_messages filter: "whatsapp", "telegram", "mail", "sms" or null/"all". */
     fun matches(filter: String?, packageName: String): Boolean {

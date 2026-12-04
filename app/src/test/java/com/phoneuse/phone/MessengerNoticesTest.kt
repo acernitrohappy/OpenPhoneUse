@@ -31,8 +31,12 @@ class MessengerNoticesTest {
                 wa("k1", "Иван", "Привет", "Ты где?", at = 10_000),
                 MessengerNotice("k2", "org.telegram.messenger", "Мария", "Созвонимся?", 20_000,
                     messages = listOf(NoticeMessage("Мария", "Созвонимся?", 20_000)), canReply = true),
-                // The same WhatsApp chat posted again: one chat, the repeated message only once.
-                wa("k3", "Иван", "Ты где?", "Жду", at = 30_000),
+                // The same WhatsApp chat posted again (MessagingStyle keeps each message's own time): one chat, the
+                // repeated message only once.
+                MessengerNotice(
+                    "k3", "com.whatsapp", "Иван", "Жду", 30_000, canReply = true,
+                    messages = listOf(NoticeMessage("Иван", "Ты где?", 10_000), NoticeMessage("Иван", "Жду", 30_000)),
+                ),
             ),
         )
         assertEquals(listOf("Иван", "Мария"), chats.map { it.who })
