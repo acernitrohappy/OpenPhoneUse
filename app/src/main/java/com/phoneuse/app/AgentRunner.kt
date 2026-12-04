@@ -473,7 +473,9 @@ class AgentRunner(
             val runIsLocal: suspend () -> Boolean = { onPhone }
             // Memory for this message: the prompt's "기억" block, and the chips of the ones that match it.
             val memoryOn = settings.memoryEnabled.first()
-            val policy = RunMemoryPolicy.of(memoryOn, settings.autoRemember.first(), source, onPhone)
+            // GOLOS K40: a headset-button request on a locked phone gets no memories at all (whoever holds the headset).
+            val lockedHandsFree = com.phoneuse.voice.headset.LockedHandsFree.isActive
+            val policy = RunMemoryPolicy.of(memoryOn && !lockedHandsFree, settings.autoRemember.first() && !lockedHandsFree, source, onPhone)
             st.tipsOn = policy.appTips
             // A cloud model gets no memories in its prompt: it asks for them with recall, behind the privacy card.
             val chosen = if (policy.inject && onPhone) {

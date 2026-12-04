@@ -203,6 +203,7 @@ fun SettingsScreen(
     var modelManagerOpen by rememberSaveable { mutableStateOf(false) }
     var pcBrainOpen by rememberSaveable { mutableStateOf(false) }
     var cloudOpen by rememberSaveable { mutableStateOf(false) }
+    var headsetOpen by rememberSaveable { mutableStateOf(false) }
     var appLanguage by remember { mutableStateOf(AppLanguageChoice.current(context)) }
     var exporting by remember { mutableStateOf(false) }
     var exportWarning by remember { mutableStateOf(false) }
@@ -274,6 +275,11 @@ fun SettingsScreen(
     if (pcBrainOpen) {
         BackHandler { pcBrainOpen = false }
         PcBrainScreen(onBack = { pcBrainOpen = false }, modifier = modifier) // GOLOS K37
+        return
+    }
+    if (headsetOpen) {
+        BackHandler { headsetOpen = false }
+        HeadsetScreen(onBack = { headsetOpen = false }, modifier = modifier) // GOLOS K40
         return
     }
     if (cloudOpen) {
@@ -361,6 +367,8 @@ fun SettingsScreen(
                 ValueRow(tr("Recognition", "음성 인식"), label(RECOGNITION_LABELS, recognition), onClick = { choice = Choice.RECOGNITION })
                 // GOLOS K36: the voice models (Vosk, T-one, GigaAM, Supertonic) in the same model manager.
                 SubRow(tr("Voice models", "음성 모델"), tr("Vosk, T-one, GigaAM, Supertonic: on this phone", "Vosk, T-one, GigaAM, Supertonic: 이 휴대폰에서"), onClick = { modelManagerOpen = true })
+                // GOLOS K40: the headset's microphone and button.
+                SubRow(HeadsetText.TITLE, HeadsetText.ROW_SUB, onClick = { headsetOpen = true })
             }
 
             Section(tr("Security and privacy", "보안과 개인정보"))

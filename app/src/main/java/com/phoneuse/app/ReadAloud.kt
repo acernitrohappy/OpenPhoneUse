@@ -57,6 +57,8 @@ object ReadAloud {
     @Synchronized
     private fun voicesOf(context: Context): ReadAloudVoices = voices ?: run {
         val app = context.applicationContext
+        // K40: while an answer is heard the audio focus lowers other sound; a press of the headset button stops it.
+        com.phoneuse.voice.headset.HandsFree.install(app)
         ReadAloudVoices(
             system = { SystemTextToSpeech(app, _speaking) },
             local = { model, fallback, onBroken -> SherpaTextToSpeech(model, _speaking, fallback = fallback, onBroken = onBroken) },

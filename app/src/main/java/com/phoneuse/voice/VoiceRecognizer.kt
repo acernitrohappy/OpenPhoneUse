@@ -9,6 +9,11 @@ import android.speech.RecognitionService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.phoneuse.voice.headset.AndroidMicRouter
+import com.phoneuse.voice.headset.HandsFree
+import com.phoneuse.voice.headset.HeadsetSettings
+import com.phoneuse.voice.headset.ListenHandle
+import com.phoneuse.voice.headset.RoutedSpeechToText
 
 /**
  * Runs the in-app speech recognizer without the system dialog and exposes what the mic UI draws as [state].
@@ -46,6 +51,34 @@ class VoiceRecognizer(
     /** Bumped by every start and cancel, so callbacks from an older session are ignored. */
     private var session = 0
 
+    /** K40: the slot's recognizer listening through the microphone Settings → Voice → Headphones picks. */
+    private var routed: RoutedSpeechToText? = null
+    private val routeTimers = Handler(Looper.getMainLooper())
+
+    init {
+        HandsFree.install(context)
+    }
+
+    /** [r] through the chosen microphone; one wrapper per recognizer the slot made. */
+    private fun routedFor(r: SpeechToText): RoutedSpeechToText =
+        routed?.takeIf { it.inner === r } ?: RoutedSpeechToText(
+            r,
+            AndroidMicRouter(context),
+            mode = HeadsetSettings::micModeNow,
+            // Its own handler: the recognizer's removeCallbacksAndMessages(null) must not drop the fall-back timer.
+            schedule = { ms, block ->
+                val run = Runnable(block)
+                routeTimers.postDelayed(run, ms)
+                ({ routeTimers.removeCallbacks(run) })
+            },
+        ).also {
+            routed?.end()
+            routed = it
+        }
+
+    /** The recognizer of the current session, through its microphone route. */
+    private val current: SpeechToText? get() = slot.current?.let { r -> routed?.takeIf { it.inner === r } ?: r }
+
     /**
      * Which recognizer this device offers: [VoiceEngine.Local] when an on-phone model is installed, else the
      * system one; [VoiceEngine.Dialog] means the caller shows the system dialog. Never the system one or the dialog
@@ -62,7 +95,7 @@ class VoiceRecognizer(
         val id = ++session
         main.removeCallbacksAndMessages(null)
         val r = when (val opened = slot.open(languageTag)) {
-            is RecognizerSlot.Opened.Ready -> opened.recognizer
+            is RecognizerSlot.Opened.Ready -> routedFor(opened.recognizer)
             // Shown (and read by TalkBack) in place of the mic, so the user knows what to download.
             is RecognizerSlot.Opened.Failed -> return if (opened.error == VoiceError.NEEDS_MODEL) {
                 fail(opened.error)
@@ -79,7 +112,7 @@ class VoiceRecognizer(
         if (!_state.value.listening) return
         emit(VoiceEvent.EndOfSpeech)
         awaitFinal()
-        slot.current?.stop()
+        current?.stop()
     }
 
     /** Some engines never return a final. Recover their last words if they stop responding. */
@@ -97,7 +130,7 @@ class VoiceRecognizer(
     fun cancel() {
         session++
         main.removeCallbacksAndMessages(null)
-        slot.current?.cancel()
+        current?.cancel()
         emit(VoiceEvent.Reset)
     }
 
@@ -124,7 +157,11 @@ class VoiceRecognizer(
         releaseRecognizer()
     }
 
-    private fun releaseRecognizer() = slot.release()
+    private fun releaseRecognizer() {
+        routed?.end()
+        routed = null
+        slot.release()
+    }
 
     private fun finish(results: List<String>, timedOut: Boolean = false) {
         val text = finalText(_state.value, results)
@@ -141,7 +178,11 @@ class VoiceRecognizer(
     }
 
     private fun emit(event: VoiceEvent) {
+        val was = _state.value.listening
         _state.value = _state.value.reduce(event)
+        // K40: an open microphone holds the audio focus (music pauses) and stops an answer being read (barge-in).
+        val now = _state.value.listening
+        if (was != now) HandsFree.listening(this, now, ListenHandle(stop = ::stop, cancel = ::interrupt))
     }
 
     private inner class Listener(private val id: Int) : SpeechToText.Listener {
