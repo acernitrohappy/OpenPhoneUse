@@ -77,6 +77,8 @@ class AndroidMessengerSource(private val context: Context) : MessengerSource {
         val pkg = sbn.packageName ?: return null
         if (MessengerApps.app(pkg) == null) return null
         val n = sbn.notification ?: return null
+        // The debug e2e's test messenger is this app itself: only its test channel, never the app's own notices.
+        if (pkg !in MessengerApps.KNOWN && n.channelId != MessengerApps.testChannel) return null
         val extras = n.extras ?: return null
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         // Mail: the big text is the subject and the start of the letter; the plain text only the subject.

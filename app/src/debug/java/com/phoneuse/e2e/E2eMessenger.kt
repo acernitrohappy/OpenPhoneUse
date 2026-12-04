@@ -36,6 +36,7 @@ object E2eMessenger {
     suspend fun post(app: Context) {
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "K38 test messenger", NotificationManager.IMPORTANCE_DEFAULT))
+        MessengerApps.testChannel = CHANNEL
         MessengerApps.testApps = mapOf(app.packageName to APP_NAME)
         val now = System.currentTimeMillis()
         nm.notify(ID_PETR, chat(app, ID_PETR, "Пётр Тестов", listOf("Перезвони, когда сможешь"), now, reply = false))
@@ -51,6 +52,7 @@ object E2eMessenger {
         val nm = app.getSystemService(NotificationManager::class.java)
         listOf(ID_PETR, ID_BANK, ID_IVAN).forEach { nm.cancel(it) }
         MessengerApps.testApps = emptyMap()
+        MessengerApps.testChannel = null
     }
 
     private fun chat(app: Context, id: Int, who: String, texts: List<String>, at: Long, reply: Boolean): android.app.Notification {

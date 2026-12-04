@@ -65,6 +65,9 @@ object MessengerApps {
      */
     @Volatile var testApps: Map<String, String> = emptyMap()
 
+    /** The test messenger's notification channel: of a [testApps] package only this channel is read (debug e2e). */
+    @Volatile var testChannel: String? = null
+
     fun app(packageName: String): App? =
         KNOWN[packageName] ?: if (com.phoneuse.BuildConfig.DEBUG) testApps[packageName]?.let { App(it, Kind.MESSENGER) } else null
 
