@@ -1,0 +1,436 @@
+package com.phoneuse.agent
+
+import com.phoneuse.i18n.AppLanguage
+import com.phoneuse.i18n.Lang
+import com.phoneuse.i18n.tr
+import com.phoneuse.model.InputItem
+import com.phoneuse.phone.AlarmTool
+import com.phoneuse.risk.BankAppPolicy
+import com.phoneuse.risk.SystemSwitch
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * GOLOS K43: runs a [QuickIntent] without the model. Every action goes through the run's own [ToolExecutor], so
+ * nothing is skipped: RiskGuard and the confirmation cards (a call always asks on its CALL card, button only),
+ * BankAppPolicy, the system switches (K35), LockedHandsFree (K40), the permission cards. The result is checked by the
+ * same means as a model's claim: open_app by the screen read after the launch (K35's [GoalGuard.Goal.reachedBy]), an
+ * alarm or a timer by the clock tool's own read-back and by the user's words ([ResultCheck.mismatch], K34), a call by
+ * the call state the tool waits for. Only a confirmed result is COMPLETED.
+ *
+ * [perform] returns the run's end, or null when the request is better left to the model after all (an app that is not
+ * installed, a bank app, «завтра» for a time still ahead today): null is returned only before any tool ran.
+ * Ambiguity is answered by a short question without the model («Нашёл несколько: … Кому позвонить?»).
+ */
+internal class QuickPath(
+    private val executor: ToolExecutor,
+    private val evidence: RunEvidence,
+    private val now: () -> ZonedDateTime = ZonedDateTime::now,
+) {
+    private var seq = 0
+
+    suspend fun FlowCollector<AgentEvent>.perform(intent: QuickIntent): AgentEvent.Finished? {
+        // A tool this build or run does not have (a build without CALL_PHONE or READ_CONTACTS calls through the dialer's
+        // screen, K20): the model's route, as before. Checked before anything runs.
+        if (needs(intent).any { !has(it) }) return null
+        return act(intent)
+    }
+
+    /** The tools [intent] needs. */
+    private fun needs(intent: QuickIntent): List<String> = when (intent) {
+        QuickIntent.Time, QuickIntent.Date -> emptyList()
+        is QuickIntent.OpenApp -> listOf("open_app")
+        is QuickIntent.Alarm -> listOf("set_alarm")
+        is QuickIntent.Timer -> listOf("set_timer")
+        is QuickIntent.ReadMessages -> listOf(MessengerModule.READ)
+        is QuickIntent.Call -> if (intent.number) listOf("call") else listOf("call", "find_contact")
+        is QuickIntent.Flashlight -> listOf("flashlight")
+        is QuickIntent.Volume -> if (intent.delta != null) listOf("set_volume", "device_status") else listOf("set_volume")
+    }
+
+    private fun has(tool: String): Boolean = tool !in executor.unavailable && executor.specs.any { it.name == tool }
+
+    private suspend fun FlowCollector<AgentEvent>.act(intent: QuickIntent): AgentEvent.Finished? = when (intent) {
+        QuickIntent.Time -> clockNow()
+        QuickIntent.Date -> done(today())
+        is QuickIntent.OpenApp -> open(intent)
+        is QuickIntent.Alarm -> alarm(intent)
+        is QuickIntent.Timer -> timer(intent.seconds)
+        is QuickIntent.ReadMessages -> read(intent.app)
+        is QuickIntent.Call -> call(intent)
+        is QuickIntent.Flashlight -> flashlight(intent.on)
+        is QuickIntent.Volume -> volume(intent)
+    }
+
+    // ---- the tools -------------------------------------------------------------------------------------------------
+
+    /** Runs [name] with [args] through the executor, as the model's call would, and logs it like the loop (PU_TRACE). */
+    private suspend fun FlowCollector<AgentEvent>.tool(name: String, args: JsonObject, shown: String?): ToolResult {
+        if (name in ToolExecutor.DEVICE_TOOLS) emit(AgentEvent.DeviceUse)
+        shown?.let { emit(AgentEvent.Acting("⚡ $it")) }
+        val call = InputItem.FunctionCall("quick${seq++}", name, args.toString())
+        val result = executor.execute(call, null)
+        if (TRACE_ON) TRACE.info("step=0 call=$name args=${call.argumentsJson.take(300)} -> ${result.output.take(1500).replace('\n', '|')}")
+        result.card?.let { emit(AgentEvent.Card(it)) }
+        return result
+    }
+
+    private fun done(summary: String, stay: Boolean = false) = AgentEvent.Finished(summary, stay, TaskStatus.COMPLETED)
+
+    private fun partial(summary: String, note: String) = AgentEvent.Finished(summary, false, TaskStatus.PARTIAL, note)
+
+    private fun failed(why: String) = AgentEvent.Finished("", false, TaskStatus.FAILED, why)
+
+    /** A tool's own words for the user only when they are not Korean (the clock and call tools answer the model in Korean). */
+    private fun readable(output: String): String? {
+        val text = output.removePrefix("ERROR:").trim()
+        if (text.isEmpty() || text.any { it in '가'..'힣' } || text.startsWith("LOCKED")) return null
+        return text.take(200)
+    }
+
+    /** The common endings of a tool that changes the phone: refused while locked, declined, missing permission, an error. */
+    private fun ending(output: String, what: String): AgentEvent.Finished? {
+        val out = output.trim()
+        return when {
+            out.startsWith("ERROR: LOCKED") || out.startsWith("LOCKED") -> failed(LOCKED)
+            out.startsWith("CANCELLED") -> failed(tr("$what: you did not confirm it, nothing was done.", "$what: 확인하지 않아서 아무것도 하지 않았어요."))
+            out.startsWith("권한 필요") || out.contains("PERMISSION", ignoreCase = false) ->
+                failed(tr("$what: GOLOS has no permission for it yet. Allow it on the card below and ask again.", "$what: 아직 권한이 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+            out.startsWith("ERROR") || out.startsWith("STOPPED") || out.startsWith("REFUSED") ->
+                failed(listOfNotNull(tr("$what did not work.", "$what 하지 못했어요."), readable(out)).joinToString(" "))
+            else -> null
+        }
+    }
+
+    // ---- open an app -------------------------------------------------------------------------------------------------
+
+    private suspend fun FlowCollector<AgentEvent>.open(intent: QuickIntent.OpenApp): AgentEvent.Finished? {
+        val apps = try {
+            executor.installedApps()
+        } catch (e: ServiceUnavailableException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        val app = when (val r = QuickApps.resolve(intent, apps)) {
+            is QuickApps.Found.One -> r.app
+            is QuickApps.Found.Many -> {
+                val names = r.apps.joinToString(", ") { it.label }
+                return done(tr("Found several apps: $names. Which one should I open?", "앱이 여러 개 있어요: $names. 어느 것을 열까요?"))
+            }
+            QuickApps.Found.None -> return null
+        }
+        // K26: a bank or payment app is the model's (and its policy's) to handle, never a quick command.
+        if (BankAppPolicy.isBlocked(app.packageName, app.label)) return null
+        val args = buildJsonObject { put("package", app.packageName); put("name", app.label) }
+        val r = tool("open_app", args, tr("Open app: ${app.label}", "앱 열기: ${app.label}"))
+        ending(r.output, tr("Opening «${app.label}»", "«${app.label}» 열기"))?.let { return it }
+        evidence.action(tr("Open app: ${app.label}", "앱 열기: ${app.label}"), !r.output.startsWith("ERROR"))
+        evidence.opened(app.label, app.packageName)
+        r.screen?.let { evidence.screen = it }
+        // K35: reached only when the screen read after the launch is the app that was launched.
+        val goal = GoalGuard.Goal(app.label, settings = intent.settings)
+        val launched = executor.lastLaunched
+        val reached = goal.reachedBy("open_app", mapOf("name" to app.label, "package" to app.packageName), launched, executor.labelOf(app.packageName) ?: app.label, r.screen)
+        return if (reached) {
+            done(goal.summary(), stay = true)
+        } else {
+            partial("", tr("Asked the phone to open «${app.label}», but its screen did not appear.", "«${app.label}»을(를) 열라고 했지만 화면이 보이지 않았어요."))
+        }
+    }
+
+    // ---- alarm and timer ---------------------------------------------------------------------------------------------
+
+    private suspend fun FlowCollector<AgentEvent>.alarm(intent: QuickIntent.Alarm): AgentEvent.Finished? {
+        val current = now()
+        val (hour, minute) = intent.inSeconds?.let { s ->
+            // «через 20 минут»: the minute it reaches, rounded up.
+            val at = current.plusSeconds(s.toLong() + if (current.second > 0) 60L - current.second else 0L)
+            at.hour to at.minute
+        } ?: (intent.hour to intent.minute)
+        // An alarm rings at the next such time: «завтра» for a time still ahead today cannot be set that way.
+        if (intent.tomorrow && intent.inSeconds == null && (hour * 60 + minute) > current.hour * 60 + current.minute) return null
+        val args = buildJsonObject { put("hour", hour); put("minute", minute) }
+        val time = "%d:%02d".format(hour, minute)
+        val r = tool("set_alarm", args, tr("Alarm at $time", "$time 알람"))
+        ending(r.output, tr("The alarm", "알람"))?.let { return it }
+        evidence.tool("set_alarm", r.output, true, args)
+        // K34 D2: an alarm for another time than the user's own words give is never reported as set.
+        ResultCheck.mismatch(evidence)?.let { return partial("", it) }
+        val summary = tr("Alarm set for $time.", "$time 알람을 맞췄어요.")
+        return if (r.output.startsWith("OK")) {
+            done(summary)
+        } else {
+            partial("", tr("Asked the clock app for an alarm at $time, but could not check that it was set. Please look in the clock app.", "시계 앱에 $time 알람을 요청했지만 맞춰졌는지 확인하지 못했어요. 시계 앱에서 확인해 주세요."))
+        }
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.timer(seconds: Int): AgentEvent.Finished {
+        val args = buildJsonObject { put("seconds", seconds) }
+        val length = AlarmTool.durationWords(seconds)
+        val r = tool("set_timer", args, tr("Timer for $length", "$length 타이머"))
+        ending(r.output, tr("The timer", "타이머"))?.let { return it }
+        evidence.tool("set_timer", r.output, true, args)
+        ResultCheck.mismatch(evidence)?.let { return partial("", it) }
+        return if (r.output.startsWith("OK")) {
+            done(tr("Timer started for $length.", "$length 타이머를 시작했어요."))
+        } else {
+            partial("", tr("Asked the clock app for a timer of $length, but could not check that it started. Please look in the clock app.", "시계 앱에 $length 타이머를 요청했지만 시작됐는지 확인하지 못했어요. 시계 앱에서 확인해 주세요."))
+        }
+    }
+
+    // ---- read the new messages ---------------------------------------------------------------------------------------
+
+    private suspend fun FlowCollector<AgentEvent>.read(app: String): AgentEvent.Finished {
+        val r = tool(MessengerModule.READ, buildJsonObject { put("app", app) }, tr("Read new messages", "새 메시지 읽기"))
+        val out = r.output.trim()
+        if (out.startsWith("ERROR: LOCKED") || out.startsWith("LOCKED")) return failed(LOCKED)
+        val json = try {
+            Json.parseToJsonElement(out) as? JsonObject
+        } catch (e: Exception) {
+            null
+        }
+        val speak = (json?.get("speak") as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+        return when {
+            speak != null -> done(speak)
+            out.startsWith("권한 필요") || r.card != null ->
+                failed(tr("GOLOS cannot read notifications yet. Allow it on the card below and ask again.", "아직 알림을 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+            out.contains("unknown tool") || out.contains("not available") ->
+                failed(tr("Reading messages is not available on this phone.", "이 휴대폰에서는 메시지를 읽을 수 없어요."))
+            else -> failed(tr("Could not read the messages now. Try again in a moment.", "지금은 메시지를 읽지 못했어요. 잠시 뒤 다시 해 주세요."))
+        }
+    }
+
+    // ---- call --------------------------------------------------------------------------------------------------------
+
+    private suspend fun FlowCollector<AgentEvent>.call(intent: QuickIntent.Call): AgentEvent.Finished {
+        if (intent.number) return dial(intent.who, intent.who)
+        var hits: List<Pair<String, List<String>>> = emptyList()
+        var asked = intent.who
+        for (form in QuickParser.nameForms(intent.who)) {
+            val r = tool("find_contact", buildJsonObject { put("name", form) }, null)
+            val out = r.output.trim()
+            if (out.startsWith("ERROR: LOCKED") || out.startsWith("LOCKED")) return failed(LOCKED)
+            if (out.startsWith("권한 필요") || r.card != null) {
+                return failed(tr("GOLOS cannot read the contacts yet. Allow it on the card below and ask again.", "아직 연락처를 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+            }
+            val list = contacts(out)
+            if (list.isNotEmpty()) {
+                hits = list
+                asked = form
+                break
+            }
+        }
+        val said = intent.who
+        if (hits.isEmpty()) return failed(tr("No contact «$said» found on the phone.", "휴대폰에서 «$said» 연락처를 찾지 못했어요."))
+        // The same choice as the call's own resolver (RecipientResolver): an exact name wins, except over names that
+        // start with it («Мама» and «Мама Оля»); anything but one contact with one number is a question.
+        val reachable = hits.filter { it.second.isNotEmpty() }
+        val first = hits.first().first
+        if (reachable.isEmpty()) return failed(tr("The contact «$first» has no phone number.", "«$first» 연락처에 전화번호가 없어요."))
+        val exact = reachable.filter { key(it.first) == key(asked) }
+        val sameStart = reachable.filter { it !in exact && startsWithWord(it.first, asked) }
+        val pool = if (exact.isEmpty()) reachable else exact + sameStart
+        val one = pool.singleOrNull()
+        if (one != null && one.second.size == 1) return dial(asked, one.first)
+        val options = pool.flatMap { (name, phones) -> if (phones.size == 1) listOf(name) else phones.map { "$name: $it" } }
+        val shown = options.take(MAX_OPTIONS).joinToString(", ") + if (options.size > MAX_OPTIONS) " …" else ""
+        return done(tr("I found several: $shown. Whom should I call?", "여러 명이 있어요: $shown. 누구에게 걸까요?"))
+    }
+
+    /** The call tool with [to] (as the resolver takes it): the CALL card asks first, whatever was said. */
+    private suspend fun FlowCollector<AgentEvent>.dial(to: String, shown: String): AgentEvent.Finished {
+        val r = tool("call", buildJsonObject { put("to", to) }, tr("Call: $shown", "전화: $shown"))
+        ending(r.output, tr("The call", "전화"))?.let { return it }
+        evidence.tool("call", r.output, true)
+        val out = r.output.trim()
+        return if (out.startsWith("OK")) {
+            done(tr("Calling $shown.", "${shown}에게 전화를 걸고 있어요."), stay = true)
+        } else {
+            partial("", tr("Asked the phone to call $shown, but could not see the call start. Please look at the screen.", "${shown}에게 전화를 요청했지만 통화가 시작됐는지 보지 못했어요. 화면을 확인해 주세요."))
+        }
+    }
+
+    /** find_contact's answer as (name, phones), or empty (none found, or not a list). */
+    private fun contacts(out: String): List<Pair<String, List<String>>> = try {
+        (Json.parseToJsonElement(out) as? JsonArray)?.mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val name = (o["name"] as? JsonPrimitive)?.content ?: return@mapNotNull null
+            name to ((o["phones"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty())
+        }.orEmpty()
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun key(name: String) = name.filterNot(Char::isWhitespace).lowercase().replace('ё', 'е')
+
+    private fun startsWithWord(name: String, asked: String): Boolean {
+        val n = name.replace(Regex("\\s+"), " ").trim().lowercase().replace('ё', 'е')
+        val a = asked.lowercase().replace('ё', 'е')
+        return n.length > a.length && n.startsWith(a) && !n[a.length].isLetterOrDigit()
+    }
+
+    // ---- flashlight and volume -----------------------------------------------------------------------------------------
+
+    private suspend fun FlowCollector<AgentEvent>.flashlight(on: Boolean): AgentEvent.Finished {
+        val what = if (on) tr("Turning the flashlight on", "손전등 켜기") else tr("Turning the flashlight off", "손전등 끄기")
+        val r = tool("flashlight", buildJsonObject { put("on", on) }, what)
+        ending(r.output, what)?.let { return it }
+        evidence.tool("flashlight", r.output, true)
+        return if (r.output.startsWith("OK")) {
+            done(if (on) tr("The flashlight is on.", "손전등을 켰어요.") else tr("The flashlight is off.", "손전등을 껐어요."))
+        } else {
+            failed(tr("$what did not work.", "$what 하지 못했어요."))
+        }
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.volume(intent: QuickIntent.Volume): AgentEvent.Finished {
+        val what = tr("Changing the volume", "음량 바꾸기")
+        var percent = intent.percent
+        if (intent.delta != null) {
+            val status = tool("device_status", JsonObject(emptyMap()), null)
+            val read = try {
+                ((Json.parseToJsonElement(status.output) as? JsonObject)?.get("volume") as? JsonObject)?.get("media")?.let { (it as? JsonPrimitive)?.intOrNull }
+            } catch (e: Exception) {
+                null
+            }
+            val media = read ?: return failed(tr("$what did not work: the current volume could not be read.", "$what 하지 못했어요: 지금 음량을 읽지 못했어요."))
+            percent = (media + intent.delta).coerceIn(0, 100)
+        }
+        val args = buildJsonObject {
+            percent?.let { put("percent", it) }
+            intent.ringer?.let { put("ringer", it) }
+        }
+        val r = tool("set_volume", args, what)
+        ending(r.output, what)?.let { return it }
+        evidence.tool("set_volume", r.output, true, args)
+        if (!r.output.startsWith("OK")) return failed(tr("$what did not work.", "$what 하지 못했어요."))
+        return done(
+            when (intent.ringer) {
+                "silent" -> tr("Sound off.", "무음으로 바꿨어요.")
+                "vibrate" -> tr("Vibrate mode is on.", "진동으로 바꿨어요.")
+                "sound" -> tr("Sound on.", "소리를 켰어요.")
+                else -> tr("Volume set to $percent%.", "음량을 $percent%로 맞췄어요.")
+            },
+        )
+    }
+
+    private fun clockNow(): AgentEvent.Finished {
+        val time = now().format(DateTimeFormatter.ofPattern("H:mm"))
+        return done(tr("It is $time.", "지금 ${time}이에요."))
+    }
+
+    // ---- the date --------------------------------------------------------------------------------------------------------
+
+    private fun today(): String {
+        val d = now()
+        val locale = when (Lang.current) {
+            AppLanguage.RUSSIAN -> Locale.forLanguageTag("ru")
+            AppLanguage.KOREAN -> Locale.KOREAN
+            AppLanguage.ENGLISH -> Locale.ENGLISH
+        }
+        val pattern = if (Lang.current == AppLanguage.ENGLISH) "EEEE, MMMM d, yyyy" else if (Lang.current == AppLanguage.KOREAN) "yyyy년 M월 d일 EEEE" else "EEEE, d MMMM yyyy"
+        val text = d.format(DateTimeFormatter.ofPattern(pattern, locale))
+        return tr("Today is $text.", "오늘은 ${text}이에요.")
+    }
+
+    companion object {
+        /** The line on a reply the code gave without the model (next to K42's 📱 / 💻 / ☁️). */
+        val BADGE: String get() = "⚡ " + tr("Without the neural network · on the phone", "신경망 없이 · 휴대폰에서")
+
+        private val LOCKED: String get() = tr("The phone is locked: unlock it for this.", "휴대폰이 잠겨 있어요: 이 일은 잠금을 풀고 해 주세요.")
+
+        private const val MAX_OPTIONS = 4
+
+        private val TRACE: java.util.logging.Logger = java.util.logging.Logger.getLogger("PU_TRACE")
+    }
+}
+
+/** K43: the installed app the user named, for a quick «открой …». */
+internal object QuickApps {
+    sealed interface Found {
+        data class One(val app: AppInfo) : Found
+        data class Many(val apps: List<AppInfo>) : Found
+        data object None : Found
+    }
+
+    /** Spoken and Russian names of apps, against words of their labels and packages. */
+    private val ALIASES: Map<String, List<String>> = mapOf(
+        "телеграм" to listOf("telegram"), "телеграмм" to listOf("telegram"), "телега" to listOf("telegram"), "телегу" to listOf("telegram"),
+        "ватсап" to listOf("whatsapp"), "вотсап" to listOf("whatsapp"), "вацап" to listOf("whatsapp"), "ватсапп" to listOf("whatsapp"), "вотсапп" to listOf("whatsapp"),
+        "вайбер" to listOf("viber"), "вк" to listOf("vkontakte", "vk"), "вконтакте" to listOf("vkontakte"),
+        "ютуб" to listOf("youtube"), "ютьюб" to listOf("youtube"), "инстаграм" to listOf("instagram"), "инсту" to listOf("instagram"),
+        "хром" to listOf("chrome"), "гугл хром" to listOf("chrome"), "браузер" to listOf("browser", "chrome"),
+        "гмейл" to listOf("gmail"), "джимейл" to listOf("gmail"), "почта" to listOf("mail", "gmail"), "почту" to listOf("mail", "gmail"),
+        "камера" to listOf("camera"), "камеру" to listOf("camera"), "часы" to listOf("clock"), "будильник" to listOf("clock"),
+        "калькулятор" to listOf("calculator"), "календарь" to listOf("calendar"), "контакты" to listOf("contacts"),
+        "телефон" to listOf("dialer"), "звонилку" to listOf("dialer"), "сообщения" to listOf("messaging", "mms"), "смс" to listOf("messaging", "mms"),
+        "галерея" to listOf("gallery", "photos"), "галерею" to listOf("gallery", "photos"), "фото" to listOf("photos", "gallery"),
+        "карты" to listOf("maps"), "гугл карты" to listOf("maps"), "музыка" to listOf("music"), "музыку" to listOf("music"),
+        "плей маркет" to listOf("vending"), "плеймаркет" to listOf("vending"), "гугл плей" to listOf("vending"),
+        "файлы" to listOf("files", "documentsui"), "проводник" to listOf("files", "documentsui"),
+        "диктофон" to listOf("recorder"), "заметки" to listOf("notes", "keep"), "погода" to listOf("weather"), "погоду" to listOf("weather"),
+        "тикток" to listOf("tiktok", "musically"), "спотифай" to listOf("spotify"), "яндекс" to listOf("yandex"), "макс" to listOf("oneme"),
+    )
+
+    /** The settings apps' labels when there is more than one candidate. */
+    private val SETTINGS_LABELS = setOf("настройки", "settings", "параметры")
+
+    fun resolve(intent: QuickIntent.OpenApp, apps: List<AppInfo>): Found {
+        if (intent.settings) {
+            val all = apps.filter { SystemSwitch.isSettingsPackage(it.packageName) }
+            val pick = all.firstOrNull { it.packageName == "com.android.settings" }
+                ?: all.firstOrNull { norm(it.label) in SETTINGS_LABELS }
+                ?: all.singleOrNull()
+            return pick?.let { Found.One(it) } ?: Found.None
+        }
+        val forms = forms(intent.name)
+        val aliases = forms.flatMap { ALIASES[it].orEmpty() }.distinct()
+        val scored = apps.map { app ->
+            val label = norm(app.label)
+            val pkg = app.packageName.lowercase()
+            val score = when {
+                forms.any { it == label } -> 4
+                forms.any { it.length >= 4 && (label.startsWith(it) || it.startsWith(label) && label.length >= 4) } -> 3
+                aliases.any { a -> label.split(' ', '.', '-').any { it == a } || pkg.split('.').any { it == a } } -> 3
+                aliases.any { a -> a.length >= 4 && (a in label || a in pkg) } -> 2
+                forms.any { it.length >= 3 && it in label } -> 1
+                else -> 0
+            }
+            app to score
+        }.filter { it.second > 0 }
+        val best = scored.maxOfOrNull { it.second } ?: return Found.None
+        val top = scored.filter { it.second == best }.map { it.first }.distinctBy { it.packageName }
+        return when {
+            top.size == 1 -> Found.One(top[0])
+            // The same label twice (a work profile, a clone): the first one, as the launcher lists them.
+            top.map { norm(it.label) }.distinct().size == 1 -> Found.One(top[0])
+            else -> Found.Many(top.take(4))
+        }
+    }
+
+    /** [name] and its nominative when it is an accusative («камеру» → «камера», «галерею» → «галерея»). */
+    private fun forms(name: String): List<String> {
+        val n = norm(name)
+        val out = linkedSetOf(n)
+        if (n.length >= 4) {
+            when {
+                n.endsWith("у") -> out += n.dropLast(1) + "а"
+                n.endsWith("ю") -> out += n.dropLast(1) + "я"
+                n.endsWith("мм") -> out += n.dropLast(1)
+            }
+        }
+        return out.toList()
+    }
+
+    private fun norm(s: String) = s.lowercase().replace('ё', 'е').replace(Regex("\\s+"), " ").trim()
+}

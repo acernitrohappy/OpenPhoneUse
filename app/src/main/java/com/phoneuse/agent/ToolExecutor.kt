@@ -232,6 +232,9 @@ class ToolExecutor(
     /** The launcher name of [pkg], or null (GOLOS K35: the app the user named). */
     suspend fun labelOf(pkg: String): String? = launcherLabel(pkg)
 
+    /** The apps the launcher lists (GOLOS K43: the app a quick «открой …» names); not a tool, so nothing third-party. */
+    suspend fun installedApps(): List<AppInfo> = device.installedApps()
+
     /** Settle and screen-read time of the calls since the loop last reset it (step timing log). */
     val clock = ToolClock()
 

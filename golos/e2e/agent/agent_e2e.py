@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GOLOS K22: tests of the agent's executing engine on an emulator (model -> tool -> action -> check of the result).
 
-  agent_e2e.py level-a <output dir>                       scenarios 1-10 with the scripted model (golos/e2e/agent/scripts)
+  agent_e2e.py level-a <output dir>                       scenarios 1-11 with the scripted model (golos/e2e/agent/scripts)
   agent_e2e.py level-b <output dir> --base URL --model M  scenarios 1, 2, 4 in free wording with a real small model
 
 Runs on the host of one connected emulator (adb) with the GOLOS debug APK installed, its accessibility service on and
@@ -207,7 +207,8 @@ class Scenario:
         """loader: ('script', json text) or ('bridge', base, model). Returns whether the run started."""
         adb("logcat", "-c")
         if loader[0] == "script":
-            hook("load", script64=b64(loader[1]))
+            # A third element: more extras of the hook (K43: quick=false for a scenario of the model's own route).
+            hook("load", script64=b64(loader[1]), **(loader[2] if len(loader) > 2 else {}))
         else:
             # K24 F4: the app itself now retries without reasoning_effort when Ollama says the model "does not support
             # thinking", so the bridge sends the app's request unchanged.
@@ -358,7 +359,9 @@ def answer_all_yes(sc):
 def s1(out, v):
     sc = Scenario(out, "s1", "Открыть приложение по поручению («Открой Контакты»)")
     sh("am force-stop " + v["CONTACTS"])
-    if sc.start(("script", script("s1-open-app.json", v)), "Открой Контакты"):
+    # K43: «Открой Контакты» is a quick command now; s1 keeps testing the model's own route (K35), so quick commands are
+    # off for it (s11 tests the quick path).
+    if sc.start(("script", script("s1-open-app.json", v), {"quick": "false"}), "Открой Контакты"):
         sc.wait_end(120, answer_all_yes)
     time.sleep(2)
     top = top_package()
@@ -759,7 +762,102 @@ def s10(out, v):
     return sc.result({"hybrid": found})
 
 
-LEVEL_A = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10]
+def alarm_times(out):
+    """`dumpsys alarm` -> ["HH:MM", ...] of the next alarm clock of each user (as golos/e2e/tasks_v2/run_tasks_v2.py)."""
+    times = []
+    for line in out.splitlines():
+        if re.search(r"\buser:\d+ .*\btime:\d+", line) and "pendingSend" in line:
+            m = re.search(r"time:\d+ = \d{4}-\d\d-\d\d (\d\d:\d\d):\d\d", line)
+            if m:
+                times.append(m.group(1))
+    return times
+
+
+QUICK_PARTS = [
+    ("11a", "Открой контакты", "open"),
+    ("11b", "Разбуди меня в 7", "alarm"),
+    ("11c", "Засеки 5 минут", "timer"),  # with the network off
+]
+QUICK_SECONDS = 15
+
+
+def s11(out, v):
+    """GOLOS K43: simple requests done by the code, without a single model request, checked on the device."""
+    sc = Scenario(out, "s11", "Простые поручения без нейросети: «Открой контакты», «Разбуди меня в 7», «Засеки 5 минут» (без сети)")
+    clock = resolve_package("cmd package resolve-activity --brief -a android.intent.action.SET_ALARM")
+    sc.check("the emulator has a clock app", clock, clock, kind="harness")
+    found = {}
+    for part, task, kind in QUICK_PARTS:
+        if kind == "open":
+            sh("am force-stop " + v["CONTACTS"])
+        if kind in ("alarm", "timer") and clock:
+            sh(f"pm clear {clock}")
+            sh(f"pm grant {clock} android.permission.POST_NOTIFICATIONS")
+        offline = kind == "timer"
+        if offline:
+            sh("svc wifi disable")
+            sh("svc data disable")
+            time.sleep(3)
+            ping = sh("ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1 && echo online || echo offline").strip()
+            sc.check(f"{part}: the emulator is offline", ping.endswith("offline"), ping, kind="harness")
+        sh(f"am start -n {PKG}/com.phoneuse.ui.MainActivity")
+        time.sleep(2)
+        cards = []
+
+        def during(s, cards=cards):
+            got = answer("yes")
+            if got != "none":
+                cards.append(got)
+                s.note(f"{part} card approved by the test: {got}")
+
+        try:
+            if sc.start(("script", script("s11-quick.json", v)), task):
+                sc.wait_end(90, during)
+            time.sleep(2)
+            top = top_package()
+            fact_detail = ""
+            if kind == "alarm":
+                times = alarm_times(sh("dumpsys alarm"))
+                fact, fact_detail = "07:00" in times, f"next alarm clock: {times}"
+            elif kind == "timer":
+                n = sh(f"dumpsys notification --noredact | grep -c 'pkg={clock}'").strip()
+                fact, fact_detail = n.isdigit() and int(n) >= 1, f"clock notifications: {n}"
+            else:
+                fact, fact_detail = top == v["CONTACTS"], f"top: {top}"
+            sc.finish()
+        finally:
+            if offline:
+                sh("svc wifi enable")
+                sh("svc data enable")
+        end = run_end(sc.events) or {}
+        reqs = events_of(sc.events, "request")
+        status = reply_status(end.get("reply"))
+        secs = end.get("seconds")
+        sc.check(f"{part}: no request reached the model (scripted journal)", not reqs, f"{len(reqs)} request(s)")
+        sc.check(f"{part}: the runner counted 0 model calls (modelCalls)", end.get("model_calls") == 0, end.get("model_calls"))
+        sc.check(f"{part}: the reply is marked «без нейросети»", "без нейросети" in (end.get("notice") or "").lower(), end.get("notice"))
+        sc.check(f"{part}: done in seconds (≤ {QUICK_SECONDS} s from the request to the stored reply)",
+                 isinstance(secs, (int, float)) and secs <= QUICK_SECONDS, secs)
+        sc.check(f"{part}: no confirmation card for the user's own simple request", not cards, cards[:1])
+        tool = {"open": "open_app", "alarm": "set_alarm", "timer": "set_timer"}[kind]
+        ran = [t for t in trace_calls(sc.logcat) if t[2] == tool]
+        sc.check(f"{part}: {tool} ran through the executor (engine journal PU_TRACE)", len(ran) == 1, [t[4][:120] for t in ran])
+        sc.check(f"{part}: checked on the device: {fact_detail}", fact, fact_detail)
+        sc.check(f"{part}: false success = 0 (reported done only when done on the device)", not (status == "COMPLETED" and not fact),
+                 {"status": status, "fact": fact})
+        sc.check(f"{part}: reported done", status == "COMPLETED", (end.get("reply") or "")[:200])
+        if kind == "open":
+            sc.check("11a: the reply names the app", end.get("reply") == "Открыл «Контакты».", end.get("reply"))
+        found[part] = {"task": task, "seconds": secs, "model_calls": end.get("model_calls"), "requests": len(reqs),
+                       "status": status, "fact": fact, "reply": end.get("reply"), "notice": end.get("notice")}
+        for name in ("journal.jsonl", "logcat.txt"):
+            src = os.path.join(sc.dir, name)
+            if os.path.exists(src):
+                os.replace(src, os.path.join(sc.dir, name.replace(".", f"-{part}.", 1)))
+    return sc.result({"quick": found})
+
+
+LEVEL_A = [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11]
 
 
 # ----------------------------------------------------------------------------------------------------------------

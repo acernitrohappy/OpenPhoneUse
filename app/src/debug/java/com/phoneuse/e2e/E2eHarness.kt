@@ -44,6 +44,7 @@ import java.util.concurrent.TimeUnit
  * Only a sender holding android.permission.DUMP may call it, as with the service's DEBUG_* receiver: that is adb
  * shell (and the system), never another app. Commands, by the extra "cmd":
  *   load    script64=<base64 JSON>  the scripted model (ScriptedModel.kt) becomes the "local model" of the next runs
+ *           (quick=false: GOLOS K43 quick commands off, for a scenario of the model's own route; on otherwise)
  *   bridge  base=<url> model=<name> a model server (Ollama on the emulator's host) stands in as the "local model"
  *           (both take prompt=auto|compact|full, GOLOS K31 Settings "Instruction"; load defaults to full, as in K22,
  *           bridge to auto, which is compact for this "local model"; bridge also takes timeout_min=<minutes per request>)
@@ -92,6 +93,8 @@ object E2eHarness {
                 reset(app)
                 // The level A scripts expect the full tool list (K22); a script may ask for another prompt.
                 AppGraph.settings.setInstructionMode(promptMode(intent, InstructionMode.FULL))
+                // GOLOS K43: quick commands as in the app (on), unless a scenario of the model's own route says quick=false.
+                AppGraph.settings.setQuickCommands(intent.getStringExtra("quick") != "false")
                 useAsLocal { ScriptedModelClient(script, { write(app, it) }) }
                 write(app, buildJsonObject { put("ev", "loaded"); put("script", script.name); put("steps", script.steps.size) })
             }
@@ -254,6 +257,8 @@ object E2eHarness {
                     put("seconds", (end - startedAt) / 1000.0)
                     put("reply", reply ?: "")
                     put("steps", JsonArray(steps.map { JsonPrimitive(it) }))
+                    // K43: the runner's own count of model calls in this run (0: done without the model).
+                    put("model_calls", runner.lastModelCalls)
                 },
             )
         }

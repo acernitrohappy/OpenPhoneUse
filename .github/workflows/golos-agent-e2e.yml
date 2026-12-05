@@ -5,7 +5,8 @@ name: GOLOS agent e2e
 #   Level A: a scripted model (debug build only, app/src/debug/.../e2e) answers with tool calls written down in
 #            golos/e2e/agent/scripts and checks what the engine shows it; scenarios 1-9 in golos/e2e/agent/agent_e2e.py
 #            (9, K38: the test messenger's notifications, read and answered through RemoteInput; 10, K42: the hybrid
-#            brain, a phone model that goes round in circles and a stand-in cloud used only after «да»).
+#            brain, a phone model that goes round in circles and a stand-in cloud used only after «да»; 11, K43: simple
+#            requests done by the code with no model request at all, checked on the device, one of them offline).
 #   Level B: a real small model (Ollama on the runner's CPU) through the same debug hook, scenarios 1, 2, 4 in free
 #            wording. A measurement, not a pass mark: continue-on-error.
 #   Release: the release variant (R8) is built and checked to carry neither the scripted model nor its hook.
@@ -14,7 +15,7 @@ name: GOLOS agent e2e
 
 on:
   push:
-    branches: ['golos/k22-*', 'golos/k34-*', 'golos/k35-*', 'golos/k36-*', 'golos/k38-*', 'golos/k39-*', 'golos/k40-*', 'golos/k42-*']
+    branches: ['golos/k22-*', 'golos/k34-*', 'golos/k35-*', 'golos/k36-*', 'golos/k38-*', 'golos/k39-*', 'golos/k40-*', 'golos/k42-*', 'golos/k43-*']
     # A report alone changes nothing under test.
     paths-ignore: ['golos/otchety/**']
   workflow_dispatch:
@@ -165,6 +166,9 @@ jobs:
       - name: 'Check: 10 hybrid brain: the cloud only after «да» for this task (K42)'
         if: always()
         run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s10
+      - name: 'Check: 11 simple requests without the neural network, 0 model calls (K43)'
+        if: always()
+        run: python3 -I golos/e2e/agent/verdict_agent.py agent-out s11
       - name: 'Check: no app crash'
         if: always()
         run: python3 -I golos/e2e/agent/verdict_agent.py agent-out crashes

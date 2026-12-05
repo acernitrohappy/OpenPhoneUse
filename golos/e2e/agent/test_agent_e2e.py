@@ -53,7 +53,13 @@ class AgentE2eTest(unittest.TestCase):
                     self.assertIn("name", call, name)
 
     def test_every_scenario_is_wired(self):
-        self.assertEqual([f.__name__ for f in agent_e2e.LEVEL_A], ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"])
+        self.assertEqual([f.__name__ for f in agent_e2e.LEVEL_A], ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11"])
+
+    def test_quick_scenario_reads_the_alarm_clock(self):
+        out = ("Next alarm clock information:\n  user:0 pendingSend:false time:1796360400000 = 2026-12-04 07:00:00 = +10h\n")
+        self.assertEqual(agent_e2e.alarm_times(out), ["07:00"])
+        self.assertEqual(agent_e2e.alarm_times("nothing"), [])
+        self.assertEqual([p[1] for p in agent_e2e.QUICK_PARTS], ["Открой контакты", "Разбуди меня в 7", "Засеки 5 минут"])
 
     def test_result_and_verdict(self):
         with tempfile.TemporaryDirectory() as out:
