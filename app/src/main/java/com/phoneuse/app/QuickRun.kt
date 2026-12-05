@@ -17,7 +17,12 @@ object QuickRun {
      * Whether [text] will most likely be done without the model: then the paired computer is not waited for (K37 asks
      * it for up to a few seconds), since no model is needed. The quick path may still hand the task to the model.
      */
-    fun likely(allowed: Boolean, text: String): Boolean = allowed && QuickIntent.parse(text) != null
+    fun likely(allowed: Boolean, text: String): Boolean {
+        if (!allowed) return false
+        // A call goes the model's way on a build without the call tools (the dialer's screen): the computer stays in play.
+        val intent = QuickIntent.parse(text) ?: return false
+        return intent !is QuickIntent.Call
+    }
 
     /** The reply's notice once the code gave the result: [placeLine] (K42's "📱 Ran on the phone"…) becomes "⚡ …". */
     fun notice(notice: String?, placeLine: String?): String {

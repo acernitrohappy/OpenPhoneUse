@@ -431,6 +431,20 @@ class K43QuickCommandsTest {
         assertEquals(0, model.calls)
     }
 
+    @Test fun withoutTheCallToolsTheCallIsTheModelsAsBefore() = runTest {
+        // A build that does not declare CALL_PHONE / READ_CONTACTS has no call or find_contact: the dialer's screen,
+        // driven by the model with its CALL card (K20), as before.
+        val model = Model()
+        val bare = ToolExecutor(device(), gate, phone = PhoneAccess(null, null, null, alarms = AlarmTool(clock, wait = {}, now = { now })) { now })
+        for (phrase in listOf("Набери Саше.", "Набери, пожалуйста, 5557777.")) loop(model, bare).say(phrase)
+        assertEquals(2, model.calls)
+        assertTrue(dialled.isEmpty())
+        // The rest still works on that build.
+        val done = loop(model, bare).say("Засеки 5 минут").last() as AgentEvent.Finished
+        assertEquals(TaskStatus.COMPLETED, done.status)
+        assertEquals(2, model.calls)
+    }
+
     @Test fun aNumberAsksToo() = runTest {
         gate.confirmResult = false
         loop(Model()).say("Набери, пожалуйста, 5557777.")
@@ -512,6 +526,7 @@ class K43QuickCommandsTest {
         assertTrue(QuickRun.likely(true, "Засеки 5 минут"))
         assertFalse(QuickRun.likely(false, "Засеки 5 минут"))
         assertFalse(QuickRun.likely(true, "Открой телеграм и прочитай последнее сообщение"))
+        assertFalse("a call may need the model on a build without the call tools", QuickRun.likely(true, "Позвони маме"))
     }
 
     @Test fun theReplySaysItWasDoneWithoutTheNeuralNetwork() {

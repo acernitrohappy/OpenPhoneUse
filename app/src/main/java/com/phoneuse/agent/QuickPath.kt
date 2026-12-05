@@ -38,7 +38,28 @@ internal class QuickPath(
 ) {
     private var seq = 0
 
-    suspend fun FlowCollector<AgentEvent>.perform(intent: QuickIntent): AgentEvent.Finished? = when (intent) {
+    suspend fun FlowCollector<AgentEvent>.perform(intent: QuickIntent): AgentEvent.Finished? {
+        // A tool this build or run does not have (a build without CALL_PHONE or READ_CONTACTS calls through the dialer's
+        // screen, K20): the model's route, as before. Checked before anything runs.
+        if (needs(intent).any { !has(it) }) return null
+        return act(intent)
+    }
+
+    /** The tools [intent] needs. */
+    private fun needs(intent: QuickIntent): List<String> = when (intent) {
+        QuickIntent.Time, QuickIntent.Date -> emptyList()
+        is QuickIntent.OpenApp -> listOf("open_app")
+        is QuickIntent.Alarm -> listOf("set_alarm")
+        is QuickIntent.Timer -> listOf("set_timer")
+        is QuickIntent.ReadMessages -> listOf(MessengerModule.READ)
+        is QuickIntent.Call -> if (intent.number) listOf("call") else listOf("call", "find_contact")
+        is QuickIntent.Flashlight -> listOf("flashlight")
+        is QuickIntent.Volume -> if (intent.delta != null) listOf("set_volume", "device_status") else listOf("set_volume")
+    }
+
+    private fun has(tool: String): Boolean = tool !in executor.unavailable && executor.specs.any { it.name == tool }
+
+    private suspend fun FlowCollector<AgentEvent>.act(intent: QuickIntent): AgentEvent.Finished? = when (intent) {
         QuickIntent.Time -> clockNow()
         QuickIntent.Date -> done(today())
         is QuickIntent.OpenApp -> open(intent)
