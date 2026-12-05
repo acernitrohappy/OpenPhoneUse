@@ -1,3 +1,8 @@
 @echo off
-rem GOLOS: create your signing key and give it to GitHub (once). Double-click this file.
+chcp 65001 >nul
+cd /d "%~dp0"
+echo Zapusk sozdaniya klyucha GOLOS...
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0create-golos-key.ps1"
+echo.
+echo Okno mozhno zakryt.
+pause

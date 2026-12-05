@@ -4,6 +4,16 @@
 # Пароль создаётся случайно этим скриптом; его не видит ни один разработчик и ни один ИИ.
 
 $ErrorActionPreference = 'Stop'
+$Log = Join-Path $PSScriptRoot 'журнал-ключа.txt'
+try { Start-Transcript -Path $Log -Force | Out-Null } catch {}
+trap {
+    Write-Host ''
+    Write-Host ('ОШИБКА: ' + $_.Exception.Message) -ForegroundColor Red
+    Write-Host ('Строка: ' + $_.InvocationInfo.ScriptLineNumber) -ForegroundColor Red
+    try { Stop-Transcript | Out-Null } catch {}
+    Read-Host 'Сфотографируйте экран или напишите Claude «смотри журнал». Enter — закрыть'
+    exit 1
+}
 $Repo = 'acernitrohappy/OpenPhoneUse'
 $Dir = Join-Path $env:USERPROFILE '.openphoneuse'
 $Jks = Join-Path $Dir 'golos-release.jks'
@@ -101,8 +111,11 @@ if (-not $gh) {
 if (-not $gh) {
     Say 'Без gh секреты нужно добавить вручную по golos/PODPIS.md, шаг 3.' Yellow
 } else {
-    & gh auth status -h github.com 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    # gh writes to stderr when not signed in; in Windows PowerShell 5.1 that must not stop the script.
+    $ErrorActionPreference = 'Continue'
+    $null = & gh auth status -h github.com 2>&1
+    $signedIn = ($LASTEXITCODE -eq 0)
+    if (-not $signedIn) {
         Say 'Сейчас откроется вход в GitHub в браузере. Войдите сами и разрешите доступ.' Yellow
         & gh auth login -h github.com --web --git-protocol https
     }
@@ -128,4 +141,5 @@ Say '2. Пароль из файла ПАРОЛЬ-КЛЮЧА-ГОЛОС.txt со
 Say '3. Не кладите ключ в облако, почту, мессенджеры и в папку проекта.'
 Start-Process explorer.exe $Dir
 Say ''
+try { Stop-Transcript | Out-Null } catch {}
 Read-Host 'Готово. Нажмите Enter, чтобы закрыть'
