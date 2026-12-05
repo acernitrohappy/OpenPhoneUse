@@ -413,18 +413,13 @@ internal object QuickParser {
     fun nameForms(said: String): List<String> {
         val words = said.trim().split(Regex("\\s+"))
         val per = words.map { w -> listOf(w) + endings(w) }
-        val out = LinkedHashSet<String>()
-        out += said.trim()
-        fun combine(i: Int, acc: List<String>) {
-            if (out.size >= MAX_NAMES) return
-            if (i == per.size) {
-                out += acc.joinToString(" ")
-                return
-            }
-            for (f in per[i]) combine(i + 1, acc + f)
+        // Every combination, the ones with more words changed first («дяде пете» → «дядя петя» before «дяде петя»).
+        var combos = listOf(emptyList<Pair<String, Boolean>>())
+        for ((i, forms) in per.withIndex()) {
+            combos = combos.flatMap { acc -> forms.map { f -> acc + (f to (f != words[i])) } }
         }
-        combine(0, emptyList())
-        return out.take(MAX_NAMES)
+        val ranked = combos.sortedByDescending { c -> c.count { it.second } }.map { c -> c.joinToString(" ") { it.first } }
+        return (listOf(said.trim()) + ranked).distinct().take(MAX_NAMES)
     }
 
     private fun endings(w: String): List<String> {
@@ -439,7 +434,7 @@ internal object QuickParser {
         }
     }
 
-    private const val MAX_NAMES = 6
+    private const val MAX_NAMES = 8
 
     // ---- open an app --------------------------------------------------------------------------------------------------
 
