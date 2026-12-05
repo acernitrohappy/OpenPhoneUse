@@ -1,0 +1,4 @@
+{"name": "s11-quick", "steps": [
+  {"expect": {"task": ["K43: this model must never be asked"]},
+   "calls": [{"name": "finish", "args": {"summary": "МОДЕЛЬ БЫЛА ВЫЗВАНА — быстрый путь не сработал.", "success": false}}]}
+]}

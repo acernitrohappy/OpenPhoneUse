@@ -249,6 +249,7 @@ fun SettingsScreen(
     val instructionMode by settings.instructionMode.collectAsState(InstructionMode.AUTO)
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
     val cloudTasks by settings.cloudTasks.collectAsState(0) // GOLOS K42
+    val quickCommands by settings.quickCommands.collectAsState(true) // GOLOS K43
     val mapsOnline by settings.mapsOnline.collectAsState(SettingsStore.MAPS_ONLINE_DEFAULT)
     var cloudDialog by remember { mutableStateOf(false) }
 
@@ -342,6 +343,15 @@ fun SettingsScreen(
                 // GOLOS K31: the agent prompt (compact for local models by default).
                 ValueRow(tr("Instruction", "지시문"), label(INSTRUCTION_LABELS, instructionMode), onClick = { choice = Choice.INSTRUCTION })
                 SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
+                // GOLOS K43: simple requests are done by the code at once, without the model and the network.
+                SwitchRow(
+                    tr("Quick commands without the neural network", "신경망 없이 빠른 명령"),
+                    tr(
+                        "Open an app, an alarm, a timer, new messages, a call (with its card), the time and the date are done at once on the phone, without the model and without the internet",
+                        "앱 열기, 알람, 타이머, 새 메시지, 전화(확인 카드와 함께), 시간과 날짜는 모델과 인터넷 없이 휴대폰에서 바로 해요",
+                    ),
+                    quickCommands,
+                ) { v -> scope.launch { settings.setQuickCommands(v) } }
                 SubRow(Brain.CLOUD.title, CloudText.rowSub(account.mode, cloudAllowed), onClick = { cloudOpen = true })
             }
 

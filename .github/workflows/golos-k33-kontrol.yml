@@ -10,7 +10,7 @@ name: GOLOS K33 control
 
 on:
   push:
-    branches: ['golos/k33-*', 'golos/k34-*', 'golos/k35-*', 'golos/k36-*', 'golos/k42-*']
+    branches: ['golos/k33-*', 'golos/k34-*', 'golos/k35-*', 'golos/k36-*', 'golos/k42-*', 'golos/k43-*']
     paths-ignore: ['golos/otchety/**']
   workflow_dispatch:
     inputs:

@@ -260,6 +260,10 @@ class AgentRunner(
         return true
     }
 
+    /** Model calls of the last run that ended (GOLOS K43: 0 when the code did a simple request without the model). */
+    @Volatile var lastModelCalls: Int = -1
+        private set
+
     @Volatile private var job: Job? = null
     @Volatile private var finishing = false
     @Volatile private var steering: SteeringQueue? = null
@@ -415,7 +419,9 @@ class AgentRunner(
         try {
             // The provider is chosen first: it decides which conversation this run continues (K09, ModelSwitch).
             // GOLOS K37: the paired computer when it answers now, else the settings' own backend (with a line why).
-            val backend = forced?.backend ?: resolveBackend().let { own -> pcOrOwn(st, own) }
+            // GOLOS K43: a simple request of the user's own is done without the model; the computer is then not waited for.
+            val quickOn = QuickRun.allowed(settings.quickCommands.first(), source, suggested, attachments.size, routine != null, forced != null)
+            val backend = forced?.backend ?: resolveBackend().let { own -> if (QuickRun.likely(quickOn, text)) own else pcOrOwn(st, own) }
             val pcNotice = st.notice
             // Privacy (K08): a cloud provider only with "Allow the cloud model" on, and never for a routine whose
             // prompt quotes a notification or a calendar event. Nothing goes to the model before this is checked.
@@ -606,6 +612,7 @@ class AgentRunner(
                 helperModel = helperModel,
                 // K34 (K31's note): the prompt style comes from the backend, not from a mark on its client.
                 promptStyle = backend.promptStyle,
+                quickCommands = quickOn,
                 appTips = if (policy.appTips) {
                     // Recorded in every run that keeps tips; shown to the model only on the phone (finding 9).
                     { pkg -> if (policy.tipHints) AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) else null }
@@ -677,6 +684,8 @@ class AgentRunner(
                 overlay.update(event)
                 flagThirdPartyEarly(st.runExecutor, st.conversation, st.flaggedThirdParty)
             }
+            // K43: the code gave the result without the model: "⚡ Without the neural network" in place of the place line.
+            if (loop.quick) st.notice = QuickRun.notice(st.notice, st.placeLine)
         } catch (e: NoServiceException) {
             finishing = true
             st.reply = TaskReply.failure(msg.noService)
@@ -779,6 +788,8 @@ class AgentRunner(
         @Volatile var brainFix: String? = null
         // K42: where the run went (null: it never reached a model), its confirmation gate, and its loop (its ModelFault).
         @Volatile var place: RunPlace? = null
+        // K43: the place line on the reply (replaced by the quick badge when no model was called).
+        @Volatile var placeLine: String? = null
         @Volatile var gate: com.phoneuse.agent.UserGate? = null
         @Volatile var loop: AgentLoop? = null
         val tokens = java.util.concurrent.atomic.AtomicLong(0)
@@ -800,7 +811,9 @@ class AgentRunner(
         val place = RunPlace.of(backend.mode, backend is PcBackend)
         st.place = place
         if (place == RunPlace.CLOUD) guarded("cloud count") { settings.addCloudTask() }
-        st.notice = PcBrain.join(place.line(forced?.name ?: com.phoneuse.ui.home.Brain.cloudName(backend.mode)), st.notice)
+        val line = place.line(forced?.name ?: com.phoneuse.ui.home.Brain.cloudName(backend.mode))
+        st.placeLine = line
+        st.notice = PcBrain.join(line, st.notice)
         if (forced != null) st.notice = PcBrain.join(st.notice, HybridBrain.CLOUD_RUN)
     }
 
@@ -939,6 +952,7 @@ class AgentRunner(
             }
         }
         val calls = e.modelCalls
+        lastModelCalls = calls
         if (calls > 0) {
             val kind = when {
                 e.source == Source.ROUTINE -> RequestKind.ROUTINE

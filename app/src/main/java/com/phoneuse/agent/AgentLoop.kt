@@ -168,6 +168,14 @@ class AgentLoop(
      * backend's style explicitly (K34, K31's note); without it the style the model client carries is used.
      */
     promptStyle: PromptStyle = model.promptStyle,
+    /**
+     * GOLOS K43: a simple request in the user's own message ([QuickIntent]) is done by [QuickPath] before any model
+     * call. Off by default (tests of the model's route); the runner turns it on with Settings "Quick commands" for a
+     * message the user typed or said, never for a card button, a routine, a side-button suggestion or attachments.
+     */
+    private val quickCommands: Boolean = false,
+    /** The clock of the quick time, date and «через N минут» (tests pass a fixed one). */
+    private val quickClock: () -> java.time.ZonedDateTime = java.time.ZonedDateTime::now,
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
 
@@ -177,6 +185,10 @@ class AgentLoop(
      * events are collected; the "Auto (hybrid)" brain offers the cloud only for such a reason.
      */
     @Volatile var fault: String? = null
+        private set
+
+    /** GOLOS K43: true when [QuickPath] gave this run's result: no model was called (the reply's "⚡" line). */
+    @Volatile var quick: Boolean = false
         private set
 
     /**
@@ -343,6 +355,20 @@ class AgentLoop(
             val verdict = pre.verdict ?: ResultCheck.afterModel(ResultCheck.ask(model, summary, evidence), pre, evidence)
             if (TRACE_ON) TRACE.info("verdict=${verdict.status} missing=${pre.missing.size}")
             return AgentEvent.Finished(summary, stay && verdict.status == TaskStatus.COMPLETED, verdict.status, verdict.note)
+        }
+        // K43: a simple request is done by the code, before any model call and before the side-button sheet's screen is
+        // read (nothing third-party yet). Only the message itself: an instruction sent mid-run is never a quick command.
+        if (quickCommands && images.isEmpty()) {
+            val intent = QuickIntent.parse(message)
+            if (intent != null) {
+                val done = with(QuickPath(executor, evidence, quickClock)) { perform(intent) }
+                if (done != null) {
+                    quick = true
+                    if (TRACE_ON) TRACE.info("quick=${intent::class.simpleName} status=${done.status}")
+                    emit(done)
+                    return
+                }
+            }
         }
         if (observeFirst) {
             emit(AgentEvent.DeviceUse)

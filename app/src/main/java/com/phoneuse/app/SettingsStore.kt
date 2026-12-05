@@ -250,6 +250,12 @@ class SettingsStore internal constructor(
      */
     val brainHybrid: Flow<Boolean> = store.data.map { it[BRAIN_HYBRID] ?: false }
 
+    /**
+     * GOLOS K43, Settings › Brain › "Quick commands without the neural network": simple requests (open an app, an alarm,
+     * a timer, new messages, a call with its card, the time) are done by the code at once, without the model. On by default.
+     */
+    val quickCommands: Flow<Boolean> = store.data.map { it[QUICK_COMMANDS] ?: true }
+
     /** K42: the cloud provider the hybrid brain offers; null = the first one with a sign-in or a key. */
     val hybridCloud: Flow<AuthMode?> = store.data.map { prefs -> prefs[HYBRID_CLOUD]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } }
 
@@ -530,6 +536,10 @@ class SettingsStore internal constructor(
         store.edit { it[BRAIN_HYBRID] = v }
     }
 
+    suspend fun setQuickCommands(v: Boolean) {
+        store.edit { it[QUICK_COMMANDS] = v }
+    }
+
     /** K42: [mode] must be a cloud provider; null = the first one configured. */
     suspend fun setHybridCloud(mode: AuthMode?) {
         store.edit { if (mode == null) it.remove(HYBRID_CLOUD) else it[HYBRID_CLOUD] = mode.name }
@@ -648,6 +658,7 @@ class SettingsStore internal constructor(
         private val SCREEN_CONTENT = stringPreferencesKey("screen_content")
         private val CLOUD_ALLOWED = booleanPreferencesKey("cloud_allowed")
         private val BRAIN_HYBRID = booleanPreferencesKey("brain_hybrid")
+        private val QUICK_COMMANDS = booleanPreferencesKey("quick_commands")
         private val HYBRID_CLOUD = stringPreferencesKey("hybrid_cloud")
         private val CLOUD_TASKS = intPreferencesKey("cloud_tasks")
         private val CLOUD_DAY_LIMIT = intPreferencesKey("cloud_day_limit")
