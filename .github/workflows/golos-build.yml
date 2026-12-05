@@ -1,8 +1,9 @@
 name: GOLOS build
 
 # Test build for the GOLOS project: unit tests, debug APK, SHA-256 checksum.
-# Runs on GOLOS branches and by hand. Uses no secrets; the APK is signed
-# with the runner's throwaway debug key, so each build may need a reinstall.
+# Runs on GOLOS branches and by hand. When the owner's key is in the repository
+# secrets (golos/PODPIS.md), the debug APK is signed with it and installs over the
+# last one; without them it is signed with the runner's throwaway debug key.
 
 on:
   push:
@@ -35,8 +36,34 @@ jobs:
       - name: Russian translation check
         run: python3 tools/check_tr.py
 
+      # GOLOS 0.6.1: the owner's key, if its four secrets exist, signs the debug APK. Nothing of it is printed.
+      - name: Owner key for the debug APK (if the secrets exist)
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "Owner key: not in the secrets, the runner's debug key signs the APK." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/owner.jks"
+          {
+            echo "RELEASE_STORE_FILE=$RUNNER_TEMP/owner.jks"
+            echo "GOLOS_SIGN_DEBUG=1"
+          } >> "$GITHUB_ENV"
+          echo "Owner key: the debug APK is signed with the owner's key." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Unit tests and debug build
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew testDebugUnitTest assembleDebug --console=plain
+
+      - name: Remove the owner key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/owner.jks"
 
       - name: Checksum and build info
         run: |
@@ -53,6 +80,9 @@ jobs:
           } > out/BUILD-INFO.txt
           cat out/GOLOS-debug.apk.sha256 out/BUILD-INFO.txt
           cat out/GOLOS-debug.apk.sha256 >> "$GITHUB_STEP_SUMMARY"
+          # The signing certificate's SHA-256: the same line on every build signed with the owner's key.
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$tools/apksigner" verify --print-certs out/GOLOS-debug.apk | grep -m1 "SHA-256 digest" | tee -a "$GITHUB_STEP_SUMMARY" out/BUILD-INFO.txt
 
       # GOLOS K25: the built APK's application id, version and launcher label, read back from the APK itself.
       - name: APK identity

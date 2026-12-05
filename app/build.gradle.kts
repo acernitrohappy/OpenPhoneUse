@@ -52,6 +52,11 @@ android {
         }
     }
     buildTypes {
+        // GOLOS 0.6.1: in GOLOS build, when the owner's key is in the repository secrets (GOLOS_SIGN_DEBUG=1), the
+        // test APK is signed with it too, so each new build installs over the last one and keeps the downloaded models.
+        debug {
+            if (System.getenv("GOLOS_SIGN_DEBUG") == "1") signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
