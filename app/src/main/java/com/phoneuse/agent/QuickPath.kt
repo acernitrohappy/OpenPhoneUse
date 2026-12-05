@@ -233,9 +233,9 @@ internal class QuickPath(
         evidence.tool("call", r.output, true)
         val out = r.output.trim()
         return if (out.startsWith("OK")) {
-            done(tr("Calling $shown.", "$shown에게 전화를 걸고 있어요."), stay = true)
+            done(tr("Calling $shown.", "${shown}에게 전화를 걸고 있어요."), stay = true)
         } else {
-            partial("", tr("Asked the phone to call $shown, but could not see the call start. Please look at the screen.", "$shown에게 전화를 요청했지만 통화가 시작됐는지 보지 못했어요. 화면을 확인해 주세요."))
+            partial("", tr("Asked the phone to call $shown, but could not see the call start. Please look at the screen.", "${shown}에게 전화를 요청했지만 통화가 시작됐는지 보지 못했어요. 화면을 확인해 주세요."))
         }
     }
 
@@ -305,7 +305,7 @@ internal class QuickPath(
 
     private fun clockNow(): AgentEvent.Finished {
         val time = now().format(DateTimeFormatter.ofPattern("H:mm"))
-        return done(tr("It is $time.", "지금 $time이에요."))
+        return done(tr("It is $time.", "지금 ${time}이에요."))
     }
 
     // ---- the date --------------------------------------------------------------------------------------------------------
@@ -319,7 +319,7 @@ internal class QuickPath(
         }
         val pattern = if (Lang.current == AppLanguage.ENGLISH) "EEEE, MMMM d, yyyy" else if (Lang.current == AppLanguage.KOREAN) "yyyy년 M월 d일 EEEE" else "EEEE, d MMMM yyyy"
         val text = d.format(DateTimeFormatter.ofPattern(pattern, locale))
-        return tr("Today is $text.", "오늘은 $text이에요.")
+        return tr("Today is $text.", "오늘은 ${text}이에요.")
     }
 
     companion object {
