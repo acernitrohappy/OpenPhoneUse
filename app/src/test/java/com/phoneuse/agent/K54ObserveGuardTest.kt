@@ -4,13 +4,29 @@ import com.phoneuse.agent.ObserveGuard.Verdict
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
+import com.phoneuse.i18n.AppLanguage
+import com.phoneuse.i18n.Lang
 
 /**
  * GOLOS K54 (D8): the limit on reading the screen without acting ([ObserveGuard]). Field fact: «Открой настройки и
  * найди сведения о телефоне» from GOLOS's chat, dozens of get_screen calls, no action, the step limit.
  */
 class K54ObserveGuardTest {
+    // The texts below are checked in English (the app's default language may be Russian).
+    private val before = Lang.current
+
+    @Before fun english() {
+        Lang.choose(AppLanguage.ENGLISH)
+    }
+
+    @After fun restore() {
+        Lang.choose(null)
+        Lang.current = before
+    }
+
     private val same = 42
 
     @Test fun theThresholdsAreTheCardsOnes() {

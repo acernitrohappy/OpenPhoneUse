@@ -9,7 +9,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
+import com.phoneuse.i18n.AppLanguage
+import com.phoneuse.i18n.Lang
 
 /**
  * GOLOS K54, «S5 со старта ГОЛОС»: the sandbox phone starts with GOLOS's own chat in front (no app in the tree, as a task
@@ -17,6 +21,18 @@ import org.junit.Test
  * and whether the loop guard stopped it.
  */
 class K54SandboxOwnStartTest {
+    // The texts below are checked in English (the app's default language may be Russian).
+    private val before = Lang.current
+
+    @Before fun english() {
+        Lang.choose(AppLanguage.ENGLISH)
+    }
+
+    @After fun restore() {
+        Lang.choose(null)
+        Lang.current = before
+    }
+
     @Test fun theSandboxStartsOnGolosOwnScreenUntilTheAppIsOpened() = runBlocking {
         val device = SandboxDevice(startsOnOwnApp = true)
         val first = device.snapshot()
