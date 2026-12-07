@@ -23,8 +23,11 @@ data class AccessState(
     val batteryUnrestricted: Boolean,
 )
 
-/** S6: one record of the crash journal (K28) or of a process exit (K47), already free of content (see CrashJournal). */
-data class JournalEntry(val at: Long, val kind: String, val where: String, val error: String)
+/**
+ * S6: one record of the crash journal (K28) or of a process exit (K47), already free of content (see CrashJournal).
+ * [stack]: its details (K51: a native crash's library and signal are read from there).
+ */
+data class JournalEntry(val at: Long, val kind: String, val where: String, val error: String, val stack: String = "")
 
 /**
  * GOLOS K49 «Самопроверка»: the scenarios S1–S6 run one after another on the phone, each with its own time and
@@ -247,7 +250,9 @@ class SelfCheck(
                     "exit" -> CheckMark.WARN
                     else -> null
                 }
-                CheckLine(SelfCheckReport.time(e.at) + " " + ReportPrivacy.scrub("${e.kind} ${e.where}: ${e.error}"), mark)
+                // K51: a native crash shows its library and signal (or «трасса недоступна») and the task it cut.
+                val words = com.phoneuse.crash.ExitReasons.journalLine(e.where, e.error, e.stack)
+                CheckLine(SelfCheckReport.time(e.at) + " " + ReportPrivacy.scrub("${e.kind} ${e.where}: $words", MAX_LINE), mark)
             }
             val summary = tr("Records: ${entries.size} (crashes: $crashes, process exits: $exits, caught errors: $caught)", "기록: ${entries.size} (충돌: $crashes, 프로세스 종료: $exits, 잡은 오류: $caught)")
             // The journal is a report of the past, not a failure of this check: the worst it says is a warning.
@@ -255,5 +260,8 @@ class SelfCheck(
         }
 
         const val MAX_JOURNAL = 6
+
+        /** K51: room for the reason, the task with its brain and engine, the library and the signal. */
+        const val MAX_LINE = 240
     }
 }

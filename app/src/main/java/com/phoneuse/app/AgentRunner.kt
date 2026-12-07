@@ -842,7 +842,11 @@ class AgentRunner(
         if (backend == null || refusal != null) return
         val place = RunPlace.of(backend.mode, backend is PcBackend)
         st.place = place
-        com.phoneuse.crash.AppExits.markRun(context, markedAt, place.name) // K47: the brain of the task, for the journal
+        // K47: the brain of the task, for the journal; K51: and the engine of the phone's model when it is loaded already.
+        val accel = if (place == RunPlace.PHONE) com.phoneuse.model.local.LocalModel.lastBackend else null
+        com.phoneuse.crash.AppExits.markRun(context, markedAt, place.name, accel)
+        // K51: the protection moved the phone's model to the CPU (or suggests the hybrid brain): told once, on this reply.
+        if (place == RunPlace.PHONE) com.phoneuse.model.local.LocalModel.takeNotice(context)?.let { st.notice = PcBrain.join(st.notice, it) }
         if (place == RunPlace.CLOUD) guarded("cloud count") { settings.addCloudTask() }
         val line = place.line(forced?.name ?: com.phoneuse.ui.home.Brain.cloudName(backend.mode))
         st.placeLine = line

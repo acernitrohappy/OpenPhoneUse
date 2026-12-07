@@ -23,8 +23,17 @@ data class ExitRecord(
     val trace: String? = null,
 )
 
-/** A task that was running when the previous process ended: when it started and where its model ran (RunPlace name). */
-data class TaskMark(val startedAt: Long, val brain: String?)
+/**
+ * A task that was running when the previous process ended: when it started, where its model ran (RunPlace name) and,
+ * for the phone's own model, the engine it ran on (GOLOS K51: «GPU + vision», «CPU»), or null when unknown.
+ */
+data class TaskMark(val startedAt: Long, val brain: String?, val accel: String? = null)
+
+/**
+ * GOLOS K51: what the last death of the process means for the next load of the phone's model: [TO_CPU] after a native
+ * crash in a local task whose engine used the GPU (its main part or the vision part), [CPU_CRASH] after one on the CPU.
+ */
+enum class EngineVerdict { NONE, TO_CPU, CPU_CRASH }
 
 /**
  * GOLOS K47: the ends of the process that no Java error explains (a native crash in LiteRT or onnx, low memory, a kill
@@ -108,20 +117,51 @@ object ExitReasons {
 
     /**
      * What goes to the journal from [records] (any order): the ends after [lastSeen] that are not [isNormal], oldest
-     * first, each with its task note. The task note goes on the first end at or after [mark]'s start (the one that cut
-     * that task); with no mark, when the app found an interrupted request ([interrupted]), on the newest end of all
+     * first, each with its task note. The task note goes on the first kept end at or after [mark]'s start (the one that
+     * cut that task); with no mark, when the app found an interrupted request ([interrupted]), on the newest end of all
      * if it is kept (its brain is then unknown).
      */
-    fun plan(records: List<ExitRecord>, lastSeen: Long, mark: TaskMark?, interrupted: Boolean): List<Pair<ExitRecord, TaskMark?>> {
+    fun plan(records: List<ExitRecord>, lastSeen: Long, mark: TaskMark?, interrupted: Boolean): List<Pair<ExitRecord, TaskMark?>> =
+        plan(records, lastSeen, listOfNotNull(mark), interrupted)
+
+    /**
+     * K51: as above with several marks (the one the previous process left, and one kept from an earlier start whose
+     * end the system had not listed yet). Each mark goes on the first kept end at or after its start and before the
+     * next mark's start. An end the user caused (closing the app) never takes a mark: it cannot be what cut the task.
+     */
+    fun plan(records: List<ExitRecord>, lastSeen: Long, marks: List<TaskMark>, interrupted: Boolean): List<Pair<ExitRecord, TaskMark?>> {
         val fresh = records.filter { it.at > lastSeen }.sortedBy { it.at }
-        val cut: ExitRecord? = when {
-            mark != null -> fresh.firstOrNull { it.at >= mark.startedAt }
-            interrupted -> fresh.lastOrNull()
-            else -> null
+        val kept = fresh.filter { !isNormal(it) }
+        val notes = java.util.IdentityHashMap<ExitRecord, TaskMark>()
+        val sorted = marks.sortedBy { it.startedAt }
+        for ((i, m) in sorted.withIndex()) {
+            // A later task ran in a later process: an end after its start cannot be this task's.
+            val until = sorted.getOrNull(i + 1)?.startedAt ?: Long.MAX_VALUE
+            kept.firstOrNull { it.at >= m.startedAt && it.at < until && !notes.containsKey(it) }?.let { notes[it] = m }
         }
-        val note = mark ?: TaskMark(0, null)
-        return fresh.filter { !isNormal(it) }.map { it to (if (it === cut) note else null) }
+        if (marks.isEmpty() && interrupted) fresh.lastOrNull()?.takeIf { !isNormal(it) }?.let { notes[it] = TaskMark(0, null) }
+        return kept.map { r -> r to notes[r] }
     }
+
+    /** K51: the marks of [marks] that no end of [plan] took (the system has not listed that end yet). */
+    fun unused(plan: List<Pair<ExitRecord, TaskMark?>>, marks: List<TaskMark>): List<TaskMark> =
+        marks.filter { m -> plan.none { it.second === m } }
+
+    /**
+     * K51: what the newest end that cut a task means for the phone's model: [EngineVerdict.TO_CPU] when it was a native
+     * crash of a local task whose engine used the GPU (or the vision part, which runs on the GPU), [EngineVerdict.CPU_CRASH]
+     * when that engine was the CPU alone; otherwise (another reason, a task on the computer or in the cloud, an
+     * unknown engine, no task at all) [EngineVerdict.NONE].
+     */
+    fun engineVerdict(plan: List<Pair<ExitRecord, TaskMark?>>): EngineVerdict {
+        val (r, task) = plan.lastOrNull { it.second != null } ?: return EngineVerdict.NONE
+        if (r.reason != CRASH_NATIVE || task == null || task.brain != "PHONE") return EngineVerdict.NONE
+        val accel = task.accel?.takeIf { it.isNotBlank() } ?: return EngineVerdict.NONE
+        return if (usesGpu(accel)) EngineVerdict.TO_CPU else EngineVerdict.CPU_CRASH
+    }
+
+    /** «GPU», «GPU + vision», «CPU + vision» (the vision part runs on the GPU) use the GPU; «CPU» does not. */
+    fun usesGpu(accel: String): Boolean = accel.contains("GPU", ignoreCase = true) || accel.contains("vision", ignoreCase = true)
 
     /** The newest end the system listed, to start from next time. */
     fun seenUntil(records: List<ExitRecord>, lastSeen: Long): Long = maxOf(lastSeen, records.maxOfOrNull { it.at } ?: lastSeen)
@@ -157,16 +197,20 @@ object ExitReasons {
     }
 
     fun brainText(brain: String?): String? = when (brain) {
-        "PHONE" -> tr("local model", "로컬 모델")
+        "PHONE" -> tr("on the phone", "휴대폰에서")
         "COMPUTER" -> tr("computer", "컴퓨터")
         "CLOUD" -> tr("cloud", "클라우드")
         else -> null
     }
 
-    /** "during a task" with the brain when known: "во время задачи (локальная модель)". */
+    /**
+     * "during a task" with the brain and the engine when known: «во время задачи · мозг: на телефоне (GPU)» (K51).
+     */
     fun taskText(mark: TaskMark): String {
         val during = tr("during a task", "작업 중")
-        return brainText(mark.brain)?.let { "$during ($it)" } ?: during
+        val brain = brainText(mark.brain) ?: return during
+        val accel = mark.accel?.takeIf { it.isNotBlank() && mark.brain == "PHONE" }?.let { " ($it)" }.orEmpty()
+        return during + " · " + tr("brain", "두뇌") + ": " + brain + accel
     }
 
     fun signalName(signal: Int): String? = when (signal) {
@@ -245,6 +289,46 @@ object ExitReasons {
 
     private fun baseName(path: String): String = path.substringAfterLast('/').substringAfterLast('!')
 
+    /** K51: libraries of the model and of the GPU drivers, the likely place of a native crash in a local task. */
+    private val SUSPECTS = listOf(
+        "litert", "tflite", "xnnpack", "accelerator", "opencl", "vulkan", "gles", "egl", "adreno", "mali", "glnext",
+        "gpu", "onnx", "llama", "ggml", "sherpa", "vosk", "whisper",
+    )
+
+    /** K51: the system's own libraries, rarely the cause (they show up in every thread). */
+    private val SYSTEM_LIBS = setOf(
+        "libc.so", "libart.so", "libbase.so", "libutils.so", "libbinder.so", "libandroid_runtime.so", "libc++.so", "libm.so",
+        "libdl.so", "libunwindstack.so", "libjavacore.so", "libopenjdk.so", "libopenjdkjvm.so", "libhwui.so", "libgui.so",
+        "libandroid.so", "liblog.so", "libcutils.so", "libsigchain.so", "libnativebridge.so", "libnativeloader.so",
+    )
+
+    /**
+     * K51: the library a native crash most likely came from, read from [trace] (or a record's details): the first of
+     * the model's or the GPU drivers' libraries ([SUSPECTS]), else the first that is not the system's, else the first;
+     * null when the trace names no library at all.
+     */
+    fun library(trace: String?): String? {
+        if (trace.isNullOrBlank()) return null
+        val libs = LIBRARY.findAll(trace).map { baseName(it.value) }.distinct().toList()
+        return libs.firstOrNull { l -> SUSPECTS.any { l.contains(it, ignoreCase = true) } }
+            ?: libs.firstOrNull { it !in SYSTEM_LIBS } ?: libs.firstOrNull()
+    }
+
+    /** K51: the trace's words when the system kept none. */
+    val noTrace: String get() = tr("trace not available", "추적 없음")
+
+    /**
+     * K51: a journal record in one line for S6 and the crash journal's "Last" line: its words (the reason and the task,
+     * [error]) and, for a native crash, the library and the signal from its details ([stack]), or «трасса недоступна».
+     */
+    fun journalLine(where: String, error: String, stack: String): String {
+        if (where != "exit." + code(CRASH_NATIVE)) return error
+        val signal = SIGNAL.find(stack)?.value
+        val lib = library(stack)
+        val tail = listOfNotNull(lib?.let { tr("library", "라이브러리") + ": " + it } ?: noTrace, signal).joinToString(" · ")
+        return "$error · $tail"
+    }
+
     /** The journal record of [r]; [task]: the task it cut, if any. */
     fun entry(r: ExitRecord, app: String, device: String, task: TaskMark?): CrashEntry {
         val reason = reasonText(r.reason)
@@ -257,7 +341,13 @@ object ExitReasons {
             appendLine(tr("Memory", "메모리") + " — PSS " + r.pssKb / 1024 + " MB, RSS " + r.rssKb / 1024 + " MB")
             description(r.reason, r.description)?.let { appendLine(tr("System description", "시스템 설명") + " — " + it) }
             if (task != null) appendLine(tr("Task", "작업") + " — " + taskText(task))
-            r.trace?.takeIf { it.isNotBlank() }?.let {
+            val trace = r.trace?.takeIf { it.isNotBlank() }
+            if (r.reason == CRASH_NATIVE) {
+                // K51: the library first, so S6 and the journal's short line can show it; an honest line with no trace.
+                library(trace)?.let { appendLine(tr("Library", "라이브러리") + " — " + it) }
+                if (trace == null) appendLine(tr("Trace", "추적") + " — " + noTrace)
+            }
+            trace?.let {
                 appendLine(tr("Trace (head)", "추적(앞부분)"))
                 appendLine(it)
             }

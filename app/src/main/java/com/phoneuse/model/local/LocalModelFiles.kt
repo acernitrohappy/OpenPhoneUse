@@ -23,10 +23,51 @@ class LocalModelFiles(private val dir: File) {
         return Info(meta().getProperty("name") ?: MODEL_NAME, f.length())
     }
 
-    /** Use the GPU when loading (some phones' GPU drivers fail on large models; then turn it off). */
+    /**
+     * Use the GPU when loading (some phones' GPU drivers fail on large models; then turn it off). K51: the same as
+     * [accelerator] not CPU; setting it sets «Авто» or «CPU».
+     */
     var gpu: Boolean
-        get() = meta().getProperty("gpu") != "false"
-        set(value) = saveMeta { setProperty("gpu", value.toString()) }
+        get() = accel().choice != Accelerator.CPU
+        set(value) = setAccelerator(if (value) Accelerator.AUTO else Accelerator.CPU)
+
+    /**
+     * K51: the accelerator and its protection ([LocalAccel.State]). A file of an older version has only "gpu": false
+     * there is «CPU», anything else «Авто».
+     */
+    @Synchronized
+    fun accel(): LocalAccel.State {
+        val p = meta()
+        val choice = p.getProperty("accelerator")?.let { v -> Accelerator.entries.firstOrNull { it.name == v } }
+            ?: if (p.getProperty("gpu") == "false") Accelerator.CPU else Accelerator.AUTO
+        return LocalAccel.State(
+            choice = choice,
+            fallback = p.getProperty("gpu_fallback") == "true",
+            cpuCrashes = p.getProperty("cpu_crashes")?.toIntOrNull() ?: 0,
+            notice = p.getProperty("notice")?.let { v -> LocalAccel.Notice.entries.firstOrNull { it.name == v } },
+        )
+    }
+
+    @Synchronized
+    fun saveAccel(s: LocalAccel.State) = saveMeta {
+        setProperty("accelerator", s.choice.name)
+        setProperty("gpu", (s.choice != Accelerator.CPU).toString())
+        setProperty("gpu_fallback", s.fallback.toString())
+        setProperty("cpu_crashes", s.cpuCrashes.toString())
+        if (s.notice == null) remove("notice") else setProperty("notice", s.notice.name)
+    }
+
+    /** The owner's choice in Settings (the protection starts over). */
+    fun setAccelerator(choice: Accelerator) = saveAccel(LocalAccel.chosen(accel(), choice))
+
+    /** K51: the notice waiting to be told, taken (it is told once). */
+    @Synchronized
+    fun takeNotice(): LocalAccel.Notice? {
+        val s = accel()
+        val n = s.notice ?: return null
+        saveAccel(s.copy(notice = null))
+        return n
+    }
 
     /**
      * Copies [source] in as the model, replacing the one there. [name] is the file's name as the user saw it;

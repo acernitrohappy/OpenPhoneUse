@@ -24,6 +24,14 @@ object SelfCheckText {
     val busy: String get() = tr("A task is running now. Wait for it to end or stop it, then run the self-check.", "지금 작업이 실행 중이에요. 끝나거나 멈춘 뒤에 자체 점검을 실행해 주세요.")
     val lastReport: String get() = tr("Last report", "마지막 보고서")
 
+    /** K51: S5 alone on the CPU without vision, to compare with the usual engine (the GPU). */
+    val cpuModel: String get() = tr("S5 on the processor", "S5 프로세서에서")
+    val cpuModelSub: String
+        get() = tr(
+            "Runs only S5, with the model on the processor (no GPU, no vision), to compare with the usual run. The model is loaded again for the next task.",
+            "S5만 모델을 프로세서에서(GPU·비전 없이) 실행해 평소 실행과 비교해요. 다음 작업 때 모델을 다시 불러와요.",
+        )
+
     fun previousStop(s: Scenario): String = tr(
         "The last self-check stopped without finishing at ${s.code} (the app closed). It is in the next report.",
         "지난 자체 점검이 ${s.code}에서 끝나지 못했어요 (앱이 닫혔어요). 다음 보고서에 적혀요.",

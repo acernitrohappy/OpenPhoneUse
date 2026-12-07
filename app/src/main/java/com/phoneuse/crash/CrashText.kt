@@ -28,8 +28,9 @@ object CrashText {
 
     fun last(e: CrashEntry): String =
         if (e.kind == CrashJournal.KIND_EXIT) {
-            // K47: the error line is already words, not a class name.
-            tr("Last: ", "마지막: ") + CrashJournal.time(e.at) + " — " + e.error.take(160) + " (" + exited + ")"
+            // K47: the error line is already words, not a class name. K51: a native crash shows its library too.
+            tr("Last: ", "마지막: ") + CrashJournal.time(e.at) + " — " + ExitReasons.journalLine(e.where, e.error, e.stack).take(220) +
+                " (" + exited + ")"
         } else {
             tr("Last: ", "마지막: ") + CrashJournal.time(e.at) + " — " + short(e.error) + " (" + e.where + ", " +
                 (if (e.kind == CrashJournal.KIND_CRASH) crash else caught) + ")"

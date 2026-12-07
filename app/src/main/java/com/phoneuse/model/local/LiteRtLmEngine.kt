@@ -149,28 +149,33 @@ class LiteRtLmEngine private constructor(
         /**
          * Loads the model at [modelFile]. Takes seconds and much memory: call off the main thread. [gpu] false
          * skips the GPU (some phones crash in their GPU driver); [cacheDir] keeps the engine's compiled caches.
+         * K51: [attempts] are the tries in order (by default those of «Авто» or «CPU» as [gpu] says); [onAttempt] is told
+         * each try's label before it starts, since a GPU driver can end the whole process while the model loads.
          */
-        fun load(modelFile: File, cacheDir: File, config: LocalModelConfig = LocalModelConfig(), gpu: Boolean = true): LiteRtLmEngine {
+        fun load(
+            modelFile: File,
+            cacheDir: File,
+            config: LocalModelConfig = LocalModelConfig(),
+            gpu: Boolean = true,
+            attempts: List<LocalAccel.Attempt> = LocalAccel.attempts(LocalAccel.State(if (gpu) Accelerator.AUTO else Accelerator.CPU)),
+            onAttempt: (String) -> Unit = {},
+        ): LiteRtLmEngine {
             if (!modelFile.isFile) throw LocalEngineException("No local model file. Choose a .litertlm file in Settings.")
-            val attempts = buildList<Triple<String, Backend, Boolean>> {
-                if (gpu) add(Triple("GPU", Backend.GPU(), true))
-                add(Triple("CPU", Backend.CPU(), true))
-                add(Triple("CPU", Backend.CPU(), false))
-            }
             var last: Throwable? = null
-            for ((name, backend, vision) in attempts) {
+            for (a in attempts) {
+                runCatching { onAttempt(a.label) }
                 val engine = Engine(
                     EngineConfig(
                         modelPath = modelFile.absolutePath,
-                        backend = backend,
-                        visionBackend = if (vision) Backend.GPU() else null,
+                        backend = if (a.gpu) Backend.GPU() else Backend.CPU(),
+                        visionBackend = if (a.vision) Backend.GPU() else null,
                         maxNumTokens = config.contextTokens,
                         cacheDir = cacheDir.absolutePath,
                     ),
                 )
                 try {
                     engine.initialize()
-                    return LiteRtLmEngine(engine, vision, config, name)
+                    return LiteRtLmEngine(engine, a.vision, config, if (a.gpu) "GPU" else "CPU")
                 } catch (t: Throwable) {
                     last = t
                     runCatching { engine.close() }

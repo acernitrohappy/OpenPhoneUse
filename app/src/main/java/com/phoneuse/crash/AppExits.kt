@@ -18,22 +18,56 @@ import java.io.InputStream
 object AppExits {
     const val SEEN_FILE = "exit-seen"
     const val MARK_FILE = "run.mark"
+
+    /**
+     * K51: a mark the system had no end for yet at the last start (the process was restarted at once, before the
+     * native crash's record was listed), kept for [PENDING_MS] so the end it cut gets its note when it shows up.
+     */
+    const val PENDING_FILE = "run.mark.pending"
+    const val PENDING_MS = 60 * 60_000L
     private const val MAX_READ = 16
     private const val MAX_TRACE_BYTES = 256 * 1024
 
     private fun dir(context: Context): File = File(context.filesDir, CrashJournal.DIR_NAME)
 
-    /** A task starts ([brain] null) or learns where its model runs (a RunPlace name). Never throws. */
-    fun markRun(context: Context, startedAt: Long, brain: String?) {
+    /**
+     * A task starts ([brain] null) or learns where its model runs (a RunPlace name) and, for the phone's model, on
+     * which engine ([accel], K51: «GPU + vision», «CPU»; null while it is not loaded). Never throws.
+     */
+    @Synchronized
+    fun markRun(context: Context, startedAt: Long, brain: String?, accel: String? = null) {
         try {
             val d = dir(context)
             d.mkdirs()
-            File(d, MARK_FILE).writeText("$startedAt\n${brain.orEmpty()}")
+            File(d, MARK_FILE).writeText(format(TaskMark(startedAt, brain, accel)))
         } catch (_: Exception) {
         }
     }
 
+    /**
+     * K51: the phone's model is about to load on [accel] (written before each try, as the GPU's driver can end the
+     * process while it loads) or has loaded on it. Only the running task's mark changes; with no task, nothing.
+     */
+    @Synchronized
+    fun markAccel(context: Context, accel: String) {
+        try {
+            val f = File(dir(context), MARK_FILE)
+            val mark = readMark(f) ?: return
+            f.writeText(format(mark.copy(accel = accel)))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun format(m: TaskMark): String = "${m.startedAt}\n${m.brain.orEmpty()}\n${m.accel.orEmpty()}"
+
+    fun parseMark(text: String): TaskMark? {
+        val lines = text.lines()
+        val at = lines.firstOrNull()?.trim()?.toLongOrNull() ?: return null
+        return TaskMark(at, lines.getOrNull(1)?.trim()?.ifEmpty { null }, lines.getOrNull(2)?.trim()?.ifEmpty { null })
+    }
+
     /** The task ended (any way but the process's death). Never throws. */
+    @Synchronized
     fun clearRun(context: Context) {
         try {
             File(dir(context), MARK_FILE).delete()
@@ -42,8 +76,7 @@ object AppExits {
     }
 
     private fun readMark(file: File): TaskMark? = try {
-        val lines = file.takeIf { it.isFile }?.readText()?.lines().orEmpty()
-        lines.firstOrNull()?.trim()?.toLongOrNull()?.let { TaskMark(it, lines.getOrNull(1)?.trim()?.ifEmpty { null }) }
+        file.takeIf { it.isFile }?.readText()?.let(::parseMark)
     } catch (_: Exception) {
         null
     }
@@ -51,25 +84,34 @@ object AppExits {
     /**
      * Writes to [journal] the ends of the process since the last look. [processStartedAt]: this process's start, so a
      * mark written by a task of this process is not taken for the previous one's. [interrupted]: the app found a
-     * request the previous process never answered (ConversationStart.markInterrupted).
+     * request the previous process never answered (ConversationStart.markInterrupted). Returns what the newest end
+     * that cut a task means for the phone's model (K51, [ExitReasons.engineVerdict]).
      */
-    fun collect(context: Context, journal: CrashJournal, processStartedAt: Long, interrupted: Boolean) {
-        val am = context.getSystemService(ActivityManager::class.java) ?: return
+    fun collect(context: Context, journal: CrashJournal, processStartedAt: Long, interrupted: Boolean): EngineVerdict {
+        val am = context.getSystemService(ActivityManager::class.java) ?: return EngineVerdict.NONE
         val d = dir(context)
         val seenFile = File(d, SEEN_FILE)
         val markFile = File(d, MARK_FILE)
+        val pendingFile = File(d, PENDING_FILE)
         val lastSeen = runCatching { seenFile.readText().trim().toLong() }.getOrDefault(0L)
         val infos: List<ApplicationExitInfo> = am.getHistoricalProcessExitReasons(context.packageName, 0, MAX_READ)
-        val mark = readMark(markFile)?.takeIf { it.startedAt < processStartedAt }
+        val mark = synchronized(this) { readMark(markFile) }?.takeIf { it.startedAt < processStartedAt }
+        val pending = readMark(pendingFile)?.takeIf { processStartedAt - it.startedAt in 0 until PENDING_MS }
+        val marks = listOfNotNull(pending, mark)
         val records = infos.map { record(it, trace = null) }
-        val byRecord = records.zip(infos).toMap()
-        for ((r, task) in ExitReasons.plan(records, lastSeen, mark, interrupted)) {
+        val byRecord = java.util.IdentityHashMap<ExitRecord, ApplicationExitInfo>().apply { records.zip(infos).forEach { (r, i) -> put(r, i) } }
+        val plan = ExitReasons.plan(records, lastSeen, marks, interrupted)
+        for ((r, task) in plan) {
             val withTrace = if (ExitReasons.keepsTrace(r.reason)) r.copy(trace = byRecord[r]?.let(::traceOf)) else r
             journal.add(ExitReasons.entry(withTrace, journal.app, journal.device, task))
         }
         d.mkdirs()
         seenFile.writeText(ExitReasons.seenUntil(records, lastSeen).toString())
-        if (mark != null) markFile.delete()
+        // K51: a mark no end took waits for its end (the newest such one); a mark that found its end is done.
+        val left = ExitReasons.unused(plan, marks).maxByOrNull { it.startedAt }
+        if (left != null) pendingFile.writeText(format(left)) else pendingFile.delete()
+        if (mark != null) synchronized(this) { readMark(markFile)?.takeIf { it.startedAt == mark.startedAt }?.let { markFile.delete() } }
+        return ExitReasons.engineVerdict(plan)
     }
 
     private fun record(i: ApplicationExitInfo, trace: String?) = ExitRecord(

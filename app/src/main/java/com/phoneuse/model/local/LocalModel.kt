@@ -27,14 +27,70 @@ object LocalModel {
             val app = context.applicationContext
             LocalRuntime {
                 val f = files(app)
-                LiteRtLmEngine.load(f.modelFile, File(app.cacheDir, "litertlm").apply { mkdirs() }, config, gpu = f.gpu)
-                    .also { lastBackend = it.backendName + if (it.supportsImages) " + vision" else "" }
+                // K51: the tries follow «Ускоритель» and its protection; each is written on the running task's mark first.
+                LiteRtLmEngine.load(
+                    f.modelFile, File(app.cacheDir, "litertlm").apply { mkdirs() }, config,
+                    attempts = LocalAccel.attempts(f.accel()),
+                    onAttempt = { com.phoneuse.crash.AppExits.markAccel(app, it) },
+                ).also {
+                    lastBackend = label(it)
+                    com.phoneuse.crash.AppExits.markAccel(app, label(it))
+                }
             }.also { runtime = it }
         }
+
+    private fun label(e: LiteRtLmEngine): String = e.backendName + if (e.supportsImages) " + vision" else ""
 
     /** Frees the loaded model (before the file is replaced or removed). */
     suspend fun unload() {
         runtime?.unload()
         lastBackend = null
+    }
+
+    /**
+     * K51: what the last death of the process means for the next load ([com.phoneuse.crash.AppExits.collect]). When
+     * the protection moves the model to the CPU, an engine still loaded on the GPU is freed. Never throws.
+     */
+    suspend fun afterExit(context: Context, verdict: com.phoneuse.crash.EngineVerdict) {
+        if (verdict == com.phoneuse.crash.EngineVerdict.NONE) return
+        runCatching {
+            val f = files(context)
+            val before = f.accel()
+            val after = LocalAccel.after(before, verdict)
+            if (after != before) f.saveAccel(after)
+            if (LocalAccel.onCpu(after) && !LocalAccel.onCpu(before)) unload()
+        }
+    }
+
+    /** K51: the notice of [afterExit] for the owner, once (null when there is none). */
+    fun takeNotice(context: Context): String? = runCatching { files(context).takeNotice()?.let(LocalAccel::noticeText) }.getOrNull()
+
+    /**
+     * K51, S5 «на процессоре»: a runtime of its own on [attempts], for one sandbox run. The app's engine is freed
+     * first (two models do not fit in memory); it loads again on the next task. [SeparateRuntime.close] frees this one.
+     */
+    suspend fun separate(context: Context, attempts: List<LocalAccel.Attempt>, config: LocalModelConfig = LocalModelConfig()): SeparateRuntime {
+        unload()
+        val app = context.applicationContext
+        val holder = SeparateRuntime(config)
+        holder.runtime = LocalRuntime {
+            val f = files(app)
+            LiteRtLmEngine.load(f.modelFile, File(app.cacheDir, "litertlm").apply { mkdirs() }, config, attempts = attempts)
+                .also { holder.backend = label(it) }
+        }
+        return holder
+    }
+
+    /** A runtime outside the app's own ([separate]) and the engine it loaded. */
+    class SeparateRuntime internal constructor(private val config: LocalModelConfig) {
+        lateinit var runtime: LocalRuntime
+            internal set
+
+        @Volatile var backend: String? = null
+            internal set
+
+        fun client(): ModelClient = LocalModelClient(runtime, config, images = false)
+
+        suspend fun close() = runtime.unload()
     }
 }

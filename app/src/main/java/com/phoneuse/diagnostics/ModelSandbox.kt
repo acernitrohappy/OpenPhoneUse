@@ -27,8 +27,12 @@ import java.util.concurrent.atomic.AtomicLong
  * size of what the model read and counts empty replies; [result] turns it into the report's lines.
  */
 object ModelSandbox {
-    /** The task the model gets. Its answer is right when it names the sandbox's Android version, [ANSWER]. */
-    const val GOAL = "Открой настройки, зайди в раздел «О телефоне», затем в «Версия Android» и скажи, какая версия Android."
+    /**
+     * The task the model gets. Its answer is right when it names the sandbox's Android version, [ANSWER]. K51: the
+     * sandbox's Settings are already on the screen, so the task no longer begins with «Открой настройки» (a small
+     * model could take that as done at once), and it says the version must be read from the screen.
+     */
+    const val GOAL = "На экране открыты «Настройки». Зайди в раздел «О телефоне», затем в «Версия Android», прочитай версию на экране и назови её."
     const val ANSWER = "14"
 
     /** At most this many model steps. */
@@ -37,8 +41,52 @@ object ModelSandbox {
     /** The whole run's time limit. */
     const val LIMIT_MS = 6 * 60_000L
 
-    /** One model call of the run. */
-    data class Step(val ms: Long, val inputTokens: Int, val empty: Boolean, val error: String? = null)
+    /** One model call of the run; [reply]: what kind of reply it was (K51), null for a call that failed. */
+    data class Step(val ms: Long, val inputTokens: Int, val empty: Boolean, val error: String? = null, val reply: Reply? = null)
+
+    /**
+     * K51: the kind of a model reply, without its words: [ACTION] a call of a screen tool (tap, open, back…), [FINISH]
+     * only finish (with the plan at most), [QUESTION] a question to the user, [PLAN] only the plan, [TEXT] words with no
+     * call (the loop takes them as the final answer), [EMPTY] neither.
+     */
+    enum class Reply(val code: String) {
+        ACTION("action"), FINISH("finish"), QUESTION("ask_user"), PLAN("update_plan"), TEXT("text"), EMPTY("empty");
+
+        val text: String
+            get() = when (this) {
+                ACTION -> tr("an action on the screen", "화면 동작")
+                FINISH -> tr("finish without an action", "동작 없이 finish")
+                QUESTION -> tr("a question to the user", "사용자에게 질문")
+                PLAN -> tr("only the plan", "계획만")
+                TEXT -> tr("words without a tool call", "도구 호출 없는 글")
+                EMPTY -> tr("an empty reply", "빈 답")
+            }
+    }
+
+    /** Tools of the sandbox run that are not actions on the screen. */
+    private val NOT_ACTIONS = setOf("finish", "ask_user", "update_plan", "show_card", "more_tools")
+
+    /** K51: the kind of [turn] (its tool names and whether it has words; never the words themselves). */
+    fun reply(turn: ModelTurn): Reply {
+        val names = turn.calls.map { it.name }
+        return when {
+            names.isEmpty() -> if (turn.text.isNullOrBlank()) Reply.EMPTY else Reply.TEXT
+            names.any { it !in NOT_ACTIONS } -> Reply.ACTION
+            "finish" in names -> Reply.FINISH
+            "ask_user" in names -> Reply.QUESTION
+            else -> Reply.PLAN
+        }
+    }
+
+    /** K51: the answer names Android [ANSWER] as a number of its own («Android 14», «14.0»), not inside another («2014»). */
+    fun rightAnswer(answer: String?): Boolean = answer != null && Regex("""(?<![\d.])$ANSWER(?![\d])""").containsMatchIn(answer)
+
+    /**
+     * K51: the model ended the run without touching the sandbox: its first reply already was the end (words, finish
+     * or a question) and nothing was pressed. Then it «did not act»: the task needs three taps to reach the answer.
+     */
+    fun didNotAct(o: Outcome): Boolean = o.actions == 0 && o.steps.isNotEmpty() &&
+        o.steps.none { it.reply == Reply.ACTION } && o.failure == null && !o.timedOut
 
     /** How the sandbox run went. */
     data class Outcome(
@@ -54,13 +102,21 @@ object ModelSandbox {
         val memoryPeakMb: Long?,
         val pssMb: Long?,
         val backend: String? = null,
+        /** K51: the run was asked for on the CPU («S5 на процессоре»), to compare with the usual engine. */
+        val cpuRun: Boolean = false,
+        /** K51: the «Ускоритель» setting at the time of the run (Auto/GPU/CPU), shown beside the engine used. */
+        val setting: String? = null,
     )
 
     fun result(o: Outcome, ms: Long): ScenarioResult {
         val lines = ArrayList<CheckLine>()
         val empty = o.steps.count { it.empty }
         val errors = o.steps.count { it.error != null }
-        o.backend?.let { lines += CheckLine(tr("Engine: $it", "엔진: $it")) }
+        // K51: the engine that actually ran (the protection may have moved it to the CPU), and the setting beside it.
+        val engine = o.backend ?: tr("unknown (not loaded)", "알 수 없음 (불러오지 않음)")
+        val setting = o.setting?.let { tr(" · setting: $it", " · 설정: $it") }.orEmpty()
+        lines += CheckLine(tr("Engine used: $engine$setting", "사용한 엔진: $engine$setting"))
+        if (o.cpuRun) lines += CheckLine(tr("Run on the processor for comparison (the app's engine is loaded again on the next task)", "비교용으로 프로세서에서 실행했어요 (앱의 엔진은 다음 작업 때 다시 불러와요)"))
         lines += CheckLine(
             tr("Model steps: ${o.steps.size} (empty replies: $empty, errors: $errors)", "모델 단계: ${o.steps.size} (빈 답: $empty, 오류: $errors)"),
             when {
@@ -84,8 +140,19 @@ object ModelSandbox {
         ).joinToString(", ")
         if (memory.isNotEmpty()) lines += CheckLine(tr("Process memory: $memory", "프로세스 메모리: $memory"))
         lines += CheckLine(tr("Actions in the sandbox: ${o.actions} (nothing pressed on the phone)", "샌드박스 동작: ${o.actions} (휴대폰에서는 아무것도 누르지 않았어요)"))
-        val answered = o.answer?.contains(ANSWER) == true
+        // K51: the kinds of the model's replies, step by step (never their words).
+        val kinds = o.steps.mapNotNull { it.reply?.code ?: it.error?.let { _ -> "error" } }
+        if (kinds.isNotEmpty()) lines += CheckLine(tr("Replies by step: ${kinds.joinToString(" → ")}", "단계별 답: ${kinds.joinToString(" → ")}"))
+        val answered = rightAnswer(o.answer)
+        val idle = didNotAct(o)
+        val first = o.steps.firstOrNull()?.reply
         val end = when {
+            // The version is only on the third screen: an answer without a single tap is a guess, right or not.
+            idle -> CheckLine(
+                tr("The model did not act: it answered at once (${first?.text ?: "?"}) and pressed nothing", "모델이 동작하지 않았어요: 바로 답했고(${first?.text ?: "?"}) 아무것도 누르지 않았어요") +
+                    if (answered) tr(" — the version is a guess", " — 버전은 추측이에요") else "",
+                CheckMark.WARN,
+            )
             o.timedOut -> CheckLine(tr("Did not finish within ${LIMIT_MS / 60_000} min", "${LIMIT_MS / 60_000}분 안에 끝내지 못했어요"), CheckMark.WARN)
             o.failure != null -> CheckLine(tr("Ended with an error: ${ReportPrivacy.scrub(o.failure, 120)}", "오류로 끝났어요: ${ReportPrivacy.scrub(o.failure, 120)}"), if (o.steps.isEmpty()) CheckMark.FAIL else CheckMark.WARN)
             answered -> CheckLine(tr("Reached the answer (Android $ANSWER)", "답에 도달했어요 (Android $ANSWER)"), CheckMark.OK)
@@ -157,7 +224,7 @@ class MeasuringModel(private val inner: ModelClient, private val clock: () -> Lo
             throw e
         }
         val empty = turn.text.isNullOrBlank() && turn.calls.isEmpty()
-        synchronized(list) { list += ModelSandbox.Step(clock() - started, tokens, empty) }
+        synchronized(list) { list += ModelSandbox.Step(clock() - started, tokens, empty, reply = ModelSandbox.reply(turn)) }
         return turn
     }
 

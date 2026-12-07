@@ -38,6 +38,7 @@ import com.phoneuse.diagnostics.SelfCheckReport
 import com.phoneuse.diagnostics.SelfCheckText
 import com.phoneuse.diagnostics.WindowLine
 import com.phoneuse.model.PromptStyle
+import com.phoneuse.model.local.LocalAccel
 import com.phoneuse.model.local.LocalModel
 import com.phoneuse.phone.PhoneUseNotificationListener
 import com.phoneuse.risk.RiskCategory
@@ -112,7 +113,8 @@ object SelfCheckSession {
         job?.cancel()
     }
 
-    fun start(context: Context) {
+    /** [cpuModel] (K51, «S5 на процессоре»): only S5, on the CPU without vision, to compare with the usual engine. */
+    fun start(context: Context, cpuModel: Boolean = false) {
         val app = context.applicationContext
         if (job?.isActive == true) return
         // The model and the screen are the task's: one at a time.
@@ -123,7 +125,8 @@ object SelfCheckSession {
         val previous = previousStop(app)
         val stepFile = File(app.filesDir, STEP_FILE)
         _state.value = SelfCheckUi(running = true, report = null, note = null)
-        val check = create(app)
+        val check = create(app, cpuModel)
+        val scenarios = if (cpuModel) listOf(Scenario.MODEL) else Scenario.entries
         job = scope.launch {
             val overlay = OverlaySession(onStop = { stop() }, onSteer = { false })
             val results = ArrayList<ScenarioResult>()
@@ -132,6 +135,7 @@ object SelfCheckSession {
                 val engaged = overlay.engage(OVERLAY_ID, SelfCheckText.title)
                 if (!engaged) Log.w(TAG, "self-check: no overlay (the accessibility service is off)")
                 report = check.run(
+                    scenarios = scenarios,
                     previousStop = previous,
                     onStart = { s ->
                         runCatching { stepFile.writeText(s.name) }
@@ -174,8 +178,8 @@ object SelfCheckSession {
         }.onFailure { Log.w(TAG, "self-check: could not bring GOLOS back", it) }
     }
 
-    private fun create(app: Context): SelfCheck {
-        val model: (suspend () -> ScenarioResult)? = if (LocalModel.isInstalled(app)) suspend { sandbox(app) } else null
+    private fun create(app: Context, cpuModel: Boolean): SelfCheck {
+        val model: (suspend () -> ScenarioResult)? = if (LocalModel.isInstalled(app)) suspend { sandbox(app, cpuModel) } else null
         return create(app, model)
     }
 
@@ -238,7 +242,7 @@ object SelfCheckSession {
     }.getOrNull() ?: "com.android.settings"
 
     private fun journal(): List<JournalEntry> =
-        CrashJournal.current?.entries().orEmpty().map { JournalEntry(it.at, it.kind, it.where, it.error) }
+        CrashJournal.current?.entries().orEmpty().map { JournalEntry(it.at, it.kind, it.where, it.error, it.stack) }
 
     /** The windows as the system lists them now (our overlay left out): type, package, nodes. */
     private fun windows(): List<WindowLine>? {
@@ -290,9 +294,19 @@ object SelfCheckSession {
      * memory or connectors, and its tools are only the screen's, the questions (refused by [SandboxGate]), finish and
      * the plan. So every tap, text and key goes to the sandbox, and nothing can reach the phone or leave it.
      */
-    private suspend fun sandbox(app: Context): ScenarioResult {
+    private suspend fun sandbox(app: Context, cpu: Boolean): ScenarioResult {
         val started = SystemClock.elapsedRealtime()
-        val measuring = MeasuringModel(LocalModel.client(app, screenshots = false))
+        // K51: «S5 на процессоре» runs on an engine of its own, the CPU without vision (the app's engine is freed first).
+        val separate = if (cpu) LocalModel.separate(app, listOf(LocalAccel.Attempt(gpu = false, vision = false))) else null
+        try {
+            return sandboxRun(app, started, separate)
+        } finally {
+            withContext(NonCancellable) { separate?.close() }
+        }
+    }
+
+    private suspend fun sandboxRun(app: Context, started: Long, separate: LocalModel.SeparateRuntime?): ScenarioResult {
+        val measuring = MeasuringModel(separate?.client() ?: LocalModel.client(app, screenshots = false))
         val device = SandboxDevice()
         val executor = ToolExecutor(
             device, SandboxGate, null,
@@ -331,7 +345,9 @@ object SelfCheckSession {
             contextTokens = measuring.contextTokens,
             memoryPeakMb = peak,
             pssMb = pss,
-            backend = LocalModel.lastBackend,
+            backend = if (separate != null) separate.backend else LocalModel.lastBackend,
+            cpuRun = separate != null,
+            setting = runCatching { LocalAccel.settingText(LocalModel.files(app).accel()) }.getOrNull(),
         )
         return ModelSandbox.result(outcome, SystemClock.elapsedRealtime() - started)
     }

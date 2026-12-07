@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.sp
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.i18n.tr
 import com.phoneuse.model.InputItem
+import com.phoneuse.model.local.Accelerator
+import com.phoneuse.model.local.LocalAccel
 import com.phoneuse.model.local.LocalModel
 import com.phoneuse.model.local.LocalModelFiles
 import com.phoneuse.model.manager.ModelManager
@@ -52,7 +54,7 @@ import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
-import com.phoneuse.ui.theme.PuSwitch
+import com.phoneuse.ui.theme.Segmented
 import com.phoneuse.ui.theme.pu
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -72,7 +74,9 @@ fun LocalModelScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val files = remember { LocalModel.files(context) }
     val scope = rememberCoroutineScope()
     var installed by remember { mutableStateOf(files.installed()) }
-    var gpu by remember { mutableStateOf(files.gpu) }
+    // K51: «Ускоритель: Авто/GPU/CPU» with its protection after a native crash; a waiting notice is shown here once.
+    var accel by remember { mutableStateOf(files.accel()) }
+    val notice = remember { LocalModel.takeNotice(context) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var path by remember { mutableStateOf("") }
@@ -193,16 +197,18 @@ fun LocalModelScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, enabled = !busy && path.isNotBlank(),
             )
 
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(tr("Use the GPU", "GPU 사용"), fontSize = 15.sp, color = c.text)
-                    Text(tr("Faster. Turn off if the app closes while loading the model.", "더 빨라요. 모델을 불러오다 앱이 닫히면 꺼 주세요."), fontSize = 12.sp, color = c.textSub)
-                }
-                PuSwitch(gpu, { v ->
-                    gpu = v
-                    files.gpu = v
-                    scope.launch { LocalModel.unload() }
-                }, tr("Use the GPU", "GPU 사용"))
+            notice?.let { Text(it, Modifier.fillMaxWidth().background(c.surface, shape).border(1.dp, c.line, shape).padding(12.dp), fontSize = 13.sp, color = c.text) }
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(LocalAccel.title, fontSize = 15.sp, color = c.text)
+                Segmented(
+                    Accelerator.entries.map { it to LocalAccel.choiceText(it) }, accel.choice,
+                    { v ->
+                        files.setAccelerator(v)
+                        accel = files.accel()
+                        scope.launch { LocalModel.unload() }
+                    },
+                )
+                Text(LocalAccel.stateText(accel), fontSize = 12.sp, color = c.textSub)
             }
 
             PuButton(
