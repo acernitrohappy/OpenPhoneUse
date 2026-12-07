@@ -312,6 +312,8 @@ class AgentLoop(
     ) {
         val input = ArrayList<InputItem>(history)
         note?.takeIf { it.isNotBlank() }?.let { input += InputItem.DeveloperText(it) }
+        // K48: where the user's message is; a fold keeps it whatever else goes.
+        var taskAt = input.size
         input += InputItem.UserText(message, images)
         // Where the newest full screen tree is in the input and that screen; older ones are cut to a one-line digest.
         // Only results that carry a screen (ToolResult.screen) count, never text that merely looks like one.
@@ -473,6 +475,40 @@ class AgentLoop(
             }
         }
 
+        /**
+         * K48: folds everything before the last [keepSteps] steps into one summary ([ContextFold]), keeping the task,
+         * the user's instructions, the latest plan and the newest screen; with [dropHistory] the earlier conversation
+         * goes too. Returns whether anything changed.
+         */
+        fun fold(keepSteps: Int, dropHistory: Boolean = false): Boolean {
+            val keepFrom = stepStarts.getOrNull(stepStarts.size - keepSteps) ?: (taskAt + 1)
+            val names = input.filterIsInstance<InputItem.FunctionCall>().associate { it.callId to it.name }
+            val planAt = input.indexOfLast { it is InputItem.FunctionOutput && names[it.callId] == PlanModule.NAME }
+            val folded = ContextFold.fold(input, taskAt, keepFrom, screenAt, planAt, STEERING_PREFIX, dropHistory) ?: return false
+            val moved = folded.moved
+            if (screenAt >= 0) screenAt = moved[screenAt]
+            taskAt = moved[taskAt]
+            for (k in stepStarts.indices) stepStarts[k] = moved[stepStarts[k]]
+            input.clear()
+            input.addAll(folded.input)
+            if (TRACE_ON) TRACE.info("fold keep=$keepSteps history=$dropHistory items=${input.size}")
+            return true
+        }
+
+        /** K48: the estimated input of a small-window model, against its budget; false for a cloud model. */
+        fun overBudget(): Boolean {
+            val window = model.contextTokens ?: return false
+            return ContextBudget.tokens(prompt, tools, input) > ContextBudget.limit(window)
+        }
+
+        /** K48: before a small-window model's call, folds older steps while the input is over its budget. */
+        fun fitWindow() {
+            if (!overBudget()) return
+            if (fold(FOLD_KEEP_STEPS) && !overBudget()) return
+            if (fold(MIN_KEEP_STEPS) && !overBudget()) return
+            fold(MIN_KEEP_STEPS, dropHistory = true)
+        }
+
         var step = 0
         // The screen of the last step may still change (see Speculation); the next model call watches it.
         var watch: ScreenWatch? = null
@@ -499,20 +535,33 @@ class AgentLoop(
             step++
             emit(AgentEvent.Thinking)
             trimToBudget()
+            fitWindow()
 
             val started = System.nanoTime()
             var restarts = 0
+            // K48: an empty reply is asked again once per step, on a folded input.
+            var emptyRetried = false
             var turn: ModelTurn
             while (true) {
                 val next = try {
                     streamTurn(input, watch.takeIf { restarts < Speculation.MAX_RESTARTS })
                 } catch (e: Overflow) {
                     // Too long for the model after all: cut down to the last couple of steps and try once more.
-                    if (overflowRetried || !compact(MIN_KEEP_STEPS)) {
+                    val small = model.contextTokens != null
+                    val cut = if (small) fold(MIN_KEEP_STEPS) || fold(MIN_KEEP_STEPS, dropHistory = true) else compact(MIN_KEEP_STEPS)
+                    if (overflowRetried || !cut) {
                         fault = ModelFault.MODEL_ERROR
-                        throw Fail(ModelRetry.message(e.error))
+                        throw Fail(if (small) outOfMemoryNote() else ModelRetry.message(e.error))
                     }
                     overflowRetried = true
+                    continue
+                }
+                if (next != null && next.text == null && next.calls.isEmpty() && !emptyRetried) {
+                    // K48: neither words nor a call (a small model's window filled up, or it lost the thread): fold the
+                    // older steps and ask once more before calling it a fault.
+                    emptyRetried = true
+                    if (TRACE_ON) TRACE.info("step=$step empty reply: folding and asking again")
+                    if (!fold(FOLD_KEEP_STEPS - 1)) fold(MIN_KEEP_STEPS, dropHistory = true)
                     continue
                 }
                 if (next != null) {
@@ -559,7 +608,11 @@ class AgentLoop(
                 reportTimings()
                 // An empty reply is a fault (a response we failed to read), never a silent success.
                 if (turn.text == null) fault = ModelFault.EMPTY_REPLY
-                val text = turn.text ?: throw Fail(tr("Error: the model's reply was empty. Please try again", "오류: 모델 답이 비어 있어요. 다시 시도해 주세요"))
+                // K48: empty again after the folded retry: an honest failure, never a success.
+                val text = turn.text ?: throw Fail(
+                    if (model.contextTokens != null) outOfMemoryNote()
+                    else tr("Error: the model's reply was empty. Please try again", "오류: 모델 답이 비어 있어요. 다시 시도해 주세요"),
+                )
                 // The user wrote while this answer was being written: it goes on with the new instruction.
                 if (!steering.closeIfEmpty()) {
                     input += turn.reasoning
@@ -949,6 +1002,12 @@ class AgentLoop(
     /** The input no longer fits the model's window; the loop compacts it and tries once more. */
     private class Overflow(val error: ModelException) : Exception(error.message)
 
+    /** K48: what the user is told when the phone's model could not answer even on a folded input. */
+    private fun outOfMemoryNote(): String = tr(
+        "Error: the phone's model could not answer twice in a row, most likely it ran out of memory (context) for this task. The task is not done. Split it into shorter steps or choose the brain \"Auto (hybrid)\".",
+        "오류: 휴대폰 모델이 두 번 연달아 답하지 못했어요. 이 작업에 쓸 메모리(컨텍스트)가 부족했던 것 같아요. 작업을 끝내지 못했어요. 더 짧은 단계로 나누거나 두뇌를 '자동(하이브리드)'으로 바꿔 주세요.",
+    )
+
     /** Adds the tip note for [screen]'s app the first time the run sees that app. */
     private suspend fun addTips(input: MutableList<InputItem>, screen: CompressedScreen?, tipped: MutableSet<String>) {
         val lookup = appTips ?: return
@@ -1085,6 +1144,9 @@ class AgentLoop(
         /** Steps kept whole by a trim (halved while the input is still too big), and the least kept. */
         const val KEEP_STEPS = 12
         const val MIN_KEEP_STEPS = 2
+
+        /** K48: steps a fold for a small window keeps whole (the retry after an empty reply keeps one fewer). */
+        const val FOLD_KEEP_STEPS = 3
 
         /** How much of an older tool result a trim keeps. */
         const val TRIM_HEAD_CHARS = 400

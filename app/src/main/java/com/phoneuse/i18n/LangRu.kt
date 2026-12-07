@@ -415,6 +415,7 @@ internal object LangRuData {
         m["Error"] = "Ошибка"
         m["Error: couldn't read the screen"] = "Ошибка: не удалось прочитать экран"
         m["Error: the model's reply was empty. Please try again"] = "Ошибка: модель вернула пустой ответ. Попробуйте снова"
+        m["Error: the phone's model could not answer twice in a row, most likely it ran out of memory (context) for this task. The task is not done. Split it into shorter steps or choose the brain \"Auto (hybrid)\"."] = "Ошибка: модель на телефоне дважды подряд не смогла ответить — скорее всего, ей не хватило памяти (контекста) для этой задачи. Задача не выполнена. Разбейте её на шаги покороче или выберите мозг «Авто (гибрид)»."
         m["Event preview"] = "Предпросмотр события"
         m["Event: "] = "Событие: "
         m["Events"] = "События"
@@ -519,10 +520,10 @@ internal object LangRuData {
         m["I couldn't do it on the phone."] = "Не справился на телефоне."
         m["I tell you before you have to ask. This week I looked after "] = "Я подсказываю раньше, чем вы спросите. На этой неделе я помог "
         m["I want to change this event"] = "Хочу изменить это событие"
-        m["I want to edit the draft"] = "Хочу изменить черновик"
     }
 
     private fun exact4(m: HashMap<String, String>) {
+        m["I want to edit the draft"] = "Хочу изменить черновик"
         m["I want to edit this routine"] = "Хочу изменить эту рутину"
         m["I'll ask once more before sending."] = "Перед отправкой я спрошу ещё раз."
         m["I'm meeting at Gangnam Station at 7. When should I leave?"] = "Встречаюсь у метро в 7. Когда выходить?"
@@ -642,10 +643,10 @@ internal object LangRuData {
         m["Move to trash"] = "В корзину"
         m["Move to trash: "] = "В корзину: "
         m["Moves them to the app's trash folder (.PhoneUseTrash). You can restore them later."] = "Перемещает их в папку корзины приложения (.PhoneUseTrash). Позже их можно восстановить."
-        m["My computer"] = "Мой компьютер"
     }
 
     private fun exact5(m: HashMap<String, String>) {
+        m["My computer"] = "Мой компьютер"
         m["My location"] = "Моё местоположение"
         m["Name (e.g. Work mode)"] = "Название (например, Рабочий режим)"
         m["Name to call you"] = "Как к вам обращаться"
@@ -765,10 +766,10 @@ internal object LangRuData {
         m["Open in maps app"] = "Открыть в картах"
         m["Open memory"] = "Открыть память"
         m["Open notification summary"] = "Открыть сводку уведомлений"
-        m["Open settings"] = "Открыть настройки"
     }
 
     private fun exact6(m: HashMap<String, String>) {
+        m["Open settings"] = "Открыть настройки"
         m["Open source"] = "Открыть источник"
         m["Open the model manager"] = "Открыть менеджер моделей"
         m["Open the music app"] = "Открыть музыку"
@@ -888,10 +889,10 @@ internal object LangRuData {
         m["Right away when it is over 3x the usual at the same place"] = "Сразу, если в 3 раза больше обычного в том же месте"
         m["Routine"] = "Рутина"
         m["Routine preview"] = "Предпросмотр рутины"
-        m["Routine saved. You can switch it on or off under Routines in the menu"] = "Рутина сохранена. Включить или выключить её можно в меню «Рутины»"
     }
 
     private fun exact7(m: HashMap<String, String>) {
+        m["Routine saved. You can switch it on or off under Routines in the menu"] = "Рутина сохранена. Включить или выключить её можно в меню «Рутины»"
         m["Routine started"] = "Рутина запущена"
         m["Routine: "] = "Рутина: "
         m["Routines"] = "Рутины"
@@ -1011,10 +1012,10 @@ internal object LangRuData {
         m["Spending this month"] = "Расходы за месяц"
         m["Start"] = "Начать"
         m["Start navigation home in my map app"] = "Запусти навигацию домой в приложении карт"
-        m["Start the check"] = "Начать проверку"
     }
 
     private fun exact8(m: HashMap<String, String>) {
+        m["Start the check"] = "Начать проверку"
         m["Start timer: "] = "Таймер: "
         m["Status: not done."] = "Статус: не выполнено."
         m["Status: partly done, the result is not confirmed."] = "Статус: выполнено частично, результат не подтверждён."
@@ -1134,10 +1135,10 @@ internal object LangRuData {
         m["The flashlight is on."] = "Фонарик включён."
         m["The headset's microphone when one is connected, else the phone's"] = "Микрофон гарнитуры, если она подключена, иначе — телефона"
         m["The headset's microphone, waiting longer for it to come up"] = "Микрофон гарнитуры, с более долгим ожиданием её подключения"
-        m["The id is invalid"] = "Неверный id"
     }
 
     private fun exact9(m: HashMap<String, String>) {
+        m["The id is invalid"] = "Неверный id"
         m["The journal is cleared"] = "Журнал очищен"
         m["The journal is copied"] = "Журнал скопирован"
         m["The key is stored encrypted on this device."] = "Ключ хранится на этом устройстве в зашифрованном виде."
@@ -1257,10 +1258,10 @@ internal object LangRuData {
         m["Turn on GOLOS in the list"] = "Включите ГОЛОС в списке"
         m["Turn on battery saver"] = "Включи энергосбережение"
         m["Turn on silent mode"] = "Включить беззвучный режим"
-        m["Turn on the accessibility service to use the last screen"] = "Включите службу спец. возможностей, чтобы использовать последний экран"
     }
 
     private fun exact10(m: HashMap<String, String>) {
+        m["Turn on the accessibility service to use the last screen"] = "Включите службу спец. возможностей, чтобы использовать последний экран"
         m["Turning the flashlight off"] = "Выключение фонарика"
         m["Turning the flashlight on"] = "Включение фонарика"
         m["Type the address the computer shows, like 192.168.1.20:11500"] = "Введите адрес из окна компьютера, например 192.168.1.20:11500"
@@ -1380,10 +1381,10 @@ internal object LangRuData {
         m["Written by AI from your phone"] = "Составлено ИИ по данным телефона"
         m["Wrong code: check it against the computer's window"] = "Неверный код: сверьте с окном компьютера"
         m["Yesterday"] = "Вчера"
-        m["You can also type another answer below"] = "Можно также написать другой ответ ниже"
     }
 
     private fun exact11(m: HashMap<String, String>) {
+        m["You can also type another answer below"] = "Можно также написать другой ответ ниже"
         m["You can come back to this in Settings › Check and log › Setup wizard."] = "Вернуться к настройке можно в Настройки › Проверка и журнал › Мастер первого запуска."
         m["You can connect the cloud in Settings: then GOLOS can do such a task there, each time with your yes."] = "Можно подключить облако в настройках: тогда такие задачи ГОЛОС сможет выполнять через него, каждый раз с вашего «да»."
         m["You can do that when the current task finishes"] = "Это можно сделать, когда закончится текущая задача"

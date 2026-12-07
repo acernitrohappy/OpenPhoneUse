@@ -58,12 +58,17 @@ class LiteRtLmEngine private constructor(
                 automaticToolCalling = false,
             ),
         )
-        return Session(conversation, measured)
+        return Session(conversation, measured, config.contextTokens)
     }
 
     override fun close() = engine.close()
 
-    private class Session(private val conversation: com.google.ai.edge.litertlm.Conversation, private val measured: Boolean) : LocalSession {
+    private class Session(
+        private val conversation: com.google.ai.edge.litertlm.Conversation,
+        private val measured: Boolean,
+        /** The engine's window (EngineConfig.maxNumTokens). */
+        private val window: Int,
+    ) : LocalSession {
         @OptIn(ExperimentalApi::class)
         override fun stats(): LocalStats? = if (!measured) null else runCatching {
             val b = conversation.getBenchmarkInfo()
@@ -73,6 +78,7 @@ class LiteRtLmEngine private constructor(
         override suspend fun send(message: LocalMessage, onText: (String) -> Unit): LocalReply =
             suspendCancellableCoroutine { cont ->
                 val text = StringBuilder()
+                val thought = StringBuilder()
                 val calls = ArrayList<LocalCall>()
                 cont.invokeOnCancellation { runCatching { conversation.cancelProcess() } }
                 val callback = object : MessageCallback {
@@ -82,11 +88,22 @@ class LiteRtLmEngine private constructor(
                             text.append(piece)
                             onText(piece)
                         }
+                        // K48: Message.toString() is the contents only; a thinking channel is kept apart.
+                        for (v in message.channels.values) thought.append(v)
                         for (c in message.toolCalls) calls += LocalCall(c.name, argumentsJson(c))
                     }
 
                     override fun onDone() {
-                        if (cont.isActive) cont.resume(LocalReply(text.toString(), calls))
+                        if (!cont.isActive) return
+                        // K48: LiteRT-LM ends a decode that filled the window with a normal onDone (its conversation
+                        // does not return an error on max tokens), so a full window is told by the token count.
+                        val used = runCatching { conversation.getTokenCount() }.getOrNull()
+                        val reason = when {
+                            used == null -> null
+                            used >= window - WINDOW_SLACK -> "max_tokens"
+                            else -> "stop"
+                        }
+                        cont.resume(LocalReply(text.toString(), calls, reason, thought.toString()))
                     }
 
                     override fun onError(throwable: Throwable) {
@@ -113,7 +130,7 @@ class LiteRtLmEngine private constructor(
 
         override fun close() = conversation.close()
 
-        private fun rawFrom(msg: String): String = msg.substringAfter("response: ", msg).substringBefore("code block:")
+        private fun rawFrom(msg: String): String = Gemma4ToolCalls.rawReply(msg)
     }
 
     /** A tool declaration only: with automaticToolCalling off LiteRT-LM never runs it. */
@@ -123,6 +140,9 @@ class LiteRtLmEngine private constructor(
     }
 
     companion object {
+        /** K48: a window this close to full after a reply means the decode ran out of room. */
+        internal const val WINDOW_SLACK = 8
+
         private val CONTEXT_FULL = listOf("max_tokens", "maximum number of tokens", "kv-cache", "kv cache", "context")
         private val json = Json { ignoreUnknownKeys = true }
 
