@@ -532,7 +532,7 @@ class AgentRunner(
             // Built from settings only (not from where the message came from): a card run's instructions and
             // tools match a typed run's, and remember is refused there instead. Toggling memory, web search
             // or a connector failing still changes them, and costs that message its cache hit.
-            val instructions = AgentPrompt.build(personalization, policy.inject, policy.offerRemember, settings.webSearch.first())
+            val instructions = LocalAgentPath.instructions(personalization, policy, settings.webSearch.first())
             val memoryNote = AgentPrompt.memoryNote(chosen, policy.inject)
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
             st.runTitle = title
@@ -630,7 +630,8 @@ class AgentRunner(
                     // daily_digest checks this run's own model; on a cloud model every personal-data tool asks first
                     // (or refuses while the cloud is not allowed).
                     registry = { d ->
-                        PrivacyGuard.apply(ToolRegistry.modules(d, runIsLocal), cloudModel, d.gate)
+                        // K52: on the phone's model the registry of LocalAgentPath, which S5 uses too.
+                        if (onPhone) LocalAgentPath.registry(d) else PrivacyGuard.apply(ToolRegistry.modules(d, runIsLocal), cloudModel, d.gate)
                     },
                 ).also {
                     // A suggestion's prompt came from screen text, so the run is third-party from its first step;
@@ -655,7 +656,7 @@ class AgentRunner(
             steps = st.runSteps
             steering = queue
             st.loop = loop
-            loop.run(history, message.text, observeFirst = source == Source.ASSIST, images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
+            loop.run(history, message.text, observeFirst = LocalAgentPath.observeFirst(source), images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {
                         st.modelCalls.incrementAndGet()

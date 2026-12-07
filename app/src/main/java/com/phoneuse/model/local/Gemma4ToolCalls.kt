@@ -1,6 +1,8 @@
 package com.phoneuse.model.local
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -14,14 +16,34 @@ import kotlinx.serialization.json.jsonObject
  *
  * Keys are bare, strings sit between <|"|> marks, numbers, booleans, arrays and objects are as in JSON. The idea of
  * a text fallback follows PokeClaw (Apache 2.0, github.com/agents-io/PokeClaw); this code is written anew.
+ *
+ * GOLOS K52: a small model also writes its call in other shapes, which are read only for the tools the run offered
+ * ([extract] with `known`), so that prose is never taken for a call:
+ *   - the same syntax with its special tokens lost: `call:tap{index:6}`;
+ *   - a fenced block: ```tool_code / ```tool_call / ```json / ```python / ``` with a call inside;
+ *   - Python style, as Gemma 3 wrote: `tap(index=6)`, `print(default_api.tap(index=6))`, alone on its line;
+ *   - JSON: {"name":"tap","arguments":{…}} (also "parameters"/"args", OpenAI's {"function":{…}}, {"tool_calls":[…]},
+ *     {"tap":{…}}), bare or in a block.
+ * Gemma 4's thinking (<|channel>thought …<channel|>) that reached the text is split off first ([splitThinking]).
  */
 internal object Gemma4ToolCalls {
     private const val START = "<|tool_call>"
     private const val END = "<tool_call|>"
     private const val QUOTE = "<|\"|>"
+    private const val CHANNEL_START = "<|channel>"
+    private const val CHANNEL_END = "<channel|>"
 
     /** A JSON call inside <tool_call>...</tool_call>, which some fine-tunes write instead. */
     private val JSON_CALL = Regex("""<tool_call>\s*(\{.*?\})\s*</tool_call>""", RegexOption.DOT_MATCHES_ALL)
+
+    /** A fenced block: its language word and its body. */
+    private val FENCE = Regex("""```[ \t]*([A-Za-z_]*)[^\n`]*\n?(.*?)```""", RegexOption.DOT_MATCHES_ALL)
+
+    /** `call:name{` of the native syntax without its special tokens (not inside another word, e.g. «recall:»). */
+    private val BARE_NATIVE = Regex("""(?<![A-Za-z0-9_])call:\s*([A-Za-z_][A-Za-z0-9_.\-]*)\s*\{""")
+
+    /** A Python-style call alone on its line, optionally inside print(...). */
+    private val PY_LINE = Regex("""^\s*(?:print\s*\(\s*)?((?:[A-Za-z_]\w*\.)?[A-Za-z_]\w*)\s*\((.*)\)\s*\)?\s*;?\s*$""")
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -33,8 +55,64 @@ internal object Gemma4ToolCalls {
         if (!msg.contains("full response: ")) msg.substringAfter("response: ", msg).substringBefore("code block:")
         else msg.substringAfter("full response: ").substringBeforeLast("\nerror: ")
 
-    /** The calls in [text] and the text without them (trimmed). Calls that do not parse are left in the text. */
-    fun extract(text: String): Pair<List<LocalCall>, String> {
+    /**
+     * K52: [text] without Gemma 4's thinking blocks, and those blocks' text (without the «thought» word). A block left
+     * open ends at a tool call (the model's call ends its thinking) or at the end of the text.
+     */
+    fun splitThinking(text: String): Pair<String, String> {
+        if (!text.contains(CHANNEL_START)) return text to ""
+        val rest = StringBuilder()
+        val thought = StringBuilder()
+        var i = 0
+        while (i < text.length) {
+            val s = text.indexOf(CHANNEL_START, i)
+            if (s < 0) {
+                rest.append(text, i, text.length)
+                break
+            }
+            rest.append(text, i, s)
+            val bodyStart = s + CHANNEL_START.length
+            val close = text.indexOf(CHANNEL_END, bodyStart)
+            val call = text.indexOf(START, bodyStart)
+            val end = when {
+                close >= 0 && (call < 0 || close < call) -> close
+                call >= 0 -> call
+                else -> text.length
+            }
+            val body = text.substring(bodyStart, end).removePrefix("thought").trimStart('\n', ' ')
+            if (thought.isNotEmpty() && body.isNotEmpty()) thought.append('\n')
+            thought.append(body)
+            i = if (end == close) close + CHANNEL_END.length else end
+        }
+        return rest.toString().trim() to thought.toString().trim()
+    }
+
+    /**
+     * K52: a whole reply as the agent takes it: the engine's calls and those in its text (every shape, for [known]),
+     * and the text without them or Gemma 4's thinking. K48: when there is neither a call nor text, a call written in
+     * the thinking (the engine's channel or a block that reached the text) is still the model's step.
+     */
+    fun read(reply: LocalReply, known: Set<String>): Pair<List<LocalCall>, String> {
+        val (visible, leaked) = splitThinking(reply.text)
+        val (textCalls, text) = extract(visible, known)
+        val found = reply.calls + textCalls
+        if (found.isNotEmpty() || text.isNotEmpty()) return found to text
+        val thought = listOf(reply.thought, leaked).filter { it.isNotBlank() }.joinToString("\n")
+        return (if (thought.isBlank()) emptyList() else extract(thought, known).first) to text
+    }
+
+    /**
+     * The calls in [text] and the text without them (trimmed). Calls that do not parse are left in the text. With
+     * [known] (the names of the tools this run offered, K52) the looser shapes are read too, for those names only.
+     */
+    fun extract(text: String, known: Set<String>? = null): Pair<List<LocalCall>, String> {
+        val (strict, rest) = extractStrict(text)
+        if (known.isNullOrEmpty()) return strict to rest
+        val (loose, left) = extractLoose(rest, known)
+        return (strict + loose) to left
+    }
+
+    private fun extractStrict(text: String): Pair<List<LocalCall>, String> {
         if (!text.contains("tool_call")) return emptyList<LocalCall>() to text
         val calls = ArrayList<LocalCall>()
         val rest = StringBuilder()
@@ -62,9 +140,280 @@ internal object Gemma4ToolCalls {
         return calls to remaining.trim()
     }
 
+    /** K52: the looser shapes (see the file's comment), for the names in [known] only. */
+    private fun extractLoose(text: String, known: Set<String>): Pair<List<LocalCall>, String> {
+        val calls = ArrayList<LocalCall>()
+        var rest = text
+        // 1. Fenced blocks: a block whose every call parses is taken out whole.
+        for (m in FENCE.findAll(rest).toList()) {
+            val found = callsIn(m.groupValues[2], known)
+            if (found.isNotEmpty()) {
+                calls += found
+                rest = rest.replaceFirst(m.value, "")
+            }
+        }
+        // 2. The native syntax without its tokens.
+        run {
+            val out = StringBuilder()
+            var i = 0
+            while (true) {
+                val m = BARE_NATIVE.find(rest, i) ?: break
+                val open = m.range.last
+                val close = matching(rest, open) ?: break
+                var end = close + 1
+                val call = parseNative(rest.substring(m.range.first, end))?.let { named(it, known) }
+                if (call != null) {
+                    // A stray ')' after the call (vLLM's parser notes the model writes one sometimes).
+                    if (end < rest.length && rest[end] == ')') end++
+                    out.append(rest, i, m.range.first)
+                    calls += call
+                } else {
+                    out.append(rest, i, end)
+                }
+                i = end
+            }
+            out.append(rest, minOf(i, rest.length), rest.length)
+            rest = out.toString()
+        }
+        // 3. Bare JSON objects that are calls.
+        run {
+            var i = 0
+            val out = StringBuilder()
+            while (i < rest.length) {
+                val brace = listOf(rest.indexOf('{', i), rest.indexOf('[', i)).filter { it >= 0 }.minOrNull() ?: break
+                val close = matching(rest, brace)
+                val found = close?.let { jsonCalls(rest.substring(brace, it + 1), known) }.orEmpty()
+                if (close != null && found.isNotEmpty()) {
+                    out.append(rest, i, brace)
+                    calls += found
+                    i = close + 1
+                } else {
+                    out.append(rest, i, brace + 1)
+                    i = brace + 1
+                }
+            }
+            if (i < rest.length) out.append(rest, i, rest.length)
+            rest = out.toString()
+        }
+        // 4. A Python-style call alone on its line.
+        val lines = rest.lines().filter { line ->
+            val call = pythonCall(line, known)
+            if (call != null) calls += call
+            call == null
+        }
+        rest = lines.joinToString("\n")
+        return calls to rest.trim()
+    }
+
+    /** The calls in one fenced block's [body] (native, JSON or Python style), empty when any part of it is not one. */
+    private fun callsIn(body: String, known: Set<String>): List<LocalCall> {
+        val b = body.trim()
+        if (b.isEmpty()) return emptyList()
+        jsonCalls(b, known).takeIf { it.isNotEmpty() }?.let { return it }
+        val bare = BARE_NATIVE.findAll(b).mapNotNull { m ->
+            matching(b, m.range.last)?.let { close -> parseNative(b.substring(m.range.first, close + 1))?.let { named(it, known) } }
+        }.toList()
+        if (bare.isNotEmpty()) return bare
+        val lines = b.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        val py = lines.map { pythonCall(it, known) }
+        return if (py.isNotEmpty() && py.all { it != null }) py.filterNotNull() else emptyList()
+    }
+
+    /** [call] with its name as the run offers it («default_api.tap» → «tap»), or null when it is not offered. */
+    private fun named(call: LocalCall, known: Set<String>): LocalCall? {
+        if (call.name in known) return call
+        val short = call.name.substringAfterLast('.')
+        return if (short in known) call.copy(name = short) else null
+    }
+
+    /** `name(key=value, …)` (or inside print(...)) as a call of an offered tool; null otherwise. */
+    fun pythonCall(line: String, known: Set<String>): LocalCall? {
+        val m = PY_LINE.matchEntire(line.trim()) ?: return null
+        val name = m.groupValues[1].substringAfterLast('.')
+        if (name !in known) return null
+        var args = m.groupValues[2].trim()
+        // print(tap(index=6)) leaves one ')' of print's in the arguments when the regex took the inner one.
+        if (args.count { it == '(' } < args.count { it == ')' } && args.endsWith(")")) args = args.dropLast(1)
+        val obj = pythonArgs(args) ?: return null
+        return LocalCall(name, obj)
+    }
+
+    /** Python keyword arguments to a JSON object's text; null for positional arguments or malformed text. */
+    fun pythonArgs(src: String): String? {
+        if (src.isBlank()) return "{}"
+        val out = StringBuilder("{")
+        var i = 0
+        var expectKey = true
+        var depth = 0
+        while (i < src.length) {
+            val c = src[i]
+            when {
+                c.isWhitespace() -> i++
+                c == '"' || c == '\'' -> {
+                    var j = i + 1
+                    val sb = StringBuilder()
+                    while (j < src.length && src[j] != c) {
+                        if (src[j] == '\\' && j + 1 < src.length) {
+                            sb.append(
+                                when (val e = src[j + 1]) {
+                                    'n' -> '\n'
+                                    't' -> '\t'
+                                    else -> e
+                                },
+                            )
+                            j += 2
+                        } else {
+                            sb.append(src[j++])
+                        }
+                    }
+                    if (j >= src.length) return null
+                    if (depth == 0 && expectKey) return null
+                    out.append(JsonPrimitive(sb.toString()).toString())
+                    i = j + 1
+                }
+                c == '[' || c == '{' -> {
+                    if (depth == 0 && expectKey) return null
+                    depth++
+                    out.append(c)
+                    i++
+                }
+                c == ']' || c == '}' -> {
+                    depth--
+                    if (depth < 0) return null
+                    out.append(c)
+                    i++
+                }
+                c == ',' -> {
+                    out.append(',')
+                    if (depth == 0) expectKey = true
+                    i++
+                }
+                c == ':' -> {
+                    out.append(':')
+                    i++
+                }
+                else -> {
+                    var j = i
+                    while (j < src.length && src[j] !in "=,:[]{}\"'" && !src[j].isWhitespace()) j++
+                    val word = src.substring(i, j)
+                    if (word.isEmpty()) return null
+                    val k = src.indexOfFirstNonSpace(j)
+                    if (depth == 0 && expectKey) {
+                        if (k >= src.length || src[k] != '=' || !word.all { it.isLetterOrDigit() || it == '_' }) return null
+                        out.append(JsonPrimitive(word).toString()).append(':')
+                        expectKey = false
+                        i = k + 1
+                        continue
+                    }
+                    out.append(
+                        when (word) {
+                            "True", "true" -> "true"
+                            "False", "false" -> "false"
+                            "None", "null" -> "null"
+                            else -> if (NUMBER.matches(word)) word else JsonPrimitive(word).toString()
+                        },
+                    )
+                    i = j
+                }
+            }
+        }
+        if (depth != 0) return null
+        out.append('}')
+        return runCatching { json.parseToJsonElement(out.toString()).jsonObject.toString() }.getOrNull()
+    }
+
+    private fun String.indexOfFirstNonSpace(from: Int): Int {
+        var k = from
+        while (k < length && this[k].isWhitespace()) k++
+        return k
+    }
+
+    /** The calls a JSON text holds, for offered names only (see the file's comment for the shapes). */
+    private fun jsonCalls(text: String, known: Set<String>): List<LocalCall> {
+        val e = runCatching { json.parseToJsonElement(text.trim()) }.getOrNull() ?: return emptyList()
+        return jsonCalls(e, known)
+    }
+
+    private fun jsonCalls(e: JsonElement, known: Set<String>): List<LocalCall> = when (e) {
+        is JsonArray -> e.flatMap { jsonCalls(it, known) }
+        is JsonObject -> {
+            (e["tool_calls"] as? JsonArray)?.let { jsonCalls(it, known) }
+                ?: listOf("tool_call", "function_call", "function", "call").firstNotNullOfOrNull { k -> (e[k] as? JsonObject)?.let { inner -> callOf(inner, known) } }?.let(::listOf)
+                ?: callOf(e, known)?.let(::listOf)
+                ?: e.entries.singleOrNull()?.let { (k, v) -> if (k in known && v is JsonObject) listOf(LocalCall(k, v.toString())) else null }
+                ?: emptyList()
+        }
+        else -> emptyList()
+    }
+
+    /** {"name": …, "arguments"|"parameters"|"args"|"params"|"input": …} or {"tool": …, …}; null when not an offered call. */
+    private fun callOf(obj: JsonObject, known: Set<String>): LocalCall? {
+        val raw = ((obj["name"] ?: obj["tool"] ?: obj["tool_name"]) as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        val args = obj["arguments"] ?: obj["parameters"] ?: obj["args"] ?: obj["params"] ?: obj["input"]
+        val a = when (args) {
+            null -> JsonObject(emptyMap())
+            is JsonObject -> args
+            is JsonPrimitive -> if (args.isString) runCatching { json.parseToJsonElement(args.content).jsonObject }.getOrNull() ?: return null else return null
+            else -> return null
+        }
+        return named(LocalCall(raw, a.toString()), known)
+    }
+
+    /** The index of the bracket that closes the one at [open] (strings, also <|"|> ones, skipped); null if none. */
+    private fun matching(s: String, open: Int): Int? {
+        var depth = 0
+        var i = open
+        while (i < s.length) {
+            when {
+                s.startsWith(QUOTE, i) -> {
+                    val close = s.indexOf(QUOTE, i + QUOTE.length)
+                    if (close < 0) return null
+                    i = close + QUOTE.length
+                    continue
+                }
+                s[i] == '"' -> {
+                    var j = i + 1
+                    while (j < s.length && s[j] != '"') j += if (s[j] == '\\') 2 else 1
+                    if (j >= s.length) return null
+                    i = j + 1
+                    continue
+                }
+                s[i] == '{' || s[i] == '[' -> depth++
+                s[i] == '}' || s[i] == ']' -> {
+                    depth--
+                    if (depth == 0) return i
+                    if (depth < 0) return null
+                }
+            }
+            i++
+        }
+        return null
+    }
+
+    /**
+     * K52: what shape a reply's text has, for the S5 report (never the words): «gemma4» (its call syntax), «gemma4-bare»
+     * (without the special tokens), «tool_code», «json», «python», «markdown» (another fenced block), «thinking» (a
+     * thinking block only) or «prose».
+     */
+    fun shape(text: String): String {
+        val t = text.trim()
+        return when {
+            t.contains(START) || t.contains(END) -> "gemma4"
+            BARE_NATIVE.containsMatchIn(t) -> "gemma4-bare"
+            Regex("```[ \\t]*(tool_code|tool_call)").containsMatchIn(t) -> "tool_code"
+            Regex("```[ \\t]*json").containsMatchIn(t) || Regex("""\{\s*"(name|tool|function|tool_calls)"\s*:""").containsMatchIn(t) -> "json"
+            t.lines().any { PY_LINE.matches(it.trim()) && Regex("""\w\s*=""").containsMatchIn(it) } -> "python"
+            t.contains("```") -> "markdown"
+            t.contains(CHANNEL_START) || t.contains(CHANNEL_END) -> "thinking"
+            else -> "prose"
+        }
+    }
+
     /** `call:name{...}` to a call; null if it does not parse. */
     fun parseNative(body: String): LocalCall? {
-        val b = body.trim().removePrefix("call:").trim()
+        var b = body.trim().removePrefix("call:").trim()
+        // K52: a stray ')' after the closing brace.
+        if (b.endsWith(")") && b.count { it == ')' } > b.count { it == '(' }) b = b.dropLast(1).trimEnd()
         val brace = b.indexOf('{')
         val name = (if (brace < 0) b else b.substring(0, brace)).trim()
         if (name.isEmpty() || !name.all { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' }) return null

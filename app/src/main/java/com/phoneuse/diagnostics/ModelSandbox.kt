@@ -24,16 +24,20 @@ import java.util.concurrent.atomic.AtomicLong
  * GOLOS K49, scenario S5: the local model runs a short task of several steps against a sandbox phone: [SandboxDevice],
  * ten made-up screens of a settings app that exist only in memory. Every tap, text and key of the run goes to the
  * sandbox; nothing on the real phone is touched, nothing is sent. [MeasuringModel] times each step, estimates the
- * size of what the model read and counts empty replies; [result] turns it into the report's lines.
+ * size of what the model read and counts empty replies; [result] turns it into the report's lines. K52: the run takes
+ * the real local run's path (com.phoneuse.app.LocalAgentPath): its registry, instructions, prompt style and start.
  */
 object ModelSandbox {
     /**
-     * The task the model gets. Its answer is right when it names the sandbox's Android version, [ANSWER]. K51: the
-     * sandbox's Settings are already on the screen, so the task no longer begins with «Открой настройки» (a small
-     * model could take that as done at once), and it says the version must be read from the screen.
+     * The task the model gets. Its answer is right when it names the sandbox's Android version, [ANSWER]. K52: worded
+     * as the owner says a task (S5 now starts like a typed or spoken one, the model reads the screen itself), longer than
+     * a one-goal request («открой настройки», GoalGuard), with the steps named, and the version to be read on the screen.
      */
-    const val GOAL = "На экране открыты «Настройки». Зайди в раздел «О телефоне», затем в «Версия Android», прочитай версию на экране и назови её."
+    const val GOAL = "Открой настройки, зайди в раздел «О телефоне», затем в «Версия Android», посмотри версию на экране и скажи мне её."
     const val ANSWER = "14"
+
+    /** K52: a reply's words shown in the report at most this long (the sandbox is made up: no data of the owner). */
+    const val SAMPLE_CHARS = 120
 
     /** At most this many model steps. */
     const val MAX_STEPS = 10
@@ -41,8 +45,47 @@ object ModelSandbox {
     /** The whole run's time limit. */
     const val LIMIT_MS = 6 * 60_000L
 
-    /** One model call of the run; [reply]: what kind of reply it was (K51), null for a call that failed. */
-    data class Step(val ms: Long, val inputTokens: Int, val empty: Boolean, val error: String? = null, val reply: Reply? = null)
+    /**
+     * One model call of the run; [reply]: what kind of reply it was (K51), null for a call that failed. K52: [tools] the
+     * tools sent with it, [prompt] the kind of its system prompt, and for words without a call their [shape]
+     * ([com.phoneuse.model.local.Gemma4ToolCalls.shape]) and first [SAMPLE_CHARS] characters ([sample]).
+     */
+    data class Step(
+        val ms: Long,
+        val inputTokens: Int,
+        val empty: Boolean,
+        val error: String? = null,
+        val reply: Reply? = null,
+        val tools: Int? = null,
+        val prompt: Prompt? = null,
+        val shape: String? = null,
+        val sample: String? = null,
+    )
+
+    /** K52: the kind of a system prompt: the local agent's compact one (CompactPrompt), the full agent one, another. */
+    enum class Prompt {
+        LOCAL_AGENT, FULL_AGENT, OTHER;
+
+        val text: String
+            get() = when (this) {
+                LOCAL_AGENT -> tr("local agent", "로컬 에이전트")
+                FULL_AGENT -> tr("full agent", "전체 에이전트")
+                OTHER -> tr("other", "기타")
+            }
+    }
+
+    /** K52: the kind of [instructions] by the agent prompts' own first lines. */
+    fun prompt(instructions: String): Prompt = when {
+        com.phoneuse.agent.AgentPrompt.INSTRUCTIONS in instructions -> Prompt.FULL_AGENT
+        com.phoneuse.agent.CompactPrompt.FIRST_LINE in instructions -> Prompt.LOCAL_AGENT
+        else -> Prompt.OTHER
+    }
+
+    /** K52: [text] on one line, at most [SAMPLE_CHARS] characters. */
+    fun sample(text: String): String {
+        val one = text.replace(Regex("\\s+"), " ").trim()
+        return if (one.length <= SAMPLE_CHARS) one else one.take(SAMPLE_CHARS - 1).trimEnd() + "…"
+    }
 
     /**
      * K51: the kind of a model reply, without its words: [ACTION] a call of a screen tool (tap, open, back…), [FINISH]
@@ -106,6 +149,8 @@ object ModelSandbox {
         val cpuRun: Boolean = false,
         /** K51: the «Ускоритель» setting at the time of the run (Auto/GPU/CPU), shown beside the engine used. */
         val setting: String? = null,
+        /** K52: the run read the screen before its first model call (as the side button does), or the model did. */
+        val observeFirst: Boolean = false,
     )
 
     fun result(o: Outcome, ms: Long): ScenarioResult {
@@ -139,6 +184,22 @@ object ModelSandbox {
             o.pssMb?.let { tr("PSS $it MB", "PSS $it MB") },
         ).joinToString(", ")
         if (memory.isNotEmpty()) lines += CheckLine(tr("Process memory: $memory", "프로세스 메모리: $memory"))
+        // K52: what the model was sent, to compare with a real local task (the same path, LocalAgentPath).
+        o.steps.firstOrNull { it.tools != null }?.let { st ->
+            val kind = st.prompt?.text ?: Prompt.OTHER.text
+            lines += CheckLine(
+                tr("Tools passed: ${st.tools} · prompt: $kind", "전달한 도구: ${st.tools} · 프롬프트: $kind"),
+                if (st.prompt == Prompt.LOCAL_AGENT && (st.tools ?: 0) > 0) null else CheckMark.WARN,
+            )
+            lines += CheckLine(
+                if (o.observeFirst) tr("Start: the screen was read before the first step", "시작: 첫 단계 전에 화면을 읽었어요")
+                else tr("Start: as a typed or spoken task (the model reads the screen itself)", "시작: 입력하거나 말한 작업처럼 (모델이 화면을 직접 읽어요)"),
+            )
+        }
+        // K52: the words of the first reply without a call (made-up screens: no data of the owner), and their shape.
+        o.steps.firstOrNull { it.reply == Reply.TEXT && it.sample != null }?.let { st ->
+            lines += CheckLine(tr("Reply in words (shape: ${st.shape ?: "?"}): «${st.sample}»", "글로 된 답 (형식: ${st.shape ?: "?"}): «${st.sample}»"))
+        }
         lines += CheckLine(tr("Actions in the sandbox: ${o.actions} (nothing pressed on the phone)", "샌드박스 동작: ${o.actions} (휴대폰에서는 아무것도 누르지 않았어요)"))
         // K51: the kinds of the model's replies, step by step (never their words).
         val kinds = o.steps.mapNotNull { it.reply?.code ?: it.error?.let { _ -> "error" } }
@@ -220,11 +281,21 @@ class MeasuringModel(private val inner: ModelClient, private val clock: () -> Lo
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            synchronized(list) { list += ModelSandbox.Step(clock() - started, tokens, empty = false, error = e.javaClass.simpleName) }
+            synchronized(list) {
+                list += ModelSandbox.Step(clock() - started, tokens, empty = false, error = e.javaClass.simpleName, tools = tools.size, prompt = ModelSandbox.prompt(instructions))
+            }
             throw e
         }
         val empty = turn.text.isNullOrBlank() && turn.calls.isEmpty()
-        synchronized(list) { list += ModelSandbox.Step(clock() - started, tokens, empty, reply = ModelSandbox.reply(turn)) }
+        val kind = ModelSandbox.reply(turn)
+        val words = turn.text?.takeIf { kind == ModelSandbox.Reply.TEXT }
+        synchronized(list) {
+            list += ModelSandbox.Step(
+                clock() - started, tokens, empty, reply = kind,
+                tools = tools.size, prompt = ModelSandbox.prompt(instructions),
+                shape = words?.let { com.phoneuse.model.local.Gemma4ToolCalls.shape(it) }, sample = words?.let(ModelSandbox::sample),
+            )
+        }
         return turn
     }
 

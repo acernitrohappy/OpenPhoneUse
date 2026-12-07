@@ -71,8 +71,10 @@ class K51SandboxTest {
         assertFalse(ModelSandbox.rightAnswer("2014"))
         assertFalse(ModelSandbox.rightAnswer("Android 145"))
         assertFalse(ModelSandbox.rightAnswer(null))
-        // The task no longer begins with «Открой настройки»: the sandbox's Settings are already open.
-        assertFalse(ModelSandbox.GOAL.startsWith("Открой"))
+        // K52: the task is worded as the owner says one (S5 starts like a typed or spoken task), and is longer than a
+        // one-goal request (GoalGuard reads only up to 80 characters), so the code never ends it after opening Settings.
+        assertTrue(ModelSandbox.GOAL.length > 80)
+        assertTrue(ModelSandbox.GOAL.contains("«О телефоне»") && ModelSandbox.GOAL.contains("«Версия Android»"))
     }
 
     @Test fun s6ShowsTheLibraryAndTheTask() {

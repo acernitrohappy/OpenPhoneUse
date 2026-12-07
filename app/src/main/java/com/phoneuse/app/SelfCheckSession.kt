@@ -16,13 +16,10 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.phoneuse.BuildConfig
 import com.phoneuse.agent.AgentEvent
 import com.phoneuse.agent.AgentLoop
-import com.phoneuse.agent.PlanModule
-import com.phoneuse.agent.ReplyModule
 import com.phoneuse.agent.SteeringQueue
 import com.phoneuse.agent.TaskStatus
 import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.UserGate
-import com.phoneuse.agent.UserModule
 import com.phoneuse.crash.CrashJournal
 import com.phoneuse.diagnostics.AccessState
 import com.phoneuse.diagnostics.Diagnostics
@@ -37,7 +34,6 @@ import com.phoneuse.diagnostics.SelfCheck
 import com.phoneuse.diagnostics.SelfCheckReport
 import com.phoneuse.diagnostics.SelfCheckText
 import com.phoneuse.diagnostics.WindowLine
-import com.phoneuse.model.PromptStyle
 import com.phoneuse.model.local.LocalAccel
 import com.phoneuse.model.local.LocalModel
 import com.phoneuse.phone.PhoneUseNotificationListener
@@ -291,8 +287,10 @@ object SelfCheckSession {
 
     /**
      * The agent's own loop with the local model, on [SandboxDevice] only: the executor gets no phone, files, messages,
-     * memory or connectors, and its tools are only the screen's, the questions (refused by [SandboxGate]), finish and
-     * the plan. So every tap, text and key goes to the sandbox, and nothing can reach the phone or leave it.
+     * memory, connectors or app context, so the registry's modules of the phone's data offer nothing and every tap, text
+     * and key goes to the sandbox; nothing can reach the phone or leave it. K52: the rest is the real local run's path
+     * ([LocalAgentPath]): the same registry, the same instructions and prompt style from Settings, the same start as a
+     * typed or spoken task (the model reads the screen itself), the same client (LocalPrompt, Gemma4ToolCalls).
      */
     private suspend fun sandbox(app: Context, cpu: Boolean): ScenarioResult {
         val started = SystemClock.elapsedRealtime()
@@ -308,23 +306,25 @@ object SelfCheckSession {
     private suspend fun sandboxRun(app: Context, started: Long, separate: LocalModel.SeparateRuntime?): ScenarioResult {
         val measuring = MeasuringModel(separate?.client() ?: LocalModel.client(app, screenshots = false))
         val device = SandboxDevice()
+        val setup = LocalAgentPath.typedTask(AppGraph.settings)
         val executor = ToolExecutor(
             device, SandboxGate, null,
             trustUserAuthorized = false,
             screenshots = false,
-            registry = { d -> listOf(d.screen, UserModule(d.gate), ReplyModule(), PlanModule()) },
+            registry = { d -> LocalAgentPath.registry(d) },
         )
         val loop = AgentLoop(
             measuring, executor, SteeringQueue(),
             maxSteps = ModelSandbox.MAX_STEPS,
+            instructions = setup.instructions,
             checkResults = false,
-            promptStyle = PromptStyle.COMPACT,
+            promptStyle = setup.style,
         )
         var answer: String? = null
         var failure: String? = null
         val (done, peak) = ModelSandbox.withPeak(::rssMb) {
             withTimeoutOrNull(ModelSandbox.LIMIT_MS) {
-                loop.run(emptyList(), ModelSandbox.GOAL, observeFirst = true).collect { e ->
+                loop.run(emptyList(), ModelSandbox.GOAL, observeFirst = setup.observeFirst).collect { e ->
                     when (e) {
                         is AgentEvent.Finished ->
                             if (e.status == TaskStatus.FAILED) failure = e.note ?: e.summary else answer = listOfNotNull(e.summary, e.note).joinToString(" ")
@@ -348,6 +348,7 @@ object SelfCheckSession {
             backend = if (separate != null) separate.backend else LocalModel.lastBackend,
             cpuRun = separate != null,
             setting = runCatching { LocalAccel.settingText(LocalModel.files(app).accel()) }.getOrNull(),
+            observeFirst = setup.observeFirst,
         )
         return ModelSandbox.result(outcome, SystemClock.elapsedRealtime() - started)
     }

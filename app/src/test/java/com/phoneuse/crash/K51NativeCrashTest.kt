@@ -17,8 +17,9 @@ import java.nio.file.Files
 
 /**
  * GOLOS K51 (realme GT 6, Android 16, Gemma 4 E4B on the GPU: three native crashes during local tasks): the journal
- * names the library and the task with its brain and engine, and the next load after a native crash on the GPU goes
- * to the CPU without vision, told once; never for a crash outside a task, in the cloud, or on the CPU.
+ * names the library and the task with its brain and engine. K52: the next load after a native crash on the GPU goes
+ * to the GPU without vision (never to the CPU: 9 times slower and up to 6 GB), told once; never for a crash outside a
+ * task, in the cloud, or on the CPU.
  */
 class K51NativeCrashTest {
     @Before fun russian() = Lang.choose(AppLanguage.RUSSIAN)
@@ -30,31 +31,29 @@ class K51NativeCrashTest {
 
     private val gpuTrace = "signal SIGSEGV\n#00 libLiteRtClGlAccelerator.so (litert::ml_drift::Run+44)\n#01 liblitertlm_jni.so\n#02 libc.so (__pthread_start(void*)+204)"
 
-    // ---- (а) the next load goes to the CPU ------------------------------------------------------------------------
+    // ---- (а) the next load goes to the GPU without vision (K52) -------------------------------------------------
 
-    @Test fun aNativeCrashInALocalTaskOnTheGpuMovesTheNextLoadToTheCpu() {
+    @Test fun aNativeCrashInALocalTaskOnTheGpuMovesTheNextLoadToTheGpuWithoutVision() {
         val mark = TaskMark(1_000, "PHONE", "GPU + vision")
         val plan = ExitReasons.plan(listOf(rec(2_000, ExitReasons.CRASH_NATIVE)), 0, mark, interrupted = true)
         assertSame(mark, plan.single().second)
-        assertEquals(EngineVerdict.TO_CPU, ExitReasons.engineVerdict(plan))
+        assertEquals(EngineVerdict.GPU_CRASH, ExitReasons.engineVerdict(plan))
         // The vision part runs on the GPU too: a crash with it is the GPU's.
         val vision = ExitReasons.plan(listOf(rec(2_000, ExitReasons.CRASH_NATIVE)), 0, TaskMark(1_000, "PHONE", "CPU + vision"), false)
-        assertEquals(EngineVerdict.TO_CPU, ExitReasons.engineVerdict(vision))
+        assertEquals(EngineVerdict.GPU_CRASH, ExitReasons.engineVerdict(vision))
 
         val before = LocalAccel.State()
         assertEquals(LocalAccel.Attempt(gpu = true, vision = true), LocalAccel.attempts(before).first())
-        val after = LocalAccel.after(before, EngineVerdict.TO_CPU)
+        val after = LocalAccel.after(before, EngineVerdict.GPU_CRASH)
         assertTrue(after.fallback)
         assertEquals(Accelerator.AUTO, after.choice)
-        assertEquals(LocalAccel.Notice.TO_CPU, after.notice)
-        assertEquals(listOf(LocalAccel.Attempt(gpu = false, vision = false)), LocalAccel.attempts(after))
-        assertTrue(LocalAccel.onCpu(after))
+        assertEquals(LocalAccel.Notice.NO_VISION, after.notice)
+        assertEquals(listOf(LocalAccel.Attempt(gpu = true, vision = false)), LocalAccel.attempts(after))
+        assertFalse(LocalAccel.onCpu(after))
         assertEquals(
-            "Модель на телефоне упала в режиме GPU — переключил на процессор. Вернуть GPU можно в настройках.",
-            LocalAccel.noticeText(LocalAccel.Notice.TO_CPU),
+            "Модель на телефоне упала на GPU — дальше работает на GPU без распознавания картинок (экран только текстом). Вернуть картинки можно в настройках.",
+            LocalAccel.noticeText(LocalAccel.Notice.NO_VISION),
         )
-        // A second report of the same kind does not tell again; the owner's choice starts over.
-        assertEquals(after, LocalAccel.after(after, EngineVerdict.TO_CPU))
         val chosen = LocalAccel.chosen(after, Accelerator.AUTO)
         assertFalse(chosen.fallback)
         assertNull(chosen.notice)
@@ -65,11 +64,11 @@ class K51NativeCrashTest {
         val dir = Files.createTempDirectory("k51").toFile().apply { deleteOnExit() }
         val files = LocalModelFiles(dir)
         assertEquals(Accelerator.AUTO, files.accel().choice)
-        files.saveAccel(LocalAccel.after(files.accel(), EngineVerdict.TO_CPU))
+        files.saveAccel(LocalAccel.after(files.accel(), EngineVerdict.GPU_CRASH))
         val again = LocalModelFiles(dir)
         assertTrue(again.accel().fallback)
-        assertTrue(again.gpu) // the choice stays «Авто»; only the protection holds the CPU
-        assertEquals(LocalAccel.Notice.TO_CPU, again.takeNotice())
+        assertTrue(again.gpu) // the choice stays «Авто»; only the protection holds the GPU without vision
+        assertEquals(LocalAccel.Notice.NO_VISION, again.takeNotice())
         assertNull(again.takeNotice())
         assertTrue(again.accel().fallback)
         again.setAccelerator(Accelerator.GPU)
@@ -104,13 +103,13 @@ class K51NativeCrashTest {
         assertEquals(1, one.cpuCrashes)
         assertNull(one.notice)
         val two = LocalAccel.after(one, cpu)
-        assertEquals(LocalAccel.Notice.HYBRID, two.notice)
+        assertEquals(LocalAccel.Notice.HYBRID_CPU, two.notice)
         assertEquals(Accelerator.CPU, two.choice)
-        assertTrue(LocalAccel.noticeText(LocalAccel.Notice.HYBRID).contains("«Авто (гибрид)»"))
-        assertTrue(LocalAccel.noticeText(LocalAccel.Notice.HYBRID).contains("только с вашего разрешения"))
+        assertTrue(LocalAccel.noticeText(LocalAccel.Notice.HYBRID_CPU).contains("«Авто (гибрид)»"))
+        assertTrue(LocalAccel.noticeText(LocalAccel.Notice.HYBRID_CPU).contains("только с вашего разрешения"))
         // A forced «GPU» stays as the owner set it.
         val forced = LocalAccel.State(Accelerator.GPU)
-        assertEquals(forced, LocalAccel.after(forced, EngineVerdict.TO_CPU))
+        assertEquals(forced, LocalAccel.after(forced, EngineVerdict.GPU_CRASH))
         assertEquals(LocalAccel.State(), LocalAccel.after(LocalAccel.State(), EngineVerdict.NONE))
     }
 

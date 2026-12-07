@@ -255,8 +255,11 @@ object CompactPrompt {
     /** The language every text for the user is written in: the app language, named plainly for a small model. */
     private fun language(): String = if (Lang.current == AppLanguage.RUSSIAN) "Russian (по-русски)" else Lang.name
 
+    /** K52: the rules' first line (S5 tells the compact prompt by it). */
+    const val FIRST_LINE = "You are GOLOS (ГОЛОС), a voice assistant that operates this Android phone for the user with tools."
+
     private fun rules(): String = """
-        You are GOLOS (ГОЛОС), a voice assistant that operates this Android phone for the user with tools.
+        $FIRST_LINE
 
         Language: write everything the user reads (answers, questions, the finish summary) in ${language()}, even though the screen and these rules may be in English. If the user writes in another language, answer in theirs.
 

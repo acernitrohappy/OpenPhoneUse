@@ -30,10 +30,11 @@ data class ExitRecord(
 data class TaskMark(val startedAt: Long, val brain: String?, val accel: String? = null)
 
 /**
- * GOLOS K51: what the last death of the process means for the next load of the phone's model: [TO_CPU] after a native
+ * GOLOS K51: what the last death of the process means for the next load of the phone's model: [GPU_CRASH] after a native
  * crash in a local task whose engine used the GPU (its main part or the vision part), [CPU_CRASH] after one on the CPU.
+ * K52: a crash on the GPU moves «Авто» to the GPU without vision, never to the CPU (see LocalAccel).
  */
-enum class EngineVerdict { NONE, TO_CPU, CPU_CRASH }
+enum class EngineVerdict { NONE, GPU_CRASH, CPU_CRASH }
 
 /**
  * GOLOS K47: the ends of the process that no Java error explains (a native crash in LiteRT or onnx, low memory, a kill
@@ -148,7 +149,7 @@ object ExitReasons {
         marks.filter { m -> plan.none { it.second === m } }
 
     /**
-     * K51: what the newest end that cut a task means for the phone's model: [EngineVerdict.TO_CPU] when it was a native
+     * K51: what the newest end that cut a task means for the phone's model: [EngineVerdict.GPU_CRASH] when it was a native
      * crash of a local task whose engine used the GPU (or the vision part, which runs on the GPU), [EngineVerdict.CPU_CRASH]
      * when that engine was the CPU alone; otherwise (another reason, a task on the computer or in the cloud, an
      * unknown engine, no task at all) [EngineVerdict.NONE].
@@ -157,7 +158,7 @@ object ExitReasons {
         val (r, task) = plan.lastOrNull { it.second != null } ?: return EngineVerdict.NONE
         if (r.reason != CRASH_NATIVE || task == null || task.brain != "PHONE") return EngineVerdict.NONE
         val accel = task.accel?.takeIf { it.isNotBlank() } ?: return EngineVerdict.NONE
-        return if (usesGpu(accel)) EngineVerdict.TO_CPU else EngineVerdict.CPU_CRASH
+        return if (usesGpu(accel)) EngineVerdict.GPU_CRASH else EngineVerdict.CPU_CRASH
     }
 
     /** «GPU», «GPU + vision», «CPU + vision» (the vision part runs on the GPU) use the GPU; «CPU» does not. */

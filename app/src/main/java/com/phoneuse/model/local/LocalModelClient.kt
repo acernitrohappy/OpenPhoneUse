@@ -7,8 +7,10 @@ import com.phoneuse.model.ModelFailure
 import com.phoneuse.model.ModelTurn
 import com.phoneuse.model.ToolSpec
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -51,10 +53,8 @@ class LocalModelClient(
                 retryable = e.retryable, failure = ModelFailure.BAD_RESPONSE,
             )
         }
-        val (textCalls, text) = Gemma4ToolCalls.extract(reply.text)
-        var found = reply.calls + textCalls
-        // K48: a call written inside the thinking channel is still the model's step (the text around it is not).
-        if (found.isEmpty() && text.isEmpty() && reply.thought.contains("tool_call")) found = Gemma4ToolCalls.extract(reply.thought).first
+        // K52: the calls are read in every shape Gemma 4 writes them in, for the tools offered this step only.
+        val (found, text) = Gemma4ToolCalls.read(reply, tools.mapTo(HashSet()) { it.name })
         if (found.isEmpty() && text.isEmpty() && reply.finishReason == "max_tokens") {
             // K48: the window filled up before the model wrote anything: the agent cuts its input down and asks again.
             throw ModelException(
@@ -89,9 +89,14 @@ class LocalModelClient(
  * holds (its earlier messages plus the model's own reply), only the new message is sent and the engine reuses its
  * cache; otherwise (a new run, a trimmed history, a screenshot after a tool output) the conversation is opened anew
  * from the history, which costs a full prefill.
+ *
+ * GOLOS K52: [lock] is one for the whole process ([NATIVE]): the app's runtime, a sandbox run's own one (S5 «на
+ * процессоре») and every load, turn, close and unload of them take turns, never two at once. A turn that was stopped
+ * (Stop, a screen that changed while the model thought, a time limit) holds the lock until the engine has really
+ * ended its decode ([LocalSession.awaitIdle]); only then is the conversation closed, so nothing is freed or opened anew
+ * under a decode that still calls back from the engine's thread.
  */
-class LocalRuntime(private val load: () -> LocalEngine) {
-    private val lock = Mutex()
+class LocalRuntime(private val lock: Mutex = NATIVE, private val load: () -> LocalEngine) {
     private var engine: LocalEngine? = null
     private var session: LocalSession? = null
     private var sessionKey: Pair<String, List<LocalToolSpec>>? = null
@@ -100,6 +105,9 @@ class LocalRuntime(private val load: () -> LocalEngine) {
     /** How many conversations were opened (tests check the reuse). */
     @Volatile var opened = 0
         private set
+
+    /** K52: conversations whose decode never ended: kept (not closed) with their engine, which is then not closed either. */
+    private val stuck = ArrayList<LocalSession>()
 
     /** Loads the engine if needed, builds the request with [prepare] (it may ask the engine what it takes) and sends it. */
     internal suspend fun run(prepare: (LocalEngine) -> LocalPrompt.Request, onText: (String) -> Unit): LocalReply = lock.withLock {
@@ -113,6 +121,9 @@ class LocalRuntime(private val load: () -> LocalEngine) {
     }
 
     private suspend fun send(e: LocalEngine, request: LocalPrompt.Request, onText: (String) -> Unit): LocalReply {
+        if (stuck.isNotEmpty() && !drainStuck(IDLE_WAIT_MS)) {
+            throw LocalEngineException("The local model is still finishing an earlier answer", retryable = true)
+        }
         val key = request.system to request.tools
         val reuse = session != null && sessionKey == key && transcript == request.history
         val s = if (reuse) session!! else {
@@ -130,35 +141,75 @@ class LocalRuntime(private val load: () -> LocalEngine) {
         }
         return try {
             val reply = s.send(request.last, onText)
-            transcript = request.history + request.last + modelMessage(reply)
+            transcript = request.history + request.last + modelMessage(reply, request.tools.mapTo(HashSet()) { it.name })
             if (reply.finishReason == "max_tokens") closeSession()
             reply
         } catch (t: Throwable) {
-            // A failed or stopped turn leaves the conversation in an unknown state: the next step starts afresh.
-            closeSession()
+            // A failed or stopped turn leaves the conversation in an unknown state: the next step starts afresh. K52: a
+            // stopped one is closed only after the engine ended its decode, still under the lock.
+            withContext(NonCancellable) { closeSession() }
             if (t is CancellationException) throw t
             throw t as? LocalEngineException ?: LocalEngineException("The local model failed: ${t.message}", t)
         }
     }
 
     /** The reply as the agent will send it back next step (text without call markup, then the calls). */
-    private fun modelMessage(reply: LocalReply): LocalMessage.Model {
-        val (textCalls, text) = Gemma4ToolCalls.extract(reply.text)
-        return LocalMessage.Model(text, (reply.calls + textCalls).map { LocalCall(it.name, it.argumentsJson.ifBlank { "{}" }) })
+    private fun modelMessage(reply: LocalReply, known: Set<String>): LocalMessage.Model {
+        val (calls, text) = Gemma4ToolCalls.read(reply, known)
+        return LocalMessage.Model(text, calls.map { LocalCall(it.name, it.argumentsJson.ifBlank { "{}" }) })
     }
 
-    private fun closeSession() {
-        runCatching { session?.close() }
+    /** K52: closes the open conversation once its decode has ended; one that never ends is kept in [stuck], not closed. */
+    private suspend fun closeSession() {
+        val s = session
         session = null
         sessionKey = null
         transcript = emptyList()
+        if (s == null) return
+        if (s.awaitIdle(IDLE_WAIT_MS)) runCatching { s.close() } else stuck += s
     }
 
-    /** Frees the model's memory (the model file was removed or replaced). */
+    /** K52: closes the [stuck] conversations that ended meanwhile; true when none is left. */
+    private suspend fun drainStuck(timeoutMs: Long): Boolean {
+        val it = stuck.iterator()
+        while (it.hasNext()) {
+            val s = it.next()
+            if (s.awaitIdle(timeoutMs)) {
+                runCatching { s.close() }
+                it.remove()
+            }
+        }
+        return stuck.isEmpty()
+    }
+
+    /**
+     * Frees the model's memory (the model file was removed or replaced). K52: waits for a decode in progress (the lock)
+     * and for a stopped one to end; an engine under a decode that never ended is left loaded rather than freed under it.
+     */
     suspend fun unload() = lock.withLock {
-        closeSession()
-        runCatching { engine?.close() }
-        engine = null
+        withContext(NonCancellable) {
+            closeSession()
+            val clean = drainStuck(IDLE_WAIT_MS)
+            if (clean) {
+                runCatching { engine?.close() }
+            } else {
+                // Kept referenced (never collected and finalized under the engine's thread), never closed.
+                synchronized(KEPT) { KEPT.addAll(stuck.toList() + listOfNotNull(engine)) }
+                stuck.clear()
+            }
+            engine = null
+        }
+    }
+
+    companion object {
+        /** K52: the one lock of every LiteRT-LM engine in the process (see [LocalRuntime]). */
+        val NATIVE = Mutex()
+
+        /** K52: engines and conversations left under a decode that never ended (see [unload]). */
+        private val KEPT = ArrayList<Any>()
+
+        /** K52: how long a stopped decode is waited for before its conversation is closed (it usually ends at once). */
+        const val IDLE_WAIT_MS = 15_000L
     }
 }
 
@@ -174,8 +225,10 @@ internal class ToolMarkupFilter(private val out: (String) -> Unit) {
         val markup = MARKERS.map { seen.indexOf(it) }.filter { it >= 0 }.minOrNull()
         val end = markup ?: run {
             // A tail that may still become a marker waits for the next delta.
-            val lt = seen.lastIndexOf("<")
-            if (lt >= sent && MARKERS.any { it.startsWith(seen.substring(lt)) }) lt else seen.length
+            (maxOf(sent, seen.length - LONGEST) until seen.length).firstOrNull { i ->
+                val tail = seen.substring(i)
+                MARKERS.any { it.length > tail.length && it.startsWith(tail) }
+            } ?: seen.length
         }
         if (end > sent) {
             out(seen.substring(sent, end))
@@ -185,6 +238,8 @@ internal class ToolMarkupFilter(private val out: (String) -> Unit) {
     }
 
     private companion object {
-        val MARKERS = listOf("<|tool_call>", "<tool_call>")
+        /** K52: also a fenced call block and Gemma 4's thinking, which are parsed or kept apart, not shown. */
+        val MARKERS = listOf("<|tool_call>", "<tool_call>", "```tool_code", "```tool_call", "<|channel>")
+        val LONGEST = MARKERS.maxOf { it.length }
     }
 }

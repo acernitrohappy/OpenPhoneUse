@@ -44,8 +44,15 @@ class LocalModelFiles(private val dir: File) {
             choice = choice,
             fallback = p.getProperty("gpu_fallback") == "true",
             cpuCrashes = p.getProperty("cpu_crashes")?.toIntOrNull() ?: 0,
-            notice = p.getProperty("notice")?.let { v -> LocalAccel.Notice.entries.firstOrNull { it.name == v } },
+            notice = p.getProperty("notice")?.let(::notice),
+            noVisionCrashes = p.getProperty("no_vision_crashes")?.toIntOrNull() ?: 0,
         )
+    }
+
+    /** A kept notice by name; 0.6.9's «TO_CPU» reads as K52's [LocalAccel.Notice.NO_VISION] (its fallback is now the GPU without vision). */
+    private fun notice(v: String): LocalAccel.Notice? = when (v) {
+        "TO_CPU" -> LocalAccel.Notice.NO_VISION
+        else -> LocalAccel.Notice.entries.firstOrNull { it.name == v }
     }
 
     @Synchronized
@@ -54,6 +61,7 @@ class LocalModelFiles(private val dir: File) {
         setProperty("gpu", (s.choice != Accelerator.CPU).toString())
         setProperty("gpu_fallback", s.fallback.toString())
         setProperty("cpu_crashes", s.cpuCrashes.toString())
+        setProperty("no_vision_crashes", s.noVisionCrashes.toString())
         if (s.notice == null) remove("notice") else setProperty("notice", s.notice.name)
     }
 

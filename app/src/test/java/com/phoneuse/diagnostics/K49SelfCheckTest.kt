@@ -342,7 +342,8 @@ class K49SelfCheckSourcesTest {
         val session = source("app/SelfCheckSession.kt")
         val run = session.substring(session.indexOf("private suspend fun sandbox("))
         assertTrue(run.contains("val device = SandboxDevice()"))
-        assertTrue(run.contains("registry = { d -> listOf(d.screen, UserModule(d.gate), ReplyModule(), PlanModule()) }"))
+        // K52: the registry of a real local run (LocalAgentPath), whose phone-data modules offer nothing without their access.
+        assertTrue(run.contains("registry = { d -> LocalAgentPath.registry(d) }"))
         for (forbidden in listOf("LiveDeviceController", "phone =", "messaging =", "memory =", "connectors =", "appContext =", "routines =")) {
             assertFalse(forbidden, run.contains(forbidden))
         }

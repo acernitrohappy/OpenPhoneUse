@@ -53,6 +53,13 @@ interface LocalSession : AutoCloseable {
      * engine was not loaded to measure ([LiteRtLmEngine.loadToMeasure]) or does not report them.
      */
     fun stats(): LocalStats? = null
+
+    /**
+     * GOLOS K52: waits until the engine has really finished the last [send], also one stopped by a cancel (the native
+     * decode ends on its own thread a little after [send] gave up), at most [timeoutMs]; false when it had not ended by
+     * then. Nothing may close this session or open another conversation on its engine before it returns true.
+     */
+    suspend fun awaitIdle(timeoutMs: Long): Boolean = true
 }
 
 /** What the engine measured for one turn: tokens it read (prefill) and wrote (decode), their speed, first token time. */

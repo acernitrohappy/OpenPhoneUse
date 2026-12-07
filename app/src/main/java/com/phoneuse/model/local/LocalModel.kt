@@ -48,8 +48,8 @@ object LocalModel {
     }
 
     /**
-     * K51: what the last death of the process means for the next load ([com.phoneuse.crash.AppExits.collect]). When
-     * the protection moves the model to the CPU, an engine still loaded on the GPU is freed. Never throws.
+     * K51/K52: what the last death of the process means for the next load ([com.phoneuse.crash.AppExits.collect]). When
+     * the protection changes the tries (the GPU without vision), an engine still loaded with vision is freed. Never throws.
      */
     suspend fun afterExit(context: Context, verdict: com.phoneuse.crash.EngineVerdict) {
         if (verdict == com.phoneuse.crash.EngineVerdict.NONE) return
@@ -58,7 +58,8 @@ object LocalModel {
             val before = f.accel()
             val after = LocalAccel.after(before, verdict)
             if (after != before) f.saveAccel(after)
-            if (LocalAccel.onCpu(after) && !LocalAccel.onCpu(before)) unload()
+            // K52: the engine loaded with vision is freed when the protection drops vision (it loads again without it).
+            if (LocalAccel.attempts(after) != LocalAccel.attempts(before)) unload()
         }
     }
 

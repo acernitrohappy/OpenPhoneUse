@@ -15,7 +15,9 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ToolCall
 import com.google.ai.edge.litertlm.tool
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -26,8 +28,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
 import java.io.File
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /*
  * The LiteRT-LM engine (Google AI Edge, Apache 2.0, com.google.ai.edge.litertlm:litertlm-android) behind
@@ -35,8 +39,13 @@ import kotlin.coroutines.resumeWithException
  * automaticToolCalling = false (GOLOS runs the tools), OpenApiTool for the declarations, Message.tool with
  * Content.ToolResponse for results, Content.ImageBytes for screenshots.
  *
- * Loading tries the GPU first and falls back to the CPU; the vision part is optional, and without it the provider
- * sends the screen tree only.
+ * Loading follows [LocalAccel.attempts] (K52: the GPU with and then without the vision part; the CPU only when the owner
+ * chose it); without the vision part the provider sends the screen tree only.
+ *
+ * GOLOS K52 (three CRASH_NATIVE in libart.so during local tasks): the engine calls back from its own thread, and a decode
+ * stopped by a cancel (the Stop button, a screen that changed while the model thought, a time limit) goes on there for a
+ * moment. So no callback calls into the conversation or lets an exception out, a conversation is closed natively only
+ * after its decode ended, a new conversation waits for a stopped one, and the engine is closed after its conversations.
  */
 class LiteRtLmEngine private constructor(
     private val engine: Engine,
@@ -48,7 +57,18 @@ class LiteRtLmEngine private constructor(
     private val measured: Boolean = false,
 ) : LocalEngine {
 
+    /** K52: the conversations opened on this engine and not closed natively yet. */
+    private val live = HashSet<Session>()
+
+    /** K52: [close] was asked for; the engine is closed once no conversation of it is decoding (see [closeIfDone]). */
+    private var closeWanted = false
+    private var closed = false
+
     override fun open(system: String, tools: List<LocalToolSpec>, history: List<LocalMessage>): LocalSession {
+        // K52: one conversation decodes at a time; a stopped decode of another one is waited for first.
+        // A conversation being closed is waited for until it is freed (as before K52, one conversation lives at a time).
+        synchronized(live) { live.toList() }.forEach { it.blockUntilIdle(IDLE_WAIT_MS); it.blockUntilFreed(CALLBACK_GRACE_MS * 10) }
+        synchronized(live) { if (closeWanted) throw LocalEngineException("The local model is being unloaded", retryable = true) }
         val conversation = engine.createConversation(
             ConversationConfig(
                 systemInstruction = Contents.of(system),
@@ -58,77 +78,188 @@ class LiteRtLmEngine private constructor(
                 automaticToolCalling = false,
             ),
         )
-        return Session(conversation, measured, config.contextTokens)
+        return Session(conversation, measured, config.contextTokens).also { synchronized(live) { live += it } }
     }
 
-    override fun close() = engine.close()
+    /**
+     * K52: frees the engine, but never under a conversation that is still decoding (a stopped decode keeps calling back
+     * into it from the engine's thread for a moment): then the engine is closed right after that conversation's close.
+     */
+    override fun close() {
+        val open = synchronized(live) {
+            closeWanted = true
+            live.toList()
+        }
+        // A conversation left open is closed with the engine (an idle one at once, a decoding one after its decode).
+        open.forEach { it.close() }
+        closeIfDone()
+    }
 
-    private class Session(
+    private fun closeIfDone() {
+        val now = synchronized(live) {
+            if (!closeWanted || closed || live.isNotEmpty()) false else true.also { closed = true }
+        }
+        if (now) runCatching { engine.close() }
+    }
+
+    private fun closedNatively(s: Session) {
+        synchronized(live) { live -= s }
+        closeIfDone()
+    }
+
+    /** One generation of a [Session]: [end] is called once, from the engine's onDone or onError (or a failed start). */
+    private class Generation {
+        private val latch = CountDownLatch(1)
+        val done: Boolean get() = latch.count == 0L
+        fun end() = latch.countDown()
+        fun block(timeoutMs: Long): Boolean = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+    }
+
+    private inner class Session(
         private val conversation: com.google.ai.edge.litertlm.Conversation,
         private val measured: Boolean,
         /** The engine's window (EngineConfig.maxNumTokens). */
         private val window: Int,
     ) : LocalSession {
+        /** K52: the last generation; a new one starts only after it ended. */
+        @Volatile private var current: Generation? = null
+        private val closing = AtomicBoolean(false)
+        private val nativeClosed = AtomicBoolean(false)
+
+        private val busy: Boolean get() = current?.done == false
+
         @OptIn(ExperimentalApi::class)
-        override fun stats(): LocalStats? = if (!measured) null else runCatching {
+        override fun stats(): LocalStats? = if (!measured || busy || nativeClosed.get()) null else runCatching {
             val b = conversation.getBenchmarkInfo()
             LocalStats(b.lastPrefillTokenCount, b.lastPrefillTokensPerSecond, b.lastDecodeTokenCount, b.lastDecodeTokensPerSecond, b.timeToFirstTokenInSecond)
         }.getOrNull()
 
-        override suspend fun send(message: LocalMessage, onText: (String) -> Unit): LocalReply =
-            suspendCancellableCoroutine { cont ->
-                val text = StringBuilder()
-                val thought = StringBuilder()
-                val calls = ArrayList<LocalCall>()
-                cont.invokeOnCancellation { runCatching { conversation.cancelProcess() } }
-                val callback = object : MessageCallback {
-                    override fun onMessage(message: Message) {
+        override suspend fun awaitIdle(timeoutMs: Long): Boolean {
+            val g = current ?: return true
+            if (g.done) return true
+            return withTimeoutOrNull(timeoutMs) {
+                while (!g.done) delay(IDLE_POLL_MS)
+                true
+            } ?: false
+        }
+
+        fun blockUntilIdle(timeoutMs: Long): Boolean = current?.block(timeoutMs) ?: true
+
+        /** When this conversation is being closed: waits (at most [timeoutMs]) until it is freed natively. */
+        fun blockUntilFreed(timeoutMs: Long) {
+            val until = System.currentTimeMillis() + timeoutMs
+            while (closing.get() && !nativeClosed.get() && System.currentTimeMillis() < until) Thread.sleep(IDLE_POLL_MS)
+        }
+
+        override suspend fun send(message: LocalMessage, onText: (String) -> Unit): LocalReply {
+            if (closing.get()) throw LocalEngineException("The local model's conversation is closed", retryable = true)
+            if (!awaitIdle(IDLE_WAIT_MS)) throw LocalEngineException("The local model is still finishing the previous answer", retryable = true)
+            val generation = Generation()
+            current = generation
+            val result = CompletableDeferred<LocalReply>()
+            val text = StringBuilder()
+            val thought = StringBuilder()
+            val calls = ArrayList<LocalCall>()
+            // K52: everything the engine's thread calls here only reads its message and fills these buffers; nothing
+            // calls back into the conversation, and nothing may throw out into the native code.
+            val callback = object : MessageCallback {
+                override fun onMessage(message: Message) {
+                    if (generation.done) return
+                    try {
                         val piece = message.toString()
-                        if (piece.isNotEmpty()) {
-                            text.append(piece)
-                            onText(piece)
+                        synchronized(text) {
+                            if (piece.isNotEmpty()) text.append(piece)
+                            // K48: Message.toString() is the contents only; a thinking channel is kept apart.
+                            for (v in message.channels.values) thought.append(v)
+                            for (c in message.toolCalls) calls += LocalCall(c.name, argumentsJson(c))
                         }
-                        // K48: Message.toString() is the contents only; a thinking channel is kept apart.
-                        for (v in message.channels.values) thought.append(v)
-                        for (c in message.toolCalls) calls += LocalCall(c.name, argumentsJson(c))
+                        if (piece.isNotEmpty()) runCatching { onText(piece) }
+                    } catch (t: Throwable) {
+                        // A Kotlin exception must never unwind into the engine's thread.
                     }
+                }
 
-                    override fun onDone() {
-                        if (!cont.isActive) return
-                        // K48: LiteRT-LM ends a decode that filled the window with a normal onDone (its conversation
-                        // does not return an error on max tokens), so a full window is told by the token count.
-                        val used = runCatching { conversation.getTokenCount() }.getOrNull()
-                        val reason = when {
-                            used == null -> null
-                            used >= window - WINDOW_SLACK -> "max_tokens"
-                            else -> "stop"
-                        }
-                        cont.resume(LocalReply(text.toString(), calls, reason, thought.toString()))
+                override fun onDone() {
+                    try {
+                        result.complete(synchronized(text) { LocalReply(text.toString(), calls.toList(), null, thought.toString()) })
+                    } finally {
+                        generation.end()
                     }
+                }
 
-                    override fun onError(throwable: Throwable) {
-                        if (!cont.isActive) return
+                override fun onError(throwable: Throwable) {
+                    try {
                         val msg = throwable.message.orEmpty()
+                        val sofar = synchronized(text) { text.toString() }
                         when {
-                            throwable is CancellationException -> cont.cancel(throwable)
+                            throwable is CancellationException -> result.completeExceptionally(throwable)
                             // The engine's tool-call parser refused the call: the raw reply is in the message, and
                             // Gemma4ToolCalls reads it from the text.
                             msg.contains("Failed to parse tool calls") ->
-                                cont.resume(LocalReply(text.toString() + rawFrom(msg), calls))
+                                result.complete(LocalReply(sofar + rawFrom(msg), synchronized(text) { calls.toList() }, null, synchronized(text) { thought.toString() }))
                             CONTEXT_FULL.any { msg.contains(it, ignoreCase = true) } ->
-                                cont.resumeWithException(LocalEngineException("The local model's context is full: $msg", throwable, retryable = true, contextFull = true))
-                            else -> cont.resumeWithException(LocalEngineException("The local model failed: $msg", throwable, retryable = true))
+                                result.completeExceptionally(LocalEngineException("The local model's context is full: $msg", throwable, retryable = true, contextFull = true))
+                            else -> result.completeExceptionally(LocalEngineException("The local model failed: $msg", throwable, retryable = true))
                         }
+                    } catch (t: Throwable) {
+                        result.completeExceptionally(t)
+                    } finally {
+                        generation.end()
                     }
                 }
-                try {
-                    conversation.sendMessageAsync(toMessage(message), callback)
-                } catch (t: Throwable) {
-                    if (cont.isActive) cont.resumeWithException(LocalEngineException("The local model failed: ${t.message}", t, retryable = true))
+            }
+            try {
+                conversation.sendMessageAsync(toMessage(message), callback)
+            } catch (t: Throwable) {
+                generation.end()
+                throw LocalEngineException("The local model failed: ${t.message}", t, retryable = true)
+            }
+            val reply = try {
+                result.await()
+            } catch (e: CancellationException) {
+                // K52: asks the engine to stop; the decode ends on its own thread later, and [awaitIdle] waits for it.
+                if (!generation.done) runCatching { conversation.cancelProcess() }
+                throw e
+            }
+            // K48: LiteRT-LM ends a decode that filled the window with a normal onDone (its conversation does not return
+            // an error on max tokens), so a full window is told by the token count. K52: read here, on the caller's
+            // thread after the decode ended, never from inside the engine's callback.
+            val used = if (reply.finishReason != null) null else runCatching { conversation.getTokenCount() }.getOrNull()
+            val reason = when {
+                reply.finishReason != null -> reply.finishReason
+                used == null -> null
+                used >= window - WINDOW_SLACK -> "max_tokens"
+                else -> "stop"
+            }
+            return reply.copy(finishReason = reason)
+        }
+
+        /**
+         * K52: the conversation is closed natively only when its decode has ended: a close during a (stopped) decode
+         * waits for its end on [CLOSER], never on the engine's own thread, with a short grace for the callback to return.
+         */
+        override fun close() {
+            if (!closing.compareAndSet(false, true)) return
+            val g = current
+            if (g == null || g.done) {
+                nativeClose()
+            } else {
+                CLOSER.execute {
+                    if (g.block(LEAK_AFTER_MS)) {
+                        Thread.sleep(CALLBACK_GRACE_MS)
+                        nativeClose()
+                    }
+                    // Never ended: the conversation and its engine are left open (memory) rather than freed under the
+                    // engine's thread (a native crash).
                 }
             }
+        }
 
-        override fun close() = conversation.close()
+        private fun nativeClose() {
+            if (!nativeClosed.compareAndSet(false, true)) return
+            runCatching { conversation.close() }
+            closedNatively(this)
+        }
 
         private fun rawFrom(msg: String): String = Gemma4ToolCalls.rawReply(msg)
     }
@@ -142,6 +273,20 @@ class LiteRtLmEngine private constructor(
     companion object {
         /** K48: a window this close to full after a reply means the decode ran out of room. */
         internal const val WINDOW_SLACK = 8
+
+        /** K52: how long a stopped decode is waited for before a new turn, a new conversation or a close. */
+        const val IDLE_WAIT_MS = 15_000L
+
+        /** K52: a decode that never ended after this long leaves its conversation open instead of freeing it. */
+        private const val LEAK_AFTER_MS = 120_000L
+
+        /** K52: after onDone/onError the engine's thread still returns from the callback; the native close waits this long. */
+        private const val CALLBACK_GRACE_MS = 100L
+
+        private const val IDLE_POLL_MS = 20L
+
+        /** K52: one thread that closes conversations whose decode was still running at close (never the engine's thread). */
+        private val CLOSER = Executors.newSingleThreadExecutor { r -> Thread(r, "litertlm-closer").apply { isDaemon = true } }
 
         private val CONTEXT_FULL = listOf("max_tokens", "maximum number of tokens", "kv-cache", "kv cache", "context")
         private val json = Json { ignoreUnknownKeys = true }
