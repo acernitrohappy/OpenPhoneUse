@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import com.phoneuse.model.TokenEstimate
 import java.util.Base64
 
 /**
@@ -133,8 +134,12 @@ internal object LocalPrompt {
 
     private fun decode(base64: String): ByteArray? = runCatching { Base64.getDecoder().decode(base64) }.getOrNull()
 
-    /** A rough token count: about 3 characters a token, on the safe side for Korean and Russian text. */
-    fun tokens(text: String): Int = text.length / 3 + 1
+    /**
+     * A rough token count: about 3 characters a token, on the safe side for Korean and Russian text. Digits count one
+     * token each (GOLOS K48): Gemma's tokenizer splits numbers into digits, and a screen tree is full of coordinates
+     * ("(540,1823)"), so the plain 3-a-token count was a third to a half short on screens.
+     */
+    fun tokens(text: String): Int = TokenEstimate.tokens(text)
 
     fun cost(m: LocalMessage, config: LocalModelConfig): Int = when (m) {
         is LocalMessage.User -> tokens(m.text) + m.images.size * config.imageTokens

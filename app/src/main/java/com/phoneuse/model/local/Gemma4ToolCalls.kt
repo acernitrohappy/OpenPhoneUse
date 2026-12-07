@@ -25,6 +25,14 @@ internal object Gemma4ToolCalls {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * The model's raw reply in LiteRT-LM's parse error ("Failed to parse tool calls from code block: …\nfull
+     * response: …\nerror: …"): only the response, never the parser's error text (GOLOS K48: it read as the answer).
+     */
+    fun rawReply(msg: String): String =
+        if (!msg.contains("full response: ")) msg.substringAfter("response: ", msg).substringBefore("code block:")
+        else msg.substringAfter("full response: ").substringBeforeLast("\nerror: ")
+
     /** The calls in [text] and the text without them (trimmed). Calls that do not parse are left in the text. */
     fun extract(text: String): Pair<List<LocalCall>, String> {
         if (!text.contains("tool_call")) return emptyList<LocalCall>() to text

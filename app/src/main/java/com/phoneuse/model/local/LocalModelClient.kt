@@ -52,12 +52,25 @@ class LocalModelClient(
             )
         }
         val (textCalls, text) = Gemma4ToolCalls.extract(reply.text)
+        var found = reply.calls + textCalls
+        // K48: a call written inside the thinking channel is still the model's step (the text around it is not).
+        if (found.isEmpty() && text.isEmpty() && reply.thought.contains("tool_call")) found = Gemma4ToolCalls.extract(reply.thought).first
+        if (found.isEmpty() && text.isEmpty() && reply.finishReason == "max_tokens") {
+            // K48: the window filled up before the model wrote anything: the agent cuts its input down and asks again.
+            throw ModelException(
+                null, "The local model's context is full (empty reply at the window's end)",
+                code = "context_length_exceeded", retryable = false, failure = ModelFailure.BAD_RESPONSE,
+            )
+        }
         val turn = TURNS.incrementAndGet()
-        val calls = (reply.calls + textCalls).mapIndexed { i, c ->
+        val calls = found.mapIndexed { i, c ->
             InputItem.FunctionCall("local_${turn}_$i", c.name, c.argumentsJson)
         }
         return ModelTurn(text.ifEmpty { null }, calls, usage = null, firstOutputMs = firstOutput)
     }
+
+    /** K48: the engine's window, which the agent budgets its input against. */
+    override val contextTokens: Int get() = config.contextTokens
 
     /** The response a call came from: its id is local_<turn>_<index>. */
     private fun turnOf(callId: String): String? =

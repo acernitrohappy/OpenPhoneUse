@@ -436,6 +436,7 @@
  "Error": "Ошибка",
  "Error: couldn't read the screen": "Ошибка: не удалось прочитать экран",
  "Error: the model's reply was empty. Please try again": "Ошибка: модель вернула пустой ответ. Попробуйте снова",
+ "Error: the phone's model could not answer twice in a row, most likely it ran out of memory (context) for this task. The task is not done. Split it into shorter steps or choose the brain \"Auto (hybrid)\".": "Ошибка: модель на телефоне дважды подряд не смогла ответить — скорее всего, ей не хватило памяти (контекста) для этой задачи. Задача не выполнена. Разбейте её на шаги покороче или выберите мозг «Авто (гибрид)».",
  "Error: {0}": "Ошибка: {0}",
  "Event preview": "Предпросмотр события",
  "Event: ": "Событие: ",

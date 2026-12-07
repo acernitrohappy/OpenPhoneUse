@@ -33,8 +33,15 @@ sealed interface LocalMessage {
 /**
  * What the model answered: [text] (may still hold tool-call markup the engine could not parse, see
  * [Gemma4ToolCalls]), the [calls] the engine parsed, and [finishReason] ("stop", "max_tokens", or null if unknown).
+ * [thought] is what the model wrote in a side channel (Gemma 4's thinking): LiteRT-LM keeps it out of the text
+ * (Message.channels), so a reply that is only a thought has an empty [text] (GOLOS K48).
  */
-data class LocalReply(val text: String, val calls: List<LocalCall>, val finishReason: String? = null)
+data class LocalReply(
+    val text: String,
+    val calls: List<LocalCall>,
+    val finishReason: String? = null,
+    val thought: String = "",
+)
 
 /** A conversation inside the engine: it keeps the messages sent so far (its KV cache). */
 interface LocalSession : AutoCloseable {

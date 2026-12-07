@@ -20,4 +20,10 @@ interface ModelClient {
         onTextDelta: (String) -> Unit,
         onSearch: (WebSearchCall) -> Unit,
     ): ModelTurn = next(instructions, input, tools, onTextDelta)
+
+    /**
+     * GOLOS K48: the model's window in tokens when it is small enough for the agent to budget its input before each
+     * call (the phone's own model), or null (a cloud model: its window is far larger than any run).
+     */
+    val contextTokens: Int? get() = null
 }

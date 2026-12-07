@@ -65,6 +65,9 @@ class PcFallbackClient(
 
     val switched: Boolean get() = onPhone != null
 
+    /** K48: once on the phone's model, its window is the one to budget for. */
+    override val contextTokens: Int? get() = onPhone?.contextTokens ?: pc.contextTokens
+
     override suspend fun next(instructions: String, input: List<InputItem>, tools: List<ToolSpec>, onTextDelta: (String) -> Unit): ModelTurn =
         next(instructions, input, tools, onTextDelta) {}
 
