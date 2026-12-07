@@ -261,7 +261,10 @@ class SelfCheck(
 
         const val MAX_JOURNAL = 6
 
-        /** K51: room for the reason, the task with its brain and engine, the library and the signal. */
-        const val MAX_LINE = 240
+        /**
+         * K51: room for the reason, the task with its brain and engine, the library and the signal. K53: and the kept
+         * abort message («· причина: …», up to ExitReasons.MAX_ABORT).
+         */
+        const val MAX_LINE = 480
     }
 }

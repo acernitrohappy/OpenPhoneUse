@@ -322,7 +322,8 @@ class K49SelfCheckSourcesTest {
         val writes = session.filter { it.contains(".writeText(") || it.contains(".delete()") }.map { it.trim() }
         assertEquals(
             listOf(
-                "runCatching { stepFile.writeText(s.name) }",
+                // K53: the step journal names «S5 со зрением» too (SelfCheckText.stepName), still the same file.
+                "runCatching { stepFile.writeText(SelfCheckText.stepName(s, vision)) }",
                 "runCatching { stepFile.delete() }",
                 "if (text != null) runCatching { File(app.filesDir, REPORT_FILE).writeText(text) }",
             ),
@@ -342,7 +343,13 @@ class K49SelfCheckSourcesTest {
     fun theSandboxRunGetsNothingOfThePhone() {
         val session = source("app/SelfCheckSession.kt")
         val run = session.substring(session.indexOf("private suspend fun sandbox("))
-        assertTrue(run.contains("val device = SandboxDevice()"))
+        // K53: «S5 со зрением» gets a picture made in code (syntheticScreen), never the phone's screen.
+        assertTrue(run.contains("val device = if (vision) SandboxDevice(syntheticScreen()) else SandboxDevice()"))
+        val picture = session.substring(session.indexOf("private fun syntheticScreen()"), session.indexOf("private suspend fun sandboxRun("))
+        assertTrue(picture.contains("Bitmap.createBitmap(SandboxDevice.WIDTH, SandboxDevice.HEIGHT"))
+        for (forbidden in listOf("screenshot", "takeScreenshot", "LiveDeviceController", "PhoneUseAccessibilityService", "MediaProjection")) {
+            assertFalse(forbidden, picture.contains(forbidden))
+        }
         // K52: the registry of a real local run (LocalAgentPath), whose phone-data modules offer nothing without their access.
         assertTrue(run.contains("registry = { d -> LocalAgentPath.registry(d) }"))
         for (forbidden in listOf("LiveDeviceController", "phone =", "messaging =", "memory =", "connectors =", "appContext =", "routines =")) {

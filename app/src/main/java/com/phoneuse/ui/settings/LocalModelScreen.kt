@@ -81,6 +81,7 @@ fun LocalModelScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf<String?>(null) }
     var path by remember { mutableStateOf("") }
     var managerOpen by rememberSaveable { mutableStateOf(false) }
+    var visionAsk by remember { mutableStateOf(false) }
 
     if (managerOpen) {
         val close = {
@@ -208,7 +209,30 @@ fun LocalModelScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         scope.launch { LocalModel.unload() }
                     },
                 )
-                Text(LocalAccel.stateText(accel), fontSize = 12.sp, color = c.textSub)
+                Text(LocalAccel.stateText(accel), fontSize = 12.sp, color = if (LocalAccel.visionOff(accel)) c.text else c.textSub)
+                // K53: vision was turned off by a crash on a picture of the screen: back only by hand, after a warning.
+                if (LocalAccel.visionOff(accel)) {
+                    PuButton(LocalAccel.visionOnAgain, { visionAsk = true }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, enabled = !busy)
+                }
+            }
+            if (visionAsk) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { visionAsk = false },
+                    containerColor = c.surface,
+                    title = { Text(LocalAccel.visionOnAgain, color = c.text) },
+                    text = { Text(LocalAccel.visionOnWarning, color = c.text2) },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            visionAsk = false
+                            files.setAccelerator(Accelerator.AUTO)
+                            accel = files.accel()
+                            scope.launch { LocalModel.unload() }
+                        }) { Text(LocalAccel.visionOnAgain, color = c.text) }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { visionAsk = false }) { Text(tr("Cancel", "취소"), color = c.textSub) }
+                    },
+                )
             }
 
             PuButton(

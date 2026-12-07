@@ -24,12 +24,15 @@ object CrashText {
     val caught: String get() = tr("caught, the app went on", "잡힘, 앱은 계속 동작")
     val exited: String get() = tr("reported by the system at the next start", "다음 시작 때 시스템이 알려 줌")
 
+    /** K53: the «Last» line's room: the reason, the task, the library, the signal and the abort message (up to 240). */
+    const val MAX_LAST = 460
+
     fun count(n: Int): String = tr("Records: $n", "기록: ${n}개")
 
     fun last(e: CrashEntry): String =
         if (e.kind == CrashJournal.KIND_EXIT) {
             // K47: the error line is already words, not a class name. K51: a native crash shows its library too.
-            tr("Last: ", "마지막: ") + CrashJournal.time(e.at) + " — " + ExitReasons.journalLine(e.where, e.error, e.stack).take(220) +
+            tr("Last: ", "마지막: ") + CrashJournal.time(e.at) + " — " + ExitReasons.journalLine(e.where, e.error, e.stack).take(MAX_LAST) +
                 " (" + exited + ")"
         } else {
             tr("Last: ", "마지막: ") + CrashJournal.time(e.at) + " — " + short(e.error) + " (" + e.where + ", " +

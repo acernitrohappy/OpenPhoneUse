@@ -46,6 +46,7 @@ class LocalModelFiles(private val dir: File) {
             cpuCrashes = p.getProperty("cpu_crashes")?.toIntOrNull() ?: 0,
             notice = p.getProperty("notice")?.let(::notice),
             noVisionCrashes = p.getProperty("no_vision_crashes")?.toIntOrNull() ?: 0,
+            visionCrash = p.getProperty("vision_crash") == "true",
         )
     }
 
@@ -62,11 +63,25 @@ class LocalModelFiles(private val dir: File) {
         setProperty("gpu_fallback", s.fallback.toString())
         setProperty("cpu_crashes", s.cpuCrashes.toString())
         setProperty("no_vision_crashes", s.noVisionCrashes.toString())
+        setProperty("vision_crash", s.visionCrash.toString())
         if (s.notice == null) remove("notice") else setProperty("notice", s.notice.name)
     }
 
     /** The owner's choice in Settings (the protection starts over). */
     fun setAccelerator(choice: Accelerator) = saveAccel(LocalAccel.chosen(accel(), choice))
+
+    /**
+     * K53: whether a step with a picture of the screen already went well on this phone with app version [version]
+     * (versionCode): until then the next such step is the «first frame» in the task mark.
+     */
+    @Synchronized
+    fun visionProven(version: Int): Boolean = meta().getProperty("vision_ok_version") == version.toString()
+
+    /** K53: a step with a picture went well with app version [version]. */
+    @Synchronized
+    fun setVisionProven(version: Int) {
+        if (!visionProven(version)) saveMeta { setProperty("vision_ok_version", version.toString()) }
+    }
 
     /** K51: the notice waiting to be told, taken (it is told once). */
     @Synchronized

@@ -19,7 +19,25 @@ object LocalModel {
 
     /** A client for one run; [screenshots] false = the "text only" screen setting. */
     fun client(context: Context, screenshots: Boolean, config: LocalModelConfig = LocalModelConfig()): ModelClient =
-        LocalModelClient(runtime(context, config), config, images = screenshots)
+        LocalModelClient(runtime(context, config), config, images = screenshots, frames = TaskFrames(context.applicationContext))
+
+    /**
+     * K53: the running task's mark says «vision: первый кадр» (no step with a picture went well yet on this phone with
+     * this version) or «vision: кадр» while a picture of the screen is with the model, and nothing once the step ended.
+     */
+    private class TaskFrames(private val app: Context) : FrameMarks {
+        private val version: Int get() = com.phoneuse.BuildConfig.VERSION_CODE
+
+        override fun before() {
+            val proven = runCatching { files(app).visionProven(version) }.getOrDefault(false)
+            com.phoneuse.crash.AppExits.markFrame(app, com.phoneuse.crash.ExitReasons.frame(proven))
+        }
+
+        override fun after(ok: Boolean) {
+            if (ok) runCatching { files(app).setVisionProven(version) }
+            com.phoneuse.crash.AppExits.markFrame(app, null)
+        }
+    }
 
     @Synchronized
     fun runtime(context: Context, config: LocalModelConfig = LocalModelConfig()): LocalRuntime =
@@ -90,7 +108,8 @@ object LocalModel {
         @Volatile var backend: String? = null
             internal set
 
-        fun client(): ModelClient = LocalModelClient(runtime, config, images = false)
+        /** K53: [images] true for «S5 со зрением» (the sandbox's synthetic picture goes to the vision part). */
+        fun client(images: Boolean = false): ModelClient = LocalModelClient(runtime, config, images = images)
 
         suspend fun close() = runtime.unload()
     }

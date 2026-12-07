@@ -19,7 +19,34 @@ import java.util.Base64
  */
 internal object LocalPrompt {
     /** What one step sends: the conversation's [history] and the [last] message, which the model answers. */
-    data class Request(val system: String, val tools: List<LocalToolSpec>, val history: List<LocalMessage>, val last: LocalMessage)
+    data class Request(val system: String, val tools: List<LocalToolSpec>, val history: List<LocalMessage>, val last: LocalMessage) {
+        /** K53: the step gives the model a picture of the screen (in its last message or in the history it reopens). */
+        val hasImages: Boolean get() = (history + last).any { it is LocalMessage.User && it.images.isNotEmpty() }
+    }
+
+    /**
+     * K53: the full agent prompt's rules about the screenshot, and what a run without pictures (no vision part loaded,
+     * or the «text only» setting) reads instead, so the model is never told to look at a picture it does not get.
+     * The compact prompt (the phone model's default) has no such rule. The first is locked against AgentPrompt by a test.
+     */
+    const val SCREENSHOT_RULE = "- Every screen comes twice:"
+    const val TEXT_ONLY_RULE =
+        "- Every screen comes as the numbered element list only, as text: read the screen from the list and act by the number of the element you mean."
+    private val TEXT_ONLY_EDITS = listOf(
+        ", or a screenshot to see what the tree hides" to "",
+        " (scroll, sort, other tabs, screenshot)" to " (scroll, sort, other tabs)",
+        " If the text or numbers you need are not in the screen list (charts, finance and stock apps that draw their screens), read them from the screenshot." to
+            " If the text or numbers you need are not in the screen list, say so plainly; never guess them.",
+    )
+
+    /** K53: [instructions] for a run that sends no pictures: the screenshot rules become the element list's. */
+    fun textOnly(instructions: String): String {
+        var out = instructions.lines().joinToString("\n") { line ->
+            if (line.trimStart().startsWith(SCREENSHOT_RULE)) line.substringBefore(SCREENSHOT_RULE) + TEXT_ONLY_RULE else line
+        }
+        for ((from, to) in TEXT_ONLY_EDITS) out = out.replace(from, to)
+        return out
+    }
 
     /** Put in place of a screenshot that is no longer sent. */
     const val IMAGE_DROPPED = "[earlier screenshot not shown]"
@@ -88,7 +115,7 @@ internal object LocalPrompt {
         kept.reverse()
         // The history starts with a user message: a tool output or a reply without what led to it confuses the model.
         while (kept.isNotEmpty() && kept.first() !is LocalMessage.User) kept.removeAt(0)
-        return Request(instructions, specs, kept, last)
+        return Request(if (images) instructions else textOnly(instructions), specs, kept, last)
     }
 
     /** Only the newest [max] screenshots stay; older ones become [IMAGE_DROPPED]. */

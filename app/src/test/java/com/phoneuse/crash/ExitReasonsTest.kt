@@ -15,7 +15,8 @@ import java.nio.file.Files
 /**
  * K47: the ends of the process the system remembers are chosen (new ones, not the user's own closing), worded in
  * Russian with the task they cut, and keep no screen text: a Java crash's message and a trace's abort message and
- * window title are dropped, the trace is at most 2 KB.
+ * window title are dropped, the trace is at most 2 KB. (K53: an abort message in the native code's own words is kept,
+ * cleaned — K53AbortMessageTest; the owner's text never is.)
  */
 class ExitReasonsTest {
     private val secret = "ПИН 4821, сообщение маме"

@@ -25,6 +25,8 @@ class LocalModelClient(
     private val runtime: LocalRuntime,
     private val config: LocalModelConfig = LocalModelConfig(),
     private val images: Boolean = true,
+    /** K53: told around each step that gives the model a picture of the screen (the task mark's «vision: …»). */
+    private val frames: FrameMarks? = null,
 ) : ModelClient {
 
     override suspend fun next(
@@ -39,11 +41,21 @@ class LocalModelClient(
             if (firstOutput == null) firstOutput = System.currentTimeMillis() - started
             onTextDelta(delta)
         }
+        // K53: set when this step's request carries a picture; the mark is written just before it goes to the engine.
+        var framed = false
+        var ok = false
         val reply = try {
             runtime.run(
-                prepare = { engine -> LocalPrompt.build(instructions, input, tools, config, images && engine.supportsImages, ::turnOf) },
+                prepare = { engine ->
+                    LocalPrompt.build(instructions, input, tools, config, images && engine.supportsImages, ::turnOf).also { r ->
+                        if (r.hasImages && frames != null) {
+                            framed = true
+                            runCatching { frames?.before() }
+                        }
+                    }
+                },
                 onText = filter::accept,
-            )
+            ).also { ok = true }
         } catch (e: CancellationException) {
             throw e
         } catch (e: LocalEngineException) {
@@ -52,6 +64,9 @@ class LocalModelClient(
                 code = if (e.contextFull) "context_length_exceeded" else null,
                 retryable = e.retryable, failure = ModelFailure.BAD_RESPONSE,
             )
+        } finally {
+            // The process lived through the step: the picture did not end it, whatever the step's result.
+            if (framed) runCatching { frames?.after(ok) }
         }
         // K52: the calls are read in every shape Gemma 4 writes them in, for the tools offered this step only.
         val (found, text) = Gemma4ToolCalls.read(reply, tools.mapTo(HashSet()) { it.name })
@@ -79,6 +94,17 @@ class LocalModelClient(
     private companion object {
         val TURNS = AtomicLong()
     }
+}
+
+/**
+ * GOLOS K53: the marks around a step that gives the phone's model a picture of the screen. [before] is called right
+ * before such a request goes to the engine (still under the engine's lock), [after] once the step has ended with the
+ * process alive ([ok]: the engine answered). If the process dies in between, the task mark still says «vision: …»,
+ * and the next start knows the native crash came on a picture (ExitReasons.engineVerdict → IMAGE_CRASH).
+ */
+interface FrameMarks {
+    fun before()
+    fun after(ok: Boolean)
 }
 
 /**

@@ -94,23 +94,30 @@ object SelfCheckSession {
         if (job?.isActive == true) return
         val dir = context.applicationContext.filesDir
         val text = runCatching { File(dir, REPORT_FILE).takeIf { it.isFile }?.readText() }.getOrNull()
-        val stopped = previousStop(context)
-        _state.value = SelfCheckUi(report = text ?: _state.value.report, note = stopped?.let(SelfCheckText::previousStop))
+        val stopped = previousStep(context)
+        _state.value = SelfCheckUi(report = text ?: _state.value.report, note = stopped?.let { (s, vision) -> SelfCheckText.stopNote(s, vision) })
     }
 
-    private fun previousStop(context: Context): Scenario? {
+    private fun previousStop(context: Context): Scenario? = previousStep(context)?.first
+
+    /** The scenario an unfinished check stopped at, and whether it ran with vision (K53, «S5 со зрением»). */
+    private fun previousStep(context: Context): Pair<Scenario, Boolean>? {
         val f = File(context.applicationContext.filesDir, STEP_FILE)
         if (!f.isFile) return null
-        val name = runCatching { f.readText().trim() }.getOrNull() ?: return null
-        return Scenario.entries.firstOrNull { it.name == name }
+        val name = runCatching { f.readText() }.getOrNull() ?: return null
+        return SelfCheckText.parseStep(name)
     }
 
     fun stop() {
         job?.cancel()
     }
 
-    /** [cpuModel] (K51, «S5 на процессоре»): only S5, on the CPU without vision, to compare with the usual engine. */
-    fun start(context: Context, cpuModel: Boolean = false) {
+    /**
+     * [cpuModel] (K51, «S5 на процессоре»): only S5, on the CPU without vision, to compare with the usual engine.
+     * [visionModel] (K53, «S5 со зрением»): only S5, on the GPU with vision, the model reading a synthetic picture of the
+     * whole screen; the step journal names it, so a crash on the picture is told at the next opening.
+     */
+    fun start(context: Context, cpuModel: Boolean = false, visionModel: Boolean = false) {
         val app = context.applicationContext
         if (job?.isActive == true) return
         // The model and the screen are the task's: one at a time.
@@ -121,8 +128,9 @@ object SelfCheckSession {
         val previous = previousStop(app)
         val stepFile = File(app.filesDir, STEP_FILE)
         _state.value = SelfCheckUi(running = true, report = null, note = null)
-        val check = create(app, cpuModel)
-        val scenarios = if (cpuModel) listOf(Scenario.MODEL) else Scenario.entries
+        val vision = visionModel && !cpuModel
+        val check = create(app, cpuModel, vision)
+        val scenarios = if (cpuModel || vision) listOf(Scenario.MODEL) else Scenario.entries
         job = scope.launch {
             val overlay = OverlaySession(onStop = { stop() }, onSteer = { false })
             val results = ArrayList<ScenarioResult>()
@@ -134,7 +142,7 @@ object SelfCheckSession {
                     scenarios = scenarios,
                     previousStop = previous,
                     onStart = { s ->
-                        runCatching { stepFile.writeText(s.name) }
+                        runCatching { stepFile.writeText(SelfCheckText.stepName(s, vision)) }
                         _state.update { it.copy(current = s) }
                         overlay.addLine("${s.code} · ${s.title}")
                     },
@@ -174,8 +182,8 @@ object SelfCheckSession {
         }.onFailure { Log.w(TAG, "self-check: could not bring GOLOS back", it) }
     }
 
-    private fun create(app: Context, cpuModel: Boolean): SelfCheck {
-        val model: (suspend () -> ScenarioResult)? = if (LocalModel.isInstalled(app)) suspend { sandbox(app, cpuModel) } else null
+    private fun create(app: Context, cpuModel: Boolean, visionModel: Boolean): SelfCheck {
+        val model: (suspend () -> ScenarioResult)? = if (LocalModel.isInstalled(app)) suspend { sandbox(app, cpuModel, visionModel) } else null
         return create(app, model)
     }
 
@@ -292,25 +300,47 @@ object SelfCheckSession {
      * ([LocalAgentPath]): the same registry, the same instructions and prompt style from Settings, the same start as a
      * typed or spoken task (the model reads the screen itself), the same client (LocalPrompt, Gemma4ToolCalls).
      */
-    private suspend fun sandbox(app: Context, cpu: Boolean): ScenarioResult {
+    private suspend fun sandbox(app: Context, cpu: Boolean, vision: Boolean): ScenarioResult {
         val started = SystemClock.elapsedRealtime()
         // K51: «S5 на процессоре» runs on an engine of its own, the CPU without vision (the app's engine is freed first).
-        val separate = if (cpu) LocalModel.separate(app, listOf(LocalAccel.Attempt(gpu = false, vision = false))) else null
+        // K53: «S5 со зрением» too, on the GPU with the vision part and nothing else (whatever the protection holds now).
+        val separate = when {
+            cpu -> LocalModel.separate(app, listOf(LocalAccel.Attempt(gpu = false, vision = false)))
+            vision -> LocalModel.separate(app, listOf(LocalAccel.Attempt(gpu = true, vision = true)))
+            else -> null
+        }
         try {
-            return sandboxRun(app, started, separate)
+            return sandboxRun(app, started, separate, cpu, vision)
         } finally {
             withContext(NonCancellable) { separate?.close() }
         }
     }
 
-    private suspend fun sandboxRun(app: Context, started: Long, separate: LocalModel.SeparateRuntime?): ScenarioResult {
-        val measuring = MeasuringModel(separate?.client() ?: LocalModel.client(app, screenshots = false))
-        val device = SandboxDevice()
+    /**
+     * K53: the picture of «S5 со зрением»: one colour, the whole screen (1080×2400), made in code — a JPEG as the
+     * phone's own screenshots are (Bitmap), or the sandbox's PNG if the phone cannot make one. Never the phone's screen.
+     */
+    private fun syntheticScreen(): ByteArray = runCatching {
+        val bmp = android.graphics.Bitmap.createBitmap(SandboxDevice.WIDTH, SandboxDevice.HEIGHT, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            bmp.eraseColor(android.graphics.Color.rgb(0xF2, 0xF2, 0xF2))
+            java.io.ByteArrayOutputStream().use { out ->
+                check(bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, out))
+                out.toByteArray()
+            }
+        } finally {
+            bmp.recycle()
+        }
+    }.getOrElse { SandboxDevice.solidPng(SandboxDevice.WIDTH, SandboxDevice.HEIGHT) }
+
+    private suspend fun sandboxRun(app: Context, started: Long, separate: LocalModel.SeparateRuntime?, cpu: Boolean, vision: Boolean): ScenarioResult {
+        val measuring = MeasuringModel(separate?.client(images = vision) ?: LocalModel.client(app, screenshots = false))
+        val device = if (vision) SandboxDevice(syntheticScreen()) else SandboxDevice()
         val setup = LocalAgentPath.typedTask(AppGraph.settings)
         val executor = ToolExecutor(
             device, SandboxGate, null,
             trustUserAuthorized = false,
-            screenshots = false,
+            screenshots = vision,
             registry = { d -> LocalAgentPath.registry(d) },
         )
         val loop = AgentLoop(
@@ -346,9 +376,10 @@ object SelfCheckSession {
             memoryPeakMb = peak,
             pssMb = pss,
             backend = if (separate != null) separate.backend else LocalModel.lastBackend,
-            cpuRun = separate != null,
+            cpuRun = cpu,
             setting = runCatching { LocalAccel.settingText(LocalModel.files(app).accel()) }.getOrNull(),
             observeFirst = setup.observeFirst,
+            visionRun = vision,
         )
         return ModelSandbox.result(outcome, SystemClock.elapsedRealtime() - started)
     }

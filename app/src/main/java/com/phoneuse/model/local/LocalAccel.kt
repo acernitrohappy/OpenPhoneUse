@@ -47,11 +47,16 @@ object LocalAccel {
 
         /** K51: two crashes on the CPU (the owner's choice): «Авто (гибрид)» suggested. */
         HYBRID_CPU,
+
+        /** K53: a crash during a step with a picture of the screen: vision off, the screen as a list of elements. */
+        NO_VISION_IMAGE,
     }
 
     /**
      * What is kept: the choice; [fallback] — the protection holds the GPU without vision now (K52; in 0.6.9 it meant
      * the CPU, which is no longer used); the native crashes on the GPU without vision and on the CPU; a notice.
+     * K53: [visionCrash] — the fallback came from a crash on a step with a picture of the screen (Settings says so and
+     * offers to turn vision on again by hand).
      */
     data class State(
         val choice: Accelerator = Accelerator.AUTO,
@@ -59,6 +64,7 @@ object LocalAccel {
         val cpuCrashes: Int = 0,
         val notice: Notice? = null,
         val noVisionCrashes: Int = 0,
+        val visionCrash: Boolean = false,
     )
 
     /** Native crashes on the CPU after which «Авто (гибрид)» is suggested. */
@@ -85,6 +91,13 @@ object LocalAccel {
      */
     fun after(state: State, verdict: EngineVerdict): State = when (verdict) {
         EngineVerdict.NONE -> state
+        // K53: the crash came on a picture of the screen: vision off as after any crash on the GPU with vision, and
+        // remembered as the reason (Settings: «Зрение отключено…», «Включить снова»). A forced «GPU» stays as set.
+        EngineVerdict.IMAGE_CRASH -> when {
+            state.choice != Accelerator.AUTO -> state
+            !state.fallback -> state.copy(fallback = true, visionCrash = true, notice = Notice.NO_VISION_IMAGE)
+            else -> after(state, EngineVerdict.GPU_CRASH)
+        }
         EngineVerdict.GPU_CRASH -> when {
             state.choice != Accelerator.AUTO -> state
             !state.fallback -> state.copy(fallback = true, notice = Notice.NO_VISION)
@@ -111,6 +124,10 @@ object LocalAccel {
             "The model on the phone crashed on the GPU again, without pictures too. For long tasks, try the brain «Auto (hybrid)» in Settings: the cloud is used only with your permission. It stays on the GPU without pictures; it never moves to the processor by itself.",
             "휴대폰 모델이 그림 인식 없이도 GPU에서 다시 멈췄어요. 긴 작업에는 설정에서 «자동(하이브리드)» 두뇌를 써 보세요. 클라우드는 허락할 때만 써요. 그림 없는 GPU를 그대로 쓰고, 프로세서로는 스스로 바꾸지 않아요.",
         )
+        Notice.NO_VISION_IMAGE -> tr(
+            "The model on the phone crashed on a picture of the screen — pictures are off now: the screen is read as a list of elements. You can turn them on again in the local model's settings.",
+            "휴대폰 모델이 화면 그림에서 멈췄어요 — 이제 그림을 쓰지 않고 화면을 요소 목록으로 읽어요. 로컬 모델 설정에서 다시 켤 수 있어요.",
+        )
         Notice.HYBRID_CPU -> tr(
             "The model on the phone crashed twice on the processor too. For long tasks, try the brain «Auto (hybrid)» in Settings: the cloud is used only with your permission.",
             "휴대폰 모델이 프로세서에서도 두 번 멈췄어요. 긴 작업에는 설정에서 «자동(하이브리드)» 두뇌를 써 보세요. 클라우드는 허락할 때만 써요.",
@@ -136,8 +153,27 @@ object LocalAccel {
     fun settingText(state: State): String =
         choiceText(state.choice) + if (state.choice == Accelerator.AUTO && state.fallback) " (" + tr("GPU without vision after a crash", "멈춤 뒤 vision 없는 GPU") + ")" else ""
 
+    /** K53: vision is off because the model crashed on a picture of the screen on this phone. */
+    fun visionOff(state: State): Boolean = state.choice == Accelerator.AUTO && state.fallback && state.visionCrash
+
+    /** K53: the line under the choice while [visionOff]. */
+    val visionOffText: String
+        get() = tr(
+            "Vision is off: the model crashed on a picture of the screen on this phone.",
+            "비전이 꺼져 있어요: 이 휴대폰에서 모델이 화면 그림을 읽다가 멈췄어요.",
+        )
+
+    /** K53: the button that turns vision on again by hand, and its warning. */
+    val visionOnAgain: String get() = tr("Turn on again", "다시 켜기")
+    val visionOnWarning: String
+        get() = tr(
+            "The model may crash again on a picture of the screen and close the app in the middle of a task. Turn vision on again?",
+            "모델이 화면 그림에서 다시 멈춰 작업 중에 앱이 닫힐 수 있어요. 비전을 다시 켤까요?",
+        )
+
     /** The line under the choice: what the next load will use and why. */
     fun stateText(state: State): String = when {
+        visionOff(state) -> visionOffText
         state.choice == Accelerator.AUTO && state.fallback ->
             tr(
                 "Now the GPU without reading pictures: the model crashed on the GPU. Choose «Auto» again to try pictures.",

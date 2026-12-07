@@ -151,6 +151,8 @@ object ModelSandbox {
         val setting: String? = null,
         /** K52: the run read the screen before its first model call (as the side button does), or the model did. */
         val observeFirst: Boolean = false,
+        /** K53: «S5 со зрением»: the model got a synthetic picture of the whole screen with every screen read. */
+        val visionRun: Boolean = false,
     )
 
     fun result(o: Outcome, ms: Long): ScenarioResult {
@@ -162,6 +164,16 @@ object ModelSandbox {
         val setting = o.setting?.let { tr(" · setting: $it", " · 설정: $it") }.orEmpty()
         lines += CheckLine(tr("Engine used: $engine$setting", "사용한 엔진: $engine$setting"))
         if (o.cpuRun) lines += CheckLine(tr("Run on the processor for comparison (the app's engine is loaded again on the next task)", "비교용으로 프로세서에서 실행했어요 (앱의 엔진은 다음 작업 때 다시 불러와요)"))
+        if (o.visionRun) {
+            // K53: what the vision part got, and whether it was loaded at all (else the picture was not checked).
+            lines += CheckLine(tr(
+                "Run with vision: with every screen the model got a one-colour picture of ${SandboxDevice.WIDTH}×${SandboxDevice.HEIGHT} made in code (not the phone's screen)",
+                "비전으로 실행: 화면마다 코드로 만든 ${SandboxDevice.WIDTH}×${SandboxDevice.HEIGHT} 단색 그림을 모델에 줬어요 (휴대폰 화면 아님)",
+            ))
+            if (o.backend?.contains("vision") != true) {
+                lines += CheckLine(tr("Vision did not load: the picture was not checked", "비전이 로드되지 않아 그림은 확인하지 못했어요"), CheckMark.WARN)
+            }
+        }
         lines += CheckLine(
             tr("Model steps: ${o.steps.size} (empty replies: $empty, errors: $errors)", "모델 단계: ${o.steps.size} (빈 답: $empty, 오류: $errors)"),
             when {
@@ -327,7 +339,10 @@ class MeasuringModel(private val inner: ModelClient, private val clock: () -> Lo
  * The sandbox phone of S5: a settings app of [SCREENS] that exists only in memory. A tap or a click on a row opens its
  * screen, Back goes back, a typed text is only counted; there is no screenshot. Nothing reaches the real phone.
  */
-class SandboxDevice : DeviceController {
+class SandboxDevice(
+    /** K53: the sandbox's «screenshot»: [BLANK] (8×8), or for «S5 со зрением» a one-colour picture of the whole screen. */
+    private val picture: ByteArray = BLANK,
+) : DeviceController {
     /** Every action the model made here (tap, click, text, key, swipe, app). */
     var actions = 0
         private set
@@ -344,7 +359,7 @@ class SandboxDevice : DeviceController {
      * A blank picture, never the phone's screen: with null the executor takes the screen for a protected app
      * (FLAG_SECURE) and withholds it, and the model gives up («the app blocks screenshots»). Field check 0.6.10.
      */
-    override suspend fun screenshot(): ByteArray? = BLANK.copyOf()
+    override suspend fun screenshot(): ByteArray? = picture.copyOf()
 
     override suspend fun canCaptureScreen(): Boolean = true
 
@@ -464,6 +479,44 @@ class SandboxDevice : DeviceController {
 
         /** An 8×8 white PNG: the sandbox's «screenshot», made in code, nothing from the phone. */
         val BLANK: ByteArray = byteArrayOf(-119,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,8,0,0,0,8,8,2,0,0,0,75,109,41,-36,0,0,0,15,73,68,65,84,120,-100,99,-8,-113,3,48,12,45,9,0,-70,30,-65,65,48,-109,10,-4,0,0,0,0,73,69,78,68,-82,66,96,-126)
+        /**
+         * K53: a one-colour PNG of [width]×[height] made in code (for «S5 со зрением» when the phone cannot make a
+         * JPEG): rows of [rgb], compressed; nothing of the phone's screen.
+         */
+        fun solidPng(width: Int, height: Int, rgb: Int = SCREEN_RGB): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            out.write(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))
+            fun chunk(type: String, data: ByteArray) {
+                val crc = java.util.zip.CRC32()
+                val t = type.toByteArray(Charsets.US_ASCII)
+                crc.update(t)
+                crc.update(data)
+                out.write(int(data.size))
+                out.write(t)
+                out.write(data)
+                out.write(int(crc.value.toInt()))
+            }
+            chunk("IHDR", int(width) + int(height) + byteArrayOf(8, 2, 0, 0, 0))
+            val row = ByteArray(1 + width * 3)
+            for (x in 0 until width) {
+                row[1 + x * 3] = (rgb shr 16).toByte()
+                row[2 + x * 3] = (rgb shr 8).toByte()
+                row[3 + x * 3] = rgb.toByte()
+            }
+            val packed = java.io.ByteArrayOutputStream()
+            java.util.zip.DeflaterOutputStream(packed, java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION)).use { z ->
+                repeat(height) { z.write(row) }
+            }
+            chunk("IDAT", packed.toByteArray())
+            chunk("IEND", ByteArray(0))
+            return out.toByteArray()
+        }
+
+        private fun int(v: Int) = byteArrayOf((v ushr 24).toByte(), (v ushr 16).toByte(), (v ushr 8).toByte(), v.toByte())
+
+        /** K53: the colour of the synthetic screen picture (a light grey, as a settings screen's background). */
+        const val SCREEN_RGB = 0xF2F2F2
+
         const val LABEL = "Настройки"
         const val WIDTH = 1080
         const val HEIGHT = 2400

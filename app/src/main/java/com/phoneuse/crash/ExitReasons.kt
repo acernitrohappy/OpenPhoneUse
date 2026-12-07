@@ -26,15 +26,18 @@ data class ExitRecord(
 /**
  * A task that was running when the previous process ended: when it started, where its model ran (RunPlace name) and,
  * for the phone's own model, the engine it ran on (GOLOS K51: «GPU + vision», «CPU»), or null when unknown.
+ * K53: [frame] is set while a step that sends the model a picture of the screen runs ([ExitReasons.FRAME_FIRST] for the
+ * first such step since this version was installed, [ExitReasons.FRAME_NEXT] after one went well), null otherwise.
  */
-data class TaskMark(val startedAt: Long, val brain: String?, val accel: String? = null)
+data class TaskMark(val startedAt: Long, val brain: String?, val accel: String? = null, val frame: String? = null)
 
 /**
  * GOLOS K51: what the last death of the process means for the next load of the phone's model: [GPU_CRASH] after a native
  * crash in a local task whose engine used the GPU (its main part or the vision part), [CPU_CRASH] after one on the CPU.
  * K52: a crash on the GPU moves «Авто» to the GPU without vision, never to the CPU (see LocalAccel).
+ * K53: [IMAGE_CRASH] — the crash came during a step that sent the model a picture of the screen (the task mark's frame).
  */
-enum class EngineVerdict { NONE, GPU_CRASH, CPU_CRASH }
+enum class EngineVerdict { NONE, GPU_CRASH, CPU_CRASH, IMAGE_CRASH }
 
 /**
  * GOLOS K47: the ends of the process that no Java error explains (a native crash in LiteRT or onnx, low memory, a kill
@@ -43,7 +46,7 @@ enum class EngineVerdict { NONE, GPU_CRASH, CPU_CRASH }
  *
  * Privacy as in [CrashJournal]: the system's description is cut and loses everything after the first ':' for a Java
  * crash (that part is the error's message); of a trace only library names, signal names and code frames are kept,
- * never an abort message or a window title.
+ * never a window title. K53: an abort message is kept only when it reads as the native code's own words ([abortText]).
  */
 object ExitReasons {
     // The values of ApplicationExitInfo.REASON_* (API 30+; FREEZER and the package ones are newer, same numbers).
@@ -78,6 +81,13 @@ object ExitReasons {
 
     const val MAX_TRACE = 2048
     const val MAX_DESCRIPTION = 160
+
+    /** K53: an abort message is kept at most this long. */
+    const val MAX_ABORT = 240
+
+    /** K53: the task mark's frame: the first step with a picture since this version was installed, or a later one. */
+    const val FRAME_FIRST = "first"
+    const val FRAME_NEXT = "next"
     private const val MAX_TRACE_LINES = 40
     private const val MAX_SYMBOL = 100
 
@@ -158,7 +168,12 @@ object ExitReasons {
         val (r, task) = plan.lastOrNull { it.second != null } ?: return EngineVerdict.NONE
         if (r.reason != CRASH_NATIVE || task == null || task.brain != "PHONE") return EngineVerdict.NONE
         val accel = task.accel?.takeIf { it.isNotBlank() } ?: return EngineVerdict.NONE
-        return if (usesGpu(accel)) EngineVerdict.GPU_CRASH else EngineVerdict.CPU_CRASH
+        return when {
+            !usesGpu(accel) -> EngineVerdict.CPU_CRASH
+            // K53: the process died while a picture of the screen was with the model (the vision part, on the GPU).
+            task.frame != null -> EngineVerdict.IMAGE_CRASH
+            else -> EngineVerdict.GPU_CRASH
+        }
     }
 
     /** «GPU», «GPU + vision», «CPU + vision» (the vision part runs on the GPU) use the GPU; «CPU» does not. */
@@ -205,14 +220,26 @@ object ExitReasons {
     }
 
     /**
-     * "during a task" with the brain and the engine when known: «во время задачи · мозг: на телефоне (GPU)» (K51).
+     * "during a task" with the brain and the engine when known: «во время задачи · мозг: на телефоне (GPU)» (K51);
+     * K53: «· на шаге с картинкой» when a picture of the screen was with the phone's model then.
      */
     fun taskText(mark: TaskMark): String {
         val during = tr("during a task", "작업 중")
         val brain = brainText(mark.brain) ?: return during
         val accel = mark.accel?.takeIf { it.isNotBlank() && mark.brain == "PHONE" }?.let { " ($it)" }.orEmpty()
-        return during + " · " + tr("brain", "두뇌") + ": " + brain + accel
+        val frame = if (mark.frame != null && mark.brain == "PHONE") " · " + onPictureStep else ""
+        return during + " · " + tr("brain", "두뇌") + ": " + brain + accel + frame
     }
+
+    /** K53: the frame of a step with a picture: the first one until a step with a picture went well with this version. */
+    fun frame(proven: Boolean): String = if (proven) FRAME_NEXT else FRAME_FIRST
+
+    /** K53: the words of a task mark's frame. */
+    val onPictureStep: String get() = tr("on a step with a picture", "그림이 있는 단계에서")
+
+    /** K53: the mark's frame as the task mark names it: «vision: первый кадр» or «vision: кадр». */
+    fun frameText(frame: String): String =
+        "vision: " + if (frame == FRAME_FIRST) tr("first frame", "첫 프레임") else tr("frame", "프레임")
 
     fun signalName(signal: Int): String? = when (signal) {
         4 -> "SIGILL"
@@ -240,8 +267,9 @@ object ExitReasons {
     /**
      * The head of a trace ([text]: a text tombstone or ANR dump, or the printable strings of a binary tombstone):
      * native frames as "#00 libX.so (symbol)", Java frames as "at class.method", library names and signal names,
-     * in their order, without repeats; at most [max] characters. Anything else (abort messages, window titles,
-     * command lines, registers) is dropped.
+     * in their order, without repeats; at most [max] characters. Anything else (window titles, command lines,
+     * registers) is dropped. K53: an abort message that reads as the native code's own words ([abortIn]) comes first,
+     * as «Abort message: …»; any other abort message is dropped.
      */
     fun traceHead(text: String, max: Int = MAX_TRACE): String {
         val out = ArrayList<String>()
@@ -255,6 +283,8 @@ object ExitReasons {
             size += line.length + 1
             return true
         }
+        // K53: the abort message first, when it may be kept ([abortIn]); it is read apart from the rest below.
+        abortIn(text)?.let { add("$ABORT_LABEL $it") }
         // Printable runs: a text trace splits into its lines, a binary one into its strings.
         for (part in text.split(Regex("[^\\x20-\\x7e]+"))) {
             val line = part.trim()
@@ -280,6 +310,74 @@ object ExitReasons {
         }
         return out.joinToString("\n")
     }
+
+    /** K53: how a kept abort message starts its line in a trace head (and in a record's details). */
+    const val ABORT_LABEL = "Abort message:"
+
+    /** K53: the marks of the native code's own words, enough to keep a bare string of a binary tombstone. */
+    private val STRONG_ABORT = Regex(
+        """[A-Za-z0-9_][\w/.\-]*\.(?:cc|cpp|cxx|c|h|hpp):\d+|Check failed|\bCHECK\b|LOG\(FATAL\)|RET_CHECK|[FE]\d{4} \d\d:\d\d""",
+    )
+
+    /** K53: the weaker marks, enough for a line the tombstone itself calls «Abort message». */
+    private val WEAK_ABORT = Regex(
+        """litert|tflite|\bgpu|opencl|gles|vulkan|\bStatus\b|INTERNAL|RESOURCE_EXHAUSTED|out of memory""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Cyrillic as text, or as UTF-8 bytes read one byte a character (ISO-8859-1, as a tombstone is read). */
+    private val CYRILLIC = Regex("""[\u0400-\u04FF]|[\u00D0\u00D1][\u0080-\u00BF]""")
+    private val MAIL = Regex("""[\w.+-]+@[\w-]+\.[\w.]+""")
+    private val URL_WITH_QUERY = Regex("""(?:https?|content|file|intent)://\S*[?#]\S*""", RegexOption.IGNORE_CASE)
+    private val PHONE = Regex("""\+\d[\d\s()\-]{6,}\d|\b\d{3}[\s\-]\d{3}[\s\-]?\d{2}[\s\-]?\d{2}\b""")
+    private val LONG_NUMBER = Regex("""\d{7,}""")
+    private const val HIDDEN = "…"
+
+    /**
+     * K53: an abort message ([raw], without its «Abort message:» label) as it may be kept: only when it reads as the
+     * native code's own words — a source file with its line (.cc/.cpp/.h:N), «Check failed», CHECK, LOG(FATAL), a GPU or
+     * LiteRT library, a Status code (INTERNAL, RESOURCE_EXHAUSTED), «out of memory»; with [strongOnly] (a bare string of
+     * a binary tombstone) only the first four. A message with any Cyrillic letter is never kept (the native code writes
+     * none: it is the owner's text). Mail addresses, links with parameters, phone numbers and numbers of 7 digits or more
+     * are cut out; the rest is one line of at most [MAX_ABORT] characters. Null when nothing may be kept.
+     */
+    fun abortText(raw: String, strongOnly: Boolean = false): String? {
+        if (CYRILLIC.containsMatchIn(raw)) return null
+        // A native message is ASCII: it ends at the first other character (in a binary record, the next field).
+        var t = raw.takeWhile { it.code < 0x80 }.replace(Regex("\\s+"), " ").trim().removeSurrounding("'").trim()
+        if (t.isEmpty()) return null
+        if (!STRONG_ABORT.containsMatchIn(t) && (strongOnly || !WEAK_ABORT.containsMatchIn(t))) return null
+        t = t.replace(MAIL, HIDDEN).replace(URL_WITH_QUERY, HIDDEN).replace(PHONE, HIDDEN).replace(LONG_NUMBER, HIDDEN)
+        t = t.replace(Regex("\\s+"), " ").trim()
+        // Only printable ASCII is left of a native message; anything else (a stray byte of a binary record) goes.
+        t = t.filter { it in ' '..'~' || it == '…' }.trim()
+        if (t.length > MAX_ABORT) t = t.take(MAX_ABORT - 1).trimEnd() + "…"
+        return t.takeIf { it.any(Char::isLetter) }
+    }
+
+    /**
+     * K53: the abort message of a trace ([text]) as it may be kept, or null: the line a text tombstone calls «Abort
+     * message», or in a binary one (Android 12+, where it is a bare string) the first string with the native code's
+     * strong marks ([STRONG_ABORT]), from its first mark on (a glog line starts with one: «F0000 00:00…»). Strings are split at control characters only, so a Cyrillic
+     * letter stays inside its string and rejects it ([abortText]).
+     */
+    fun abortIn(text: String): String? {
+        val runs = text.split(Regex("[\\x00-\\x1f\\x7f]+"))
+        runs.firstOrNull { it.trimStart().startsWith("Abort message", ignoreCase = true) }?.let { line ->
+            return abortText(line.trimStart().substringAfter(':'))
+        }
+        for (run in runs) {
+            val m = STRONG_ABORT.find(run) ?: continue
+            if (NATIVE_FRAME.containsMatchIn(run)) continue
+            // From the mark on: what is before it in a binary record may be the field's tag and length bytes.
+            abortText(run.substring(m.range.first), strongOnly = true)?.let { return it }
+        }
+        return null
+    }
+
+    /** K53: the abort message kept in a record's details ([stack]), or null. */
+    fun abortOf(stack: String?): String? =
+        stack?.lineSequence()?.map { it.trim() }?.firstOrNull { it.startsWith(ABORT_LABEL) }?.removePrefix(ABORT_LABEL)?.trim()?.ifEmpty { null }
 
     /** "(syscall+24) (BuildId: 1a2b)" → "syscall+24"; "(offset 0x1000)" and the build id are dropped. */
     private fun symbol(rest: String): String {
@@ -321,13 +419,18 @@ object ExitReasons {
     /**
      * K51: a journal record in one line for S6 and the crash journal's "Last" line: its words (the reason and the task,
      * [error]) and, for a native crash, the library and the signal from its details ([stack]), or «трасса недоступна».
+     * K53: then the kept abort message, «· причина: …».
      */
     fun journalLine(where: String, error: String, stack: String): String {
         if (where != "exit." + code(CRASH_NATIVE)) return error
-        val signal = SIGNAL.find(stack)?.value
-        val lib = library(stack)
+        val abort = abortOf(stack)
+        // The abort message is read apart: its words do not name the library or the signal.
+        val rest = if (abort == null) stack else stack.lineSequence().filterNot { it.trim().startsWith(ABORT_LABEL) }.joinToString("\n")
+        val signal = SIGNAL.find(rest)?.value
+        val lib = library(rest)
         val tail = listOfNotNull(lib?.let { tr("library", "라이브러리") + ": " + it } ?: noTrace, signal).joinToString(" · ")
-        return "$error · $tail"
+        val cause = abort?.let { " · " + tr("cause", "원인") + ": " + it }.orEmpty()
+        return "$error · $tail$cause"
     }
 
     /** The journal record of [r]; [task]: the task it cut, if any. */
@@ -342,10 +445,12 @@ object ExitReasons {
             appendLine(tr("Memory", "메모리") + " — PSS " + r.pssKb / 1024 + " MB, RSS " + r.rssKb / 1024 + " MB")
             description(r.reason, r.description)?.let { appendLine(tr("System description", "시스템 설명") + " — " + it) }
             if (task != null) appendLine(tr("Task", "작업") + " — " + taskText(task))
+            task?.frame?.takeIf { task.brain == "PHONE" }?.let { appendLine(tr("Picture", "그림") + " — " + frameText(it)) }
             val trace = r.trace?.takeIf { it.isNotBlank() }
             if (r.reason == CRASH_NATIVE) {
                 // K51: the library first, so S6 and the journal's short line can show it; an honest line with no trace.
-                library(trace)?.let { appendLine(tr("Library", "라이브러리") + " — " + it) }
+                val noAbort = trace?.lineSequence()?.filterNot { it.trim().startsWith(ABORT_LABEL) }?.joinToString("\n")
+                library(noAbort)?.let { appendLine(tr("Library", "라이브러리") + " — " + it) }
                 if (trace == null) appendLine(tr("Trace", "추적") + " — " + noTrace)
             }
             trace?.let {

@@ -32,6 +32,33 @@ object SelfCheckText {
             "S5만 모델을 프로세서에서(GPU·비전 없이) 실행해 평소 실행과 비교해요. 다음 작업 때 모델을 다시 불러와요.",
         )
 
+    /** K53: S5 alone with the vision part on a synthetic picture of the whole screen, to reproduce a crash on a picture. */
+    val visionModel: String get() = tr("S5 with vision", "S5 비전으로")
+    val visionModelSub: String
+        get() = tr(
+            "Runs only S5, with the model reading a one-colour picture of the whole screen made in code. May close the app: it checks whether the model crashes on a picture on this phone.",
+            "S5만 실행하고, 모델이 코드로 만든 화면 크기 단색 그림을 읽어요. 앱이 닫힐 수 있어요: 이 휴대폰에서 모델이 그림에서 멈추는지 확인해요.",
+        )
+
+    /** K53: the note when the app did not survive «S5 со зрением». */
+    val visionCrashed: String get() = tr("S5 with vision: the app closed (a crash on the picture).", "S5 비전으로: 앱이 닫혔어요 (그림에서 멈춤).")
+
+    /** K53: how the step journal names a scenario run with vision. */
+    const val VISION_STEP = ":vision"
+
+    /** K53: the step journal's line for [s] ([vision]: «S5 со зрением»). */
+    fun stepName(s: Scenario, vision: Boolean): String = s.name + if (vision) VISION_STEP else ""
+
+    /** K53: the scenario of a step journal's line and whether it ran with vision; null when it names none. */
+    fun parseStep(text: String): Pair<Scenario, Boolean>? {
+        val t = text.trim()
+        val s = Scenario.entries.firstOrNull { it.name == t.substringBefore(':') } ?: return null
+        return s to t.endsWith(VISION_STEP)
+    }
+
+    /** K53: the note of a self-check the app did not survive: «S5 со зрением» has its own words. */
+    fun stopNote(s: Scenario, vision: Boolean): String = if (vision && s == Scenario.MODEL) visionCrashed else previousStop(s)
+
     fun previousStop(s: Scenario): String = tr(
         "The last self-check stopped without finishing at ${s.code} (the app closed). It is in the next report.",
         "지난 자체 점검이 ${s.code}에서 끝나지 못했어요 (앱이 닫혔어요). 다음 보고서에 적혀요.",

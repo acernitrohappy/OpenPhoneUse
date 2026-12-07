@@ -58,12 +58,31 @@ object AppExits {
         }
     }
 
-    fun format(m: TaskMark): String = "${m.startedAt}\n${m.brain.orEmpty()}\n${m.accel.orEmpty()}"
+    /**
+     * K53: a step that sends the phone's model a picture of the screen starts ([frame]: [ExitReasons.FRAME_FIRST] or
+     * [ExitReasons.FRAME_NEXT], written before the picture goes to the model) or has ended (null). Only the running
+     * task's mark changes; with no task (the self-check's sandbox, «Загрузить и проверить»), nothing. Never throws.
+     */
+    @Synchronized
+    fun markFrame(context: Context, frame: String?) {
+        try {
+            val f = File(dir(context), MARK_FILE)
+            val mark = readMark(f) ?: return
+            if (mark.frame == frame) return
+            f.writeText(format(mark.copy(frame = frame)))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun format(m: TaskMark): String = "${m.startedAt}\n${m.brain.orEmpty()}\n${m.accel.orEmpty()}\n${m.frame.orEmpty()}"
 
     fun parseMark(text: String): TaskMark? {
         val lines = text.lines()
         val at = lines.firstOrNull()?.trim()?.toLongOrNull() ?: return null
-        return TaskMark(at, lines.getOrNull(1)?.trim()?.ifEmpty { null }, lines.getOrNull(2)?.trim()?.ifEmpty { null })
+        return TaskMark(
+            at, lines.getOrNull(1)?.trim()?.ifEmpty { null }, lines.getOrNull(2)?.trim()?.ifEmpty { null },
+            lines.getOrNull(3)?.trim()?.ifEmpty { null },
+        )
     }
 
     /** The task ended (any way but the process's death). Never throws. */
