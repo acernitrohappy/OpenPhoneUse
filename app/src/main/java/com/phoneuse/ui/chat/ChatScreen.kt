@@ -138,6 +138,8 @@ fun ChatScreen(
     // Only the card of the run shown here; another chat's question shows as the banner below.
     val card by vm.cardHere.collectAsState()
     val anyCard by vm.card.collectAsState()
+    val queued by vm.queuedInstructions.collectAsState()
+    val undelivered by vm.undelivered.collectAsState()
     val pending by vm.pending.collectAsState()
 
     val context = LocalContext.current
@@ -284,6 +286,21 @@ fun ChatScreen(
             if (runningHere && !progress && card == null) {
                 TaskStatusPanel(HomeText.status(liveSteps, asking = false), onStop = { vm.stop() })
             }
+            // GOLOS K46: what was typed while the agent works waits here until its next step takes it.
+            if (runningHere && queued.isNotEmpty()) QueuedInstructionChip(queued)
+            // …and what the task ended before taking is said, with a way to send it as a new task.
+            val left = undelivered
+            if (!running && left != null && left.conversationId == current) {
+                UndeliveredInstructionNotice(
+                    left.texts,
+                    onSend = {
+                        if (!vm.sendUndelivered()) {
+                            Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onClose = { vm.dismissUndelivered() },
+                )
+            }
             if (running && !runningHere) {
                 OtherRunBanner(asking = anyCard != null && card == null, onShow = { active?.let { vm.select(it) } })
             }
@@ -313,7 +330,8 @@ fun ChatScreen(
                     card is ChatCard.Confirm -> tr("Say here if you want it different", "다르게 하려면 여기에 말해요")
                     card is ChatCard.Ask -> tr("You can type another answer", "다른 답을 써도 돼요")
                     progress && runningHere -> tr("Instruct differently", "다르게 지시")
-                    runningHere -> tr("You can instruct while I work", "작업 중에도 지시할 수 있어요")
+                    // K46 D3: short enough not to be cut («Пока я работаю…» hid what the field is for); same words as the overlay.
+                    runningHere -> tr("Add instruction…", "지시 추가…")
                     attachOpen || pending.isNotEmpty() -> tr("Ask with the photo", "사진과 함께 물어보기")
                     home -> tr("Ask me anything", "무엇이든 말해 주세요")
                     else -> tr("Message or task", "메시지 또는 할 일")

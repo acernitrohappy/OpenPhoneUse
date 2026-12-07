@@ -1,6 +1,7 @@
 package com.phoneuse.ui.chat
 
 import com.phoneuse.app.ChatCard
+import com.phoneuse.app.UndeliveredInstructions
 import com.phoneuse.chat.Attachment
 import com.phoneuse.chat.ChatRepository
 import com.phoneuse.chat.InMemoryChatRepository
@@ -29,6 +30,10 @@ private class FakeRunner(private val repo: ChatRepository, private val scope: Co
     override val streamingText = MutableStateFlow("")
     override val liveSteps: StateFlow<List<StepLog>> = MutableStateFlow(emptyList())
     override val card = MutableStateFlow<ChatCard?>(null)
+    override val undelivered = MutableStateFlow<UndeliveredInstructions?>(null)
+    override fun dismissUndelivered() {
+        undelivered.value = null
+    }
 
     val sent = mutableListOf<Pair<Long?, String>>()
     val fromCard = mutableListOf<Boolean>()
@@ -84,6 +89,31 @@ class ChatViewModelTest {
         val runner = FakeRunner(repo, backgroundScope)
         val vm = ChatViewModel(repo, runner, backgroundScope)
         return Triple(repo, runner, vm)
+    }
+
+    /** GOLOS K46: «Указание не успело дойти» → «Отправить как новую задачу» starts a run there and closes the notice. */
+    @Test
+    fun anUndeliveredInstructionIsSentAsANewTaskOnlyWhenNothingRuns() = runTest(UnconfinedTestDispatcher()) {
+        val (_, runner, vm) = setup()
+        vm.send("найди фото")
+        advanceUntilIdle()
+        val id = vm.current.value!!
+        runner.undelivered.value = UndeliveredInstructions(id, listOf("и отправь Маше"))
+        // Still running: refused, the notice stays.
+        assertFalse(vm.sendUndelivered())
+        assertEquals(1, runner.sent.size)
+        runner.finish("нашёл")
+        advanceUntilIdle()
+        assertTrue(vm.sendUndelivered())
+        assertEquals(id to "и отправь Маше", runner.sent.last())
+        assertNull(vm.undelivered.value)
+        // Closing without sending also clears it.
+        runner.finish("готово")
+        advanceUntilIdle()
+        runner.undelivered.value = UndeliveredInstructions(id, listOf("ещё"))
+        vm.dismissUndelivered()
+        assertNull(vm.undelivered.value)
+        assertEquals(2, runner.sent.size)
     }
 
     @Test

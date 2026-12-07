@@ -3,6 +3,7 @@ package com.phoneuse.ui.chat
 import com.phoneuse.app.AgentRunner
 import com.phoneuse.app.ChatCard
 import com.phoneuse.app.Source
+import com.phoneuse.app.UndeliveredInstructions
 import com.phoneuse.chat.Attachment
 import com.phoneuse.chat.ChatMessage
 import com.phoneuse.chat.ChatRepository
@@ -33,6 +34,13 @@ interface ChatRunner {
     /** Web searches of the current run so far. */
     val liveSearches: StateFlow<Int> get() = NO_SEARCHES
 
+    /** GOLOS K46: instructions sent while the run works that the model has not taken yet. */
+    val queuedInstructions: StateFlow<List<String>> get() = NO_TEXTS
+
+    /** GOLOS K46: instructions of the last run that never reached the model. */
+    val undelivered: StateFlow<UndeliveredInstructions?> get() = NONE_UNDELIVERED
+    fun dismissUndelivered() {}
+
     /**
      * Returns true when a run started. A null [conversationId] makes the runner create one. [fromCard] marks text
      * sent by a result-card button, which never authorizes a send by itself and never carries [attachments].
@@ -52,6 +60,8 @@ interface ChatRunner {
 }
 
 private val NO_SEARCHES: StateFlow<Int> = MutableStateFlow(0)
+private val NO_TEXTS: StateFlow<List<String>> = MutableStateFlow(emptyList())
+private val NONE_UNDELIVERED: StateFlow<UndeliveredInstructions?> = MutableStateFlow(null)
 
 internal class AttachmentDraft {
     val files = MutableStateFlow<List<Attachment>>(emptyList())
@@ -66,6 +76,9 @@ fun AgentRunner.asChatRunner(): ChatRunner {
         override val streamingText = runner.streamingText
         override val liveSteps = runner.liveSteps
         override val liveSearches = runner.liveSearches
+        override val queuedInstructions = runner.queuedInstructions
+        override val undelivered = runner.undelivered
+        override fun dismissUndelivered() = runner.dismissUndelivered()
         override val card = runner.chatGate.card
         override fun send(conversationId: Long?, text: String, fromCard: Boolean, attachments: List<Attachment>) =
             (if (fromCard) Source.CARD else Source.APP).let { source -> runner.send(conversationId, text, source, source.allowed(attachments)) }
@@ -108,6 +121,24 @@ class ChatViewModel(
     val liveSteps: StateFlow<List<StepLog>> get() = runner.liveSteps
     val liveSearches: StateFlow<Int> get() = runner.liveSearches
     val card: StateFlow<ChatCard?> get() = runner.card
+    val queuedInstructions: StateFlow<List<String>> get() = runner.queuedInstructions
+    val undelivered: StateFlow<UndeliveredInstructions?> get() = runner.undelivered
+
+    fun dismissUndelivered() = runner.dismissUndelivered()
+
+    /**
+     * GOLOS K46: «Отправить как новую задачу»: the instructions that never reached the model start a new run in their
+     * own conversation (shown here). False while a run or a question is going: the notice then stays.
+     */
+    fun sendUndelivered(): Boolean {
+        val left = runner.undelivered.value ?: return false
+        if (runner.running.value || runner.card.value != null) return false
+        if (_current.value != left.conversationId) return false
+        if (!runner.send(left.conversationId, left.task)) return false
+        sentTo = left.conversationId
+        runner.dismissUndelivered()
+        return true
+    }
 
     /**
      * True while a run of the shown conversation has not stored its reply yet, i.e. the in-progress

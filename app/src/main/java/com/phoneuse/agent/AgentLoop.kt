@@ -108,17 +108,42 @@ sealed interface AgentEvent {
     data object Cancelled : AgentEvent
 }
 
-/** Thread-safe mailbox for mid-task user instructions. */
-class SteeringQueue {
+/**
+ * Thread-safe mailbox for mid-task user instructions. GOLOS K46: [onChange] receives the instructions still waiting
+ * for the model (the composer's «В очереди: …» chip) after every post and drain, inside the lock, so the chip and the
+ * queue never disagree; what is left once the run closed the queue is [leftover] («Указание не успело дойти»).
+ */
+class SteeringQueue(private val onChange: (List<String>) -> Unit = {}) {
     private val queue = ArrayList<String>()
     private var closed = false
 
     @Synchronized fun post(text: String): Boolean {
         if (closed) return false
-        return queue.add(text)
+        queue.add(text)
+        onChange(queue.toList())
+        return true
     }
 
-    @Synchronized fun drain(): List<String> = queue.toList().also { queue.clear() }
+    /** The waiting instructions, taken for the model's next step: from here on they count as delivered. */
+    @Synchronized fun drain(): List<String> = queue.toList().also {
+        queue.clear()
+        if (it.isNotEmpty()) onChange(emptyList())
+    }
+
+    /** Instructions that are still waiting (not delivered); after [close] these will never reach the model. */
+    @Synchronized fun leftover(): List<String> = queue.toList()
+
+    /**
+     * GOLOS K46: closes the queue and hands over what never reached the model (the hybrid brain's cloud run takes them
+     * as its own first instructions; at the end of the task they become «Указание не успело дойти»).
+     */
+    @Synchronized fun closeAndTake(): List<String> {
+        closed = true
+        val left = queue.toList()
+        queue.clear()
+        if (left.isNotEmpty()) onChange(emptyList())
+        return left
+    }
 
     /** A finish and an explicit send race here: either the run continues with the text or the sender keeps it. */
     @Synchronized fun closeIfEmpty(): Boolean {

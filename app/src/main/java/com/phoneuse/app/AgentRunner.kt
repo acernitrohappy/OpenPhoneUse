@@ -191,6 +191,30 @@ class AgentRunner(
     /** The message of the current run, or of the last run once it ended (the home-screen task widget's title). */
     val currentTask: StateFlow<String> = _currentTask.asStateFlow()
 
+    private val _queuedInstructions = MutableStateFlow<List<String>>(emptyList())
+
+    /**
+     * GOLOS K46: instructions the user sent while the run works that the model has not taken yet (the composer's
+     * «В очереди: …» chip). Empty once they reach the model's next step, and at the end of every run.
+     */
+    val queuedInstructions: StateFlow<List<String>> = _queuedInstructions.asStateFlow()
+
+    private val _undelivered = MutableStateFlow<UndeliveredInstructions?>(null)
+
+    /**
+     * GOLOS K46: instructions of the last run that never reached the model (it finished, failed or was stopped first).
+     * Kept until the user sends them as a new task or closes the notice: they never vanish silently.
+     */
+    val undelivered: StateFlow<UndeliveredInstructions?> = _undelivered.asStateFlow()
+
+    /** The user closed «Указание не успело дойти» (or sent it as a new task). */
+    fun dismissUndelivered() {
+        _undelivered.value = null
+    }
+
+    /** K46: what a closed queue of this run left (the hybrid brain's local part); added to the end's notice. */
+    private val carried = ArrayList<String>()
+
     /** Settings "방해하지 않는 시간", kept current; result notifications inside it arrive silently. */
     @Volatile private var quietHours = QuietHours()
 
@@ -507,7 +531,9 @@ class AgentRunner(
             val title = chats.conversations().first().firstOrNull { it.id == id }?.title
             st.runTitle = title
             st.progress = watchProgress(id, title ?: text)
-            val queue = SteeringQueue()
+            // K46: the chip follows the queue; a local part's leftovers (the hybrid brain) wait for the end's notice.
+            steering?.let { earlier -> earlier.closeAndTake().let { left -> synchronized(carried) { carried += left } } }
+            val queue = SteeringQueue { waiting -> _queuedInstructions.value = waiting }
             // Tools of connected services; a connector that fails is skipped, never the whole run.
             val connectorTools = try {
                 connectors?.forRun()
@@ -910,6 +936,10 @@ class AgentRunner(
 
     /** The end of a run: touches back, the reply stored, usage and tips recorded, and the user told. */
     private suspend fun endRun(e: EndOfRun, runJob: Job) {
+        // K46: an instruction the model never took is told to the user, never dropped.
+        val left = synchronized(carried) { (carried + steering?.closeAndTake().orEmpty()).also { carried.clear() } }
+        _queuedInstructions.value = emptyList()
+        if (left.isNotEmpty()) e.conversation?.let { _undelivered.value = UndeliveredInstructions(it, left) }
         steering = null
         steps = null
         // Touches come back first, before any storage work.
