@@ -56,7 +56,8 @@ internal class QuickPath(
         is QuickIntent.Call -> if (intent.number) listOf("call") else listOf("call", "find_contact")
         is QuickIntent.Flashlight -> listOf("flashlight")
         is QuickIntent.Volume -> if (intent.delta != null) listOf("set_volume", "device_status") else listOf("set_volume")
-        is QuickIntent.SendSelf -> listOf("open_app", "tap", "type_text", "get_screen")
+        // K50: with no text only a question is asked, and no tool runs.
+        is QuickIntent.SendSelf -> if (intent.text.isBlank()) emptyList() else listOf("open_app", "tap", "type_text", "get_screen")
     }
 
     private fun has(tool: String): Boolean = tool !in executor.unavailable && executor.specs.any { it.name == tool }
@@ -71,7 +72,7 @@ internal class QuickPath(
         is QuickIntent.Call -> call(intent)
         is QuickIntent.Flashlight -> flashlight(intent.on)
         is QuickIntent.Volume -> volume(intent)
-        is QuickIntent.SendSelf -> sendSelf(intent.text)
+        is QuickIntent.SendSelf -> if (intent.text.isBlank()) done(ASK_SELF_TEXT) else sendSelf(intent.text)
     }
 
     // ---- the tools -------------------------------------------------------------------------------------------------
@@ -476,6 +477,9 @@ internal class QuickPath(
         val BADGE: String get() = "⚡ " + tr("Without the neural network · on the phone", "신경망 없이 · 휴대폰에서")
 
         private val LOCKED: String get() = tr("The phone is locked: unlock it for this.", "휴대폰이 잠겨 있어요: 이 일은 잠금을 풀고 해 주세요.")
+
+        /** K50: «отправь себе в телеграм» with no text: the question, and nothing is opened or sent. */
+        internal val ASK_SELF_TEXT: String get() = tr("What should I send to your «Saved Messages»?", "«저장된 메시지»에 무엇을 보낼까요?")
 
         private const val MAX_OPTIONS = 4
 

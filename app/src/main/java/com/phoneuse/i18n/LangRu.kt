@@ -21,6 +21,7 @@ internal object LangRuData {
         exact9(m)
         exact10(m)
         exact11(m)
+        exact12(m)
     }
 
     /** Each item: English template, Russian template, flags. */
@@ -1330,6 +1331,7 @@ internal object LangRuData {
         m["Weekends only"] = "Только по выходным"
         m["What can I do for you?"] = "Чем могу помочь?"
         m["What should I do?"] = "Что мне сделать?"
+        m["What should I send to your «Saved Messages»?"] = "Что отправить себе в «Избранное»?"
         m["What to do"] = "Что сделать"
         m["What to do (e.g. silence the phone and tell me today's meetings)"] = "Что сделать (например, выключить звук и сказать, какие сегодня встречи)"
         m["What to do, e.g. Turn on Do Not Disturb"] = "Что сделать, например «Включи „Не беспокоить“»"
@@ -1380,10 +1382,10 @@ internal object LangRuData {
         m["Writing today's brief…"] = "Готовлю сводку на сегодня…"
         m["Written by AI from your phone"] = "Составлено ИИ по данным телефона"
         m["Wrong code: check it against the computer's window"] = "Неверный код: сверьте с окном компьютера"
-        m["Yesterday"] = "Вчера"
     }
 
     private fun exact11(m: HashMap<String, String>) {
+        m["Yesterday"] = "Вчера"
         m["You can also type another answer below"] = "Можно также написать другой ответ ниже"
         m["You can come back to this in Settings › Check and log › Setup wizard."] = "Вернуться к настройке можно в Настройки › Проверка и журнал › Мастер первого запуска."
         m["You can connect the cloud in Settings: then GOLOS can do such a task there, each time with your yes."] = "Можно подключить облако в настройках: тогда такие задачи ГОЛОС сможет выполнять через него, каждый раз с вашего «да»."
@@ -1503,6 +1505,9 @@ internal object LangRuData {
         m["your past chats"] = "ваши прошлые разговоры"
         m["your photos"] = "ваши фото"
         m["your text messages"] = "ваши SMS"
+    }
+
+    private fun exact12(m: HashMap<String, String>) {
         m["‘Ideas for this screen’ sends the text on screen to a light model, which suggests things to do. Nothing happens before you press."] = "«Идеи для этого экрана» отправляет текст с экрана лёгкой модели, которая предлагает, что можно сделать. Пока вы не нажмёте, ничего не происходит."
     }
 

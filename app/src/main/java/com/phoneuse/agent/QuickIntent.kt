@@ -453,24 +453,35 @@ internal object QuickParser {
     private const val SELF_VERB =
         "(?:отправь(?:те)?|отправить|напиши(?:те)?|написать|пошли(?:те)?|скинь(?:те)?|сохрани(?:те)?|запиши(?:те)?|send|write|save|text)"
 
-    /** The user as the recipient: «мне самому», «себе», «в избранное», «saved messages», «myself». */
+    /** The user as the recipient: «мне самому», «себе», «самому», «в избранное», «saved messages», «myself». */
     private const val SELF_WHO =
-        "(?:мне\\s+самому|мне\\s+самой|самому\\s+себе|самой\\s+себе|себе\\s+самому|себе\\s+самой|себе|" +
+        "(?:мне\\s+самому|мне\\s+самой|самому\\s+себе|самой\\s+себе|себе\\s+самому|себе\\s+самой|себе|самому|самой|" +
             "в\\s+избранное|в\\s+сохраненные(?:\\s+сообщения)?|избранное|" +
             "(?:to\\s+)?(?:my\\s+)?saved\\s+messages|(?:to\\s+)?myself|to\\s+me|me)"
+
+    /**
+     * K50: «мне» alone is not the recipient (it could be «скинь мне в телеграм от Маши…»), but it may stand between the
+     * other words: «отправь мне в телеграм самому слово тест» (D6 from the phone). The recipient is then «самому».
+     */
+    private const val SELF_WEAK = "(?:мне)"
 
     /** Saved Messages only exists in Telegram: «в избранное» and «saved messages» name it alone. */
     private val SELF_TELEGRAM_ONLY = re("$B(?:избранное|сохраненные|saved\\s+messages)$E")
 
     private const val SELF_APP =
-        "(?:(?:в|во|по|через|на|in|on|via|to)\\s+)?(?:телеграм[а-я]*|телеграмм[а-я]*|телег[аеиу]|telegram)"
+        "(?:(?:в|во|по|через|на|in|on|via|to)\\s+)?(?:телеграм[а-я]*|телеграмм[а-я]*|телег[аеиу]|тг|telegram|tg)"
 
     private const val SELF_OBJECT =
         "(?:слово|текст|сообщение|заметку|запись|фразу|напоминание|the\\s+word|the\\s+text|a\\s+note|note|a\\s+message|message|word)"
 
     private val SELF_LEAD = re("^(?:(?:слушай|послушай|ну|окей|ок|голос|пожалуйста|давай|please|hey|ok|okay)[\\s,]+)*")
-    private val SELF_START = re("^$SELF_VERB(?=\\s)")
-    private val SELF_TOKEN = re("^\\s*[,:]?\\s*(?:($SELF_WHO)|($SELF_APP)|($SELF_OBJECT))$E")
+
+    /**
+     * K50: one word of the head, in any order: the verb (1), the recipient (2), Telegram (3), «слово» / «текст» (4), a
+     * bare «мне» (5). The alternatives are tried in this order, so «мне самому» is the recipient before «мне» alone.
+     */
+    private val SELF_HEAD = re("^\\s*[,:]?\\s*(?:($SELF_VERB)|($SELF_WHO)|($SELF_APP)|($SELF_OBJECT)|($SELF_WEAK))$E")
+    private val SELF_POLITE_END = re("(?:\\s*,)?\\s+(?:пожалуйста|плиз|please)\\s*$")
     private val SELF_TAIL = re("\\s*[,]?\\s+(?:($SELF_WHO)|($SELF_APP))\\s*$")
     private val OTHER_MESSENGER = re("$B(?:ватсап[а-я]*|вацап[а-я]*|вотсап[а-я]*|whatsapp|вайбер[а-я]*|viber|смс|sms|почт[а-я]*|mail)$E")
 
@@ -480,6 +491,10 @@ internal object QuickParser {
      * the user said it (case kept). The words before the text must hold the verb, the user as the recipient and
      * Telegram (or «избранное» / «saved messages», Telegram's own), in any order; another messenger, a negation or a
      * correction there leaves it to the model.
+     *
+     * K50 (D6): the verb may stand anywhere in the head («в избранное в телеграме отправь …», «telegram saved messages
+     * send …»), and «мне» may stand apart from «самому» («отправь мне в телеграм самому слово тест»). With no text at all
+     * («отправь себе в телеграм») the text is empty: [QuickPath] asks what to send, and nothing is opened or sent.
      */
     fun self(raw: String): QuickIntent.SendSelf? {
         val text = raw.trim()
@@ -488,25 +503,33 @@ internal object QuickParser {
         val low = text.lowercase().replace('ё', 'е')
         if (low.length != text.length) return null
         var at = SELF_LEAD.find(low)?.range?.last?.plus(1) ?: 0
-        val verb = SELF_START.find(low.substring(at)) ?: return null
-        at += verb.range.last + 1
+        var verb = false
         var who = false
         var app = false
-        while (true) {
-            val m = SELF_TOKEN.find(low.substring(at)) ?: break
+        while (at < low.length) {
+            val m = SELF_HEAD.find(low.substring(at)) ?: break
             if (m.value.isBlank()) break
+            val g = m.groupValues
             when {
-                m.groupValues[1].isNotEmpty() -> {
+                g[1].isNotEmpty() -> verb = true
+                g[2].isNotEmpty() -> {
                     who = true
-                    if (SELF_TELEGRAM_ONLY.containsMatchIn(m.groupValues[1])) app = true
+                    if (SELF_TELEGRAM_ONLY.containsMatchIn(g[2])) app = true
                 }
-                m.groupValues[2].isNotEmpty() -> app = true
+                g[3].isNotEmpty() -> app = true
             }
             at += m.range.last + 1
         }
-        var body = text.substring(at)
+        if (!verb) return null
+        var body = text.substring(minOf(at, text.length))
         // «отправь себе тест в телеграм»: Telegram or the recipient said after the text.
         while (true) {
+            // K50: «…, пожалуйста» at the end is a filler, not the text.
+            val polite = SELF_POLITE_END.find(body.lowercase())
+            if (polite != null) {
+                body = body.substring(0, polite.range.first)
+                continue
+            }
             val m = SELF_TAIL.find(body.lowercase().replace('ё', 'е')) ?: break
             if (m.groupValues[1].isNotEmpty()) {
                 who = true
@@ -516,8 +539,10 @@ internal object QuickParser {
             }
             body = body.substring(0, m.range.first)
         }
-        body = body.trim().trimStart(':', ',', '-', '—').trim().removeSurrounding("«", "»").removeSurrounding("\"").trim().trimEnd('.', '!').trim()
-        if (!who || !app || body.isEmpty()) return null
+        body = body.trim().trimStart(':', ',', '-', '—').trim()
+            .removeSurrounding("«", "»").removeSurrounding("\"").removeSurrounding("“", "”").removeSurrounding("„", "“")
+            .trim().trimEnd('.', '!').trim()
+        if (!who || !app) return null
         val head = low.substring(0, minOf(at, low.length))
         if (NEGATION.containsMatchIn(head) || CORRECTION.containsMatchIn(head) || OTHER_MESSENGER.containsMatchIn(head)) return null
         return QuickIntent.SendSelf(body)
