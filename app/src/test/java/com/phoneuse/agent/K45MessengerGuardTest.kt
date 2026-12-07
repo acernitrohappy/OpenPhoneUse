@@ -302,7 +302,7 @@ class K45MessengerGuardTest {
         val done = quickLoop(dev, gate, K45Model(emptyList())).run(emptyList(), "Отправь себе в телеграм тест", observeFirst = false)
             .toList().last() as AgentEvent.Finished
         assertEquals(TaskStatus.FAILED, done.status)
-        assertTrue(done.note, done.note.startsWith("Не нашёл чат «Избранное»: ничего не отправлено."))
+        assertTrue(done.note.toString(), done.note.orEmpty().startsWith("Не нашёл чат «Избранное»: ничего не отправлено."))
         assertTrue(gate.confirms.toString(), gate.confirms.none { it.first == RiskCategory.SEND })
         assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("tap(") })
     }
