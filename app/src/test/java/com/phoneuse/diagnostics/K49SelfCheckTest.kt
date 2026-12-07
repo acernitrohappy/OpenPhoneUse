@@ -285,7 +285,7 @@ class K49SelfCheckTest {
         assertTrue(m.steps.all { it.inputTokens > 0 && it.ms == 500L })
         val r = ModelSandbox.result(ModelSandbox.Outcome(m.steps, "Android 14", null, false, 4, m.contextTokens, 900, 700), 3000)
         assertEquals(CheckMark.WARN, r.mark)
-        val ok = ModelSandbox.result(ModelSandbox.Outcome(listOf(m.steps[1]), "Версия Android 14", null, false, 4, 4096, 900, 700), 3000)
+        val ok = ModelSandbox.result(ModelSandbox.Outcome(listOf(m.steps[1].copy(tools = 5, prompt = ModelSandbox.Prompt.LOCAL_AGENT)), "Версия Android 14", null, false, 4, 4096, 900, 700), 3000)
         assertEquals(CheckMark.OK, ok.mark)
         val none = ModelSandbox.result(ModelSandbox.Outcome(emptyList(), null, "ModelException", false, 0, 4096, null, null), 3000)
         assertEquals(CheckMark.FAIL, none.mark)
