@@ -60,6 +60,9 @@ sealed interface ModelBackend {
 
         override fun client(options: ModelOptions, http: OkHttpClient): ModelClient =
             ChatCompletionsClient(endpoint, apiKey, options.copy(fast = false, webSearch = false), http).styled(promptStyle)
+
+        /** GOLOS K55: the ids the key's own models endpoint lists (another model when the chosen one is refused). Blocking. */
+        fun listModels(http: OkHttpClient): List<String> = ChatCompletionsClient.listModels(endpoint, apiKey, http)
     }
 
     /**

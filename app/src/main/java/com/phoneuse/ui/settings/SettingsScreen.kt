@@ -1069,11 +1069,64 @@ private fun AccountCard(
                         }
                     }, height = 44.dp, radius = 12.dp, fontSize = 14)
                 }
+                if (account.mode == AuthMode.GEMINI) GeminiExtras(settings, http, scope)
             }
         }
         // Board Settings: the way to the Usage screen.
         UsageSummary(onOpenUsage)
     }
+}
+
+/**
+ * GOLOS K55, Settings › Cloud › Gemini: «Отправлять в облако картинку экрана» (off by default: the agent works from the
+ * list of screen elements, less traffic and faster on the free tier) and «Проверить Gemini» ([CloudCheck]).
+ */
+@Composable
+private fun GeminiExtras(settings: SettingsStore, http: OkHttpClient, scope: CoroutineScope) {
+    val c = pu
+    val image by settings.geminiScreenImage.collectAsState(SettingsStore.GEMINI_SCREEN_IMAGE_DEFAULT)
+    var checking by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(tr("Send the screen image to the cloud", "화면 이미지를 클라우드로 보내기"), fontSize = 15.sp, color = c.text)
+            Text(
+                tr(
+                    "Off: Gemini works from the list of screen elements — less traffic, faster on the free tier.",
+                    "끄면 Gemini가 화면 요소 목록으로 일해요. 데이터가 적고 무료 등급에서 더 빨라요.",
+                ),
+                fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub,
+            )
+        }
+        PuSwitch(image, { v -> scope.launch { settings.setGeminiScreenImage(v) } }, tr("Send the screen image to the cloud", "화면 이미지를 클라우드로 보내기"))
+    }
+    PuButton(if (checking) tr("Checking…", "확인 중…") else tr("Check Gemini", "Gemini 확인"), {
+        if (checking) return@PuButton
+        checking = true
+        result = null
+        scope.launch {
+            try {
+                val key = settings.providerKey(AuthMode.GEMINI).first()
+                val model = settings.modelOf(AuthMode.GEMINI).first()
+                val endpoint = ModelProviders.endpoint(AuthMode.GEMINI)!!
+                val client = com.phoneuse.model.ChatCompletionsClient(endpoint, key, com.phoneuse.model.ModelOptions(model, fast = false, effort = "low"), http)
+                val r = com.phoneuse.model.CloudCheck.run(client, model) { failed ->
+                    val listed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.phoneuse.model.ChatCompletionsClient.listModels(endpoint, key, http)
+                    }.filter(ModelProviders::chatCapable)
+                    com.phoneuse.model.CloudWait.pickModel(failed, listed)
+                }
+                result = com.phoneuse.model.CloudCheck.describe(r, "Gemini")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                result = tr("✗ Check failed: ${e.javaClass.simpleName}", "✗ 확인 실패: ${e.javaClass.simpleName}")
+            } finally {
+                checking = false
+            }
+        }
+    }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, height = 44.dp, radius = 12.dp, fontSize = 14)
+    result?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = if (it.startsWith("✓")) c.text else c.danger) }
 }
 
 /** Settings for [AuthMode.COMPATIBLE]: a known server or any address, and its key (none for a local server). */

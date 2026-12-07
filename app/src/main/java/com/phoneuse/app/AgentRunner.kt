@@ -558,7 +558,10 @@ class AgentRunner(
                 promptCacheKey = "phoneuse-conversation-$id",
                 verbosity = personalization.length.verbosity,
             )
-            val model = backend.client(options, http)
+            // GOLOS K55: a cloud step's wait is limited and shown; the hybrid brain finishes on the phone if the cloud stops.
+            val model = CloudRun.client(backend, options, http, if (forced != null) resolveBackend() else null, waitLines(st, overlay)) {
+                st.notice = PcBrain.join(st.notice, it)
+            }
             // The fast helper (delegate): the provider's light model at low effort, unless the run already uses it
             // (a provider without a light model has no helper).
             val light = backend.lightModel
@@ -621,7 +624,8 @@ class AgentRunner(
                     historyTainted = historyTainted,
                     // The switch never widens a routine run: nobody wrote this request just now.
                     confirmSend = settings.confirmSend.first() || source == Source.ROUTINE,
-                    screenshots = settings.screenContent.first() == ScreenContent.ALL,
+                    // K55: Gemini gets the screenshot only with its own switch on (Settings › Cloud).
+                    screenshots = SettingsStore.screenshotsFor(backend.mode, settings.screenContent.first(), settings.geminiScreenImage.first()),
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
                     // K20 (audit finding 4): on a cloud model each app's screen asks first, and the most private
@@ -755,6 +759,12 @@ class AgentRunner(
                 Log.e(TAG, "saving the third-party flag failed", e)
             }
         }
+    }
+
+    /** GOLOS K55: a waiting line of the cloud model, for the chat's steps and the overlay; any thread. */
+    private fun waitLines(st: RunState, overlay: OverlaySession): (String) -> Unit = { line ->
+        publishStep(st.runSteps, line)
+        overlay.update(AgentEvent.Log(line))
     }
 
     /** Adds a step line and publishes the list; the run thread and steer() both go through the list's lock. */

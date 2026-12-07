@@ -256,6 +256,13 @@ class SettingsStore internal constructor(
      */
     val quickCommands: Flow<Boolean> = store.data.map { it[QUICK_COMMANDS] ?: true }
 
+    /**
+     * GOLOS K55, Settings › Cloud › Gemini «Отправлять в облако картинку экрана»: off by default ([GEMINI_SCREEN_IMAGE_DEFAULT]).
+     * Off, a task on Gemini works from the list of screen elements only (less traffic, faster answers on the free tier);
+     * on, the screenshot goes too, as [screenContent] says.
+     */
+    val geminiScreenImage: Flow<Boolean> = store.data.map { it[GEMINI_SCREEN_IMAGE] ?: GEMINI_SCREEN_IMAGE_DEFAULT }
+
     /** K42: the cloud provider the hybrid brain offers; null = the first one with a sign-in or a key. */
     val hybridCloud: Flow<AuthMode?> = store.data.map { prefs -> prefs[HYBRID_CLOUD]?.let { s -> AuthMode.entries.firstOrNull { it.name == s } } }
 
@@ -536,6 +543,10 @@ class SettingsStore internal constructor(
         store.edit { it[BRAIN_HYBRID] = v }
     }
 
+    suspend fun setGeminiScreenImage(v: Boolean) {
+        store.edit { it[GEMINI_SCREEN_IMAGE] = v }
+    }
+
     suspend fun setQuickCommands(v: Boolean) {
         store.edit { it[QUICK_COMMANDS] = v }
     }
@@ -659,6 +670,14 @@ class SettingsStore internal constructor(
         private val CLOUD_ALLOWED = booleanPreferencesKey("cloud_allowed")
         private val BRAIN_HYBRID = booleanPreferencesKey("brain_hybrid")
         private val QUICK_COMMANDS = booleanPreferencesKey("quick_commands")
+        private val GEMINI_SCREEN_IMAGE = booleanPreferencesKey("gemini_screen_image")
+
+        /** K55: the screenshot does not go to Gemini unless the owner turns it on. */
+        const val GEMINI_SCREEN_IMAGE_DEFAULT = false
+
+        /** K55: whether a run on [mode] sends screenshots: Settings «Screen content» and, for Gemini, its own switch. */
+        fun screenshotsFor(mode: AuthMode, screenContent: ScreenContent, geminiImage: Boolean): Boolean =
+            screenContent == ScreenContent.ALL && (mode != AuthMode.GEMINI || geminiImage)
         private val HYBRID_CLOUD = stringPreferencesKey("hybrid_cloud")
         private val CLOUD_TASKS = intPreferencesKey("cloud_tasks")
         private val CLOUD_DAY_LIMIT = intPreferencesKey("cloud_day_limit")
