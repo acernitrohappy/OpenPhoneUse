@@ -42,7 +42,8 @@ $RuleName = "GOLOS PC bridge (private network only)"
 $Models = @(
     @{ Name = "qwen3:8b";    Size = "5.2 ГБ"; Note = "рекомендуется: лучший выбор инструментов среди 7–9B, хороший русский" },
     @{ Name = "qwen2.5:7b";  Size = "4.7 ГБ"; Note = "быстрее, без «размышлений»; слабее в выборе инструментов" },
-    @{ Name = "llama3.1:8b"; Size = "4.9 ГБ"; Note = "запасной вариант; по-русски слабее" }
+    @{ Name = "llama3.1:8b"; Size = "4.9 ГБ"; Note = "запасной вариант; по-русски слабее" },
+    @{ Name = "qwen3:14b";   Size = "9.3 ГБ"; Note = "умнее, но нужна видеокарта 12 ГБ+; на 8 ГБ будет медленно" }
 )
 
 function Say([string]$text, [string]$color = "Gray") { Write-Host $text -ForegroundColor $color }
@@ -64,6 +65,13 @@ function Find-Ollama {
     if ($cmd) { return $cmd.Source }
     $p = Join-Path $env:LOCALAPPDATA "Programs\Ollama\ollama.exe"
     if (Test-Path $p) { return $p }
+    # Ollama, поставленная на другой диск (например D:\ollama).
+    foreach ($d in (Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
+        foreach ($rel in @("ollama\ollama.exe", "Ollama\ollama.exe", "Program Files\Ollama\ollama.exe", "Programs\Ollama\ollama.exe")) {
+            $c = Join-Path $d.Root $rel
+            if (Test-Path $c) { return $c }
+        }
+    }
     return $null
 }
 
@@ -221,8 +229,13 @@ if (-not $Model) {
     if (-not $Unattended) {
         Say "Выберите модель (под видеокарту RTX 4060, 8 ГБ):"
         for ($i = 0; $i -lt $Models.Count; $i++) { Say ("  {0}) {1,-12} {2,-7} {3}" -f ($i + 1), $Models[$i].Name, $Models[$i].Size, $Models[$i].Note) }
-        $n = Read-Host "Номер (Enter = 1)"
+        if ($ollama) {
+            Say "Уже скачаны на этом компьютере:"
+            & $ollama list 2>$null | ForEach-Object { Say "  $_" }
+        }
+        $n = Read-Host "Номер или имя уже скачанной модели, например qwen3:8b (Enter = 1)"
         if ($n -match '^[1-9]$' -and [int]$n -le $Models.Count) { $Model = $Models[[int]$n - 1].Name }
+        elseif ($n -match '^[A-Za-z0-9._:/-]+$') { $Model = $n }
     }
 }
 if ($Model -notmatch '^[A-Za-z0-9._:/-]+$') { Fail "Странное имя модели: $Model" }
