@@ -119,7 +119,7 @@ class PrivacyPolicyTest {
         val runner = File(dir, "com/phoneuse/app/AgentRunner.kt").readText()
         val resolved = runner.indexOf("val backend = forced?.backend ?: resolveBackend()") // K42: the hybrid brain's cloud run brings its own
         val refusal = runner.indexOf("PrivacyPolicy.refusal(backend.mode, forced != null || settings.cloudAllowed.first(), routine?.thirdParty == true)") // K42: a yes for one task
-        val firstClient = runner.indexOf("backend.client(options, http)")
+        val firstClient = runner.indexOf("CloudRun.client(backend, options, http") // K55: the first model client (CloudRun wraps it for the cloud wait)
         assertTrue("resolve $resolved, refusal $refusal, client $firstClient", resolved in 0 until refusal && refusal < firstClient)
         // The memories of the prompt stay on the phone: a cloud model asks for them through recall.
         assertTrue(runner.contains("if (policy.inject && onPhone)"))

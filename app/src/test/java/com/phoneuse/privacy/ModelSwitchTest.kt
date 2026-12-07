@@ -128,7 +128,7 @@ class ModelSwitchTest {
         val start = runner.indexOf("ModelSwitch.start(")
         val history = runner.indexOf("HistoryBuilder.build(chats.messages(firstId)")
         val marked = runner.indexOf("if (onPhone) ModelSwitch.ranLocal(chats, id)")
-        val firstClient = runner.indexOf("backend.client(options, http)")
+        val firstClient = runner.indexOf("CloudRun.client(backend, options, http") // K55: the first model client (CloudRun wraps it for the cloud wait)
         assertTrue(
             "resolve $resolved, refusal $refusal, start $start, history $history, marked $marked, client $firstClient",
             resolved in 0 until refusal && refusal < start && start < history && history < marked && marked < firstClient,
