@@ -363,6 +363,16 @@ internal class QuickPath(
             return r
         }
 
+        // Telegram draws its chat list a moment after it opens: look again before giving up.
+        var opens = 0
+        while (opens < OPEN_LOOKS && !MessengerGuard.chatOpen(watch.task, screen) &&
+            (!MessengerGuard.isTelegram(screen.packageName) || MessengerGuard.searchButton(screen) == null)
+        ) {
+            opens++
+            tool("wait", buildJsonObject { put("ms", RESULT_WAIT_MS) }, null)
+            screen = tool("get_screen", JsonObject(emptyMap()), null).screen ?: break
+            watch.seen("get_screen", "", screen)
+        }
         if (!MessengerGuard.chatOpen(watch.task, screen)) {
             val search = MessengerGuard.searchButton(screen) ?: return failed(watch.notFoundNote())
             val tapped = step("tap", buildJsonObject { put("index", search) }, tr("Search in Telegram", "텔레그램에서 검색"), screen)
@@ -445,6 +455,7 @@ internal class QuickPath(
 
         /** K45: how often, and how long apart, Telegram's search results are looked for after the typing. */
         private const val RESULT_LOOKS = 3
+        private const val OPEN_LOOKS = 4
         private const val RESULT_WAIT_MS = 700
 
         private val TRACE: java.util.logging.Logger = java.util.logging.Logger.getLogger("PU_TRACE")
