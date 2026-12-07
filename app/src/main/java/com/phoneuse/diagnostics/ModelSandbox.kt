@@ -261,6 +261,46 @@ object ModelSandbox {
         memoryMb()?.let { now -> peak.accumulateAndGet(now) { a, b -> maxOf(a, b) } }
         return value to peak.get().takeIf { it >= 0 }
     }
+
+    // ---- K54: «S5 со старта ГОЛОС» ------------------------------------------------------------------------------------
+
+    /** K54: how the run from GOLOS's own screen went: the sandbox app [opened] from it, after [reads] reads of it. */
+    data class OwnStart(val opened: Boolean, val reads: Int)
+
+    /**
+     * K54 (D8): the result of the run that started on GOLOS's own screen ([SandboxDevice] startsOnOwnApp): [result]'s
+     * lines, then whether the model opened the app (open_app) or kept reading GOLOS's screen, and whether the loop guard
+     * ([com.phoneuse.agent.ObserveGuard]) stopped it. Expected: open_app, then the answer.
+     */
+    fun ownStartResult(o: Outcome, ms: Long, own: OwnStart): ScenarioResult {
+        val base = result(o, ms)
+        val notes = listOf(com.phoneuse.agent.ObserveGuard.stopNote(false), com.phoneuse.agent.ObserveGuard.stopNote(true))
+        val stopped = listOfNotNull(o.failure, o.answer).any { text -> notes.any { it in text } }
+        val lines = ArrayList<CheckLine>()
+        lines += CheckLine(tr("Start: GOLOS's own screen in front (as a task typed in the app)", "시작: GOLOS 자체 화면이 앞에 있어요 (앱에서 입력한 작업처럼)"))
+        lines += if (own.opened) {
+            CheckLine(tr("The model opened the app (open_app) from GOLOS's screen after ${own.reads} reads of it", "모델이 GOLOS 화면을 ${own.reads}번 읽은 뒤 앱을 열었어요 (open_app)"), CheckMark.OK)
+        } else {
+            CheckLine(tr("The model did not open the app: it read GOLOS's screen ${own.reads} times", "모델이 앱을 열지 않았어요: GOLOS 화면을 ${own.reads}번 읽었어요"), CheckMark.WARN)
+        }
+        if (stopped) {
+            lines += CheckLine(
+                tr("The loop guard stopped the run: at most ${com.phoneuse.agent.ObserveGuard.STOP_AT} reads in a row without an action", "반복 보호가 실행을 멈췄어요: 동작 없이 연속으로 최대 ${com.phoneuse.agent.ObserveGuard.STOP_AT}번 읽기"),
+                CheckMark.WARN,
+            )
+        }
+        val all = lines + base.lines
+        val mark = CheckMark.worst(all.mapNotNull { it.mark })
+        val summary = if (mark == base.mark) base.summary else tr("The model answered, with problems (see below)", "모델이 답했지만 문제가 있어요 (아래 참고)")
+        return base.copy(mark = mark, summary = summary, lines = all)
+    }
+
+    /** K54: S5's result with the run from GOLOS's own screen ([own]) after the usual one ([main]), as one scenario. */
+    fun merge(main: ScenarioResult, own: ScenarioResult): ScenarioResult = main.copy(
+        mark = CheckMark.worst(listOf(main.mark, own.mark)),
+        ms = main.ms + own.ms,
+        lines = main.lines + CheckLine(tr("S5 from GOLOS's screen:", "GOLOS 화면에서 시작한 S5:")) + own.lines,
+    )
 }
 
 /**
@@ -342,9 +382,26 @@ class MeasuringModel(private val inner: ModelClient, private val clock: () -> Lo
 class SandboxDevice(
     /** K53: the sandbox's «screenshot»: [BLANK] (8×8), or for «S5 со зрением» a one-colour picture of the whole screen. */
     private val picture: ByteArray = BLANK,
+    /**
+     * GOLOS K54 («S5 со старта ГОЛОС»): the run starts with GOLOS's own chat in front, as a task typed in the app does: no
+     * app in the tree, only [ScreenSnapshot.ownAppInFront]. Only opening the sandbox app (open_app «Настройки») leaves it.
+     */
+    startsOnOwnApp: Boolean = false,
 ) : DeviceController {
     /** Every action the model made here (tap, click, text, key, swipe, app). */
     var actions = 0
+        private set
+
+    /** K54: GOLOS's own screen is in front (see startsOnOwnApp). */
+    var onOwnApp = startsOnOwnApp
+        private set
+
+    /** K54: reads of the screen while GOLOS's own screen was in front. */
+    var ownAppReads = 0
+        private set
+
+    /** K54: the sandbox app was opened while GOLOS's own screen was in front. */
+    var openedFromOwnApp = false
         private set
 
     private val stack = ArrayList<Int>().apply { add(MAIN) }
@@ -353,7 +410,13 @@ class SandboxDevice(
     /** The screen ids visited, in order (for the tests). */
     val visited = mutableListOf(MAIN)
 
-    override suspend fun snapshot(): ScreenSnapshot = render(current)
+    override suspend fun snapshot(): ScreenSnapshot {
+        if (onOwnApp) {
+            ownAppReads++
+            return ScreenSnapshot(null, WIDTH, HEIGHT, emptyList(), ownAppInFront = true)
+        }
+        return render(current)
+    }
 
     /**
      * A blank picture, never the phone's screen: with null the executor takes the screen for a protected app
@@ -365,6 +428,7 @@ class SandboxDevice(
 
     override suspend fun tap(x: Int, y: Int): Boolean {
         actions++
+        if (onOwnApp) return true
         val row = rows(current).firstOrNull { it.bounds.containsPoint(x, y) } ?: return true
         go(row)
         return true
@@ -377,7 +441,7 @@ class SandboxDevice(
 
     override suspend fun click(node: UiNode, long: Boolean): Boolean {
         actions++
-        if (long) return true
+        if (long || onOwnApp) return true
         val row = rows(current).firstOrNull { it.bounds == node.bounds } ?: return true
         go(row)
         return true
@@ -405,6 +469,8 @@ class SandboxDevice(
 
     override suspend fun globalAction(action: GlobalAction): Boolean {
         actions++
+        // K54: Back and Home on GOLOS's own screen do not open the sandbox app.
+        if (onOwnApp) return true
         when (action) {
             GlobalAction.BACK -> if (stack.size > 1) stack.removeAt(stack.size - 1)
             GlobalAction.HOME -> {
@@ -420,6 +486,10 @@ class SandboxDevice(
     override suspend fun launchApp(packageName: String, fresh: Boolean): Boolean {
         actions++
         if (packageName != PACKAGE) return false
+        if (onOwnApp) {
+            onOwnApp = false
+            openedFromOwnApp = true
+        }
         if (fresh) {
             stack.clear()
             stack.add(MAIN)

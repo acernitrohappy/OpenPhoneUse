@@ -22,6 +22,7 @@ import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.UserGate
 import com.phoneuse.crash.CrashJournal
 import com.phoneuse.diagnostics.AccessState
+import com.phoneuse.diagnostics.CheckMark
 import com.phoneuse.diagnostics.Diagnostics
 import com.phoneuse.diagnostics.JournalEntry
 import com.phoneuse.diagnostics.MeasuringModel
@@ -310,7 +311,12 @@ object SelfCheckSession {
             else -> null
         }
         try {
-            return sandboxRun(app, started, separate, cpu, vision)
+            val main = sandboxRun(app, started, separate, cpu, vision)
+            // K54: then «S5 со старта ГОЛОС»: the same task from GOLOS's own screen (D8); not when the model did not
+            // answer, and not for the comparison runs (on the processor, with vision).
+            if (main.mark == CheckMark.FAIL || cpu || vision) return main
+            val own = sandboxRun(app, SystemClock.elapsedRealtime(), separate, cpu, vision, fromOwnApp = true)
+            return ModelSandbox.merge(main, own)
         } finally {
             withContext(NonCancellable) { separate?.close() }
         }
@@ -333,9 +339,11 @@ object SelfCheckSession {
         }
     }.getOrElse { SandboxDevice.solidPng(SandboxDevice.WIDTH, SandboxDevice.HEIGHT) }
 
-    private suspend fun sandboxRun(app: Context, started: Long, separate: LocalModel.SeparateRuntime?, cpu: Boolean, vision: Boolean): ScenarioResult {
+    private suspend fun sandboxRun(
+        app: Context, started: Long, separate: LocalModel.SeparateRuntime?, cpu: Boolean, vision: Boolean, fromOwnApp: Boolean = false,
+    ): ScenarioResult {
         val measuring = MeasuringModel(separate?.client(images = vision) ?: LocalModel.client(app, screenshots = false))
-        val device = if (vision) SandboxDevice(syntheticScreen()) else SandboxDevice()
+        val device = if (vision) SandboxDevice(syntheticScreen(), startsOnOwnApp = fromOwnApp) else SandboxDevice(startsOnOwnApp = fromOwnApp)
         val setup = LocalAgentPath.typedTask(AppGraph.settings)
         val executor = ToolExecutor(
             device, SandboxGate, null,
@@ -381,6 +389,8 @@ object SelfCheckSession {
             observeFirst = setup.observeFirst,
             visionRun = vision,
         )
-        return ModelSandbox.result(outcome, SystemClock.elapsedRealtime() - started)
+        val ms = SystemClock.elapsedRealtime() - started
+        if (fromOwnApp) return ModelSandbox.ownStartResult(outcome, ms, ModelSandbox.OwnStart(device.openedFromOwnApp, device.ownAppReads))
+        return ModelSandbox.result(outcome, ms)
     }
 }

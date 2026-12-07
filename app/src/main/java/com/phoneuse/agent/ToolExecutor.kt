@@ -1071,6 +1071,7 @@ class ToolExecutor(
     private suspend fun screenshotTool(): ToolResult {
         if (!screenshots) return error("screenshots are off in settings (text only); use get_screen")
         val read = readNow()
+        if (ownAppInFront(read)) return ownAppResult("OK\n\n# Screen\n", read)
         privateScreen(read)?.let { return privateResult("OK\n\n# Screen\n", read, it) }
         val (screen, shot) = checkedScreen(read, Capture.PLAIN)
         return ToolResult("OK\n\n# Screen\n${screen.text}", screen, shot, null)
@@ -1216,6 +1217,7 @@ class ToolExecutor(
 
     private suspend fun screenResult(head: String, screen: CompressedScreen): ToolResult {
         val prefix = if (head.isEmpty()) "# Screen\n" else "$head\n\n# Screen\n"
+        if (ownAppInFront(screen)) return ownAppResult(prefix, screen)
         privateScreen(screen)?.let { return privateResult(prefix, screen, it) }
         return try {
             val (visible, image) = checkedScreen(screen, if (screenshots) Capture.MARKED else Capture.PROBE)
@@ -1287,10 +1289,37 @@ class ToolExecutor(
         return visible
     }
 
+    /**
+     * GOLOS K54: [screen] is the read of GOLOS's own chat in front (its windows are never read, so the tree has no app
+     * and only the status bar): true only for the read just made ([lastRead]), whose tree says so.
+     */
+    private fun ownAppInFront(screen: CompressedScreen): Boolean =
+        screen.packageName == null && lastRead?.let { it.screen === screen && it.tree.ownAppInFront } == true
+
+    /**
+     * GOLOS K54 (D8): in place of GOLOS's own screen, which used to reach the model as «app: null» and the status bar
+     * (or «capture failed, call get_screen again»), so a small model kept reading it: [OWN_APP], which says to open the
+     * app the task is in. Nothing of the chat is in it; screen actions on it are refused like on a withheld screen.
+     */
+    private fun ownAppResult(prefix: String, screen: CompressedScreen): ToolResult {
+        watch = null
+        lastRead = null
+        val text = "app: $OWN_APP_NAME\n$OWN_APP"
+        val masked = CompressedScreen(
+            text, emptyMap(), emptyMap(), null, emptyMap(),
+            screen.displayWidth, screen.displayHeight, screen.density, captureBlocked = true,
+        )
+        return ToolResult(prefix + text, masked, null, null)
+    }
+
     /** Journals and later tool calls get the same redacted screen and recovery instructions as the model. */
     private fun withheldResult(prefix: String, screen: CompressedScreen): ToolResult {
         watch = null
         lastRead = null
+        // K54: a screen action aimed at GOLOS's own masked screen gets the same way out (open the app), not «look again».
+        if (screen.captureBlocked && screen.packageName == null && screen.text.endsWith(OWN_APP)) {
+            return ToolResult(prefix + screen.text, screen, null, null)
+        }
         val notice = privateNotices[screen.packageName]
             ?: if (protectedApps[screen.packageName] == true) PROTECTED else CAPTURE_FAILED
         val text = "app: ${screen.packageName}\n$notice"
@@ -1328,6 +1357,18 @@ class ToolExecutor(
 
         private const val PROTECTED_RETRY_MS = 400L
         private const val CAPTURE_FAILED = "Screen capture failed. Call get_screen to check again before acting."
+
+        /** GOLOS K54: the «app:» line of GOLOS's own screen (see [OWN_APP]). */
+        const val OWN_APP_NAME = "GOLOS (this assistant itself)"
+
+        /**
+         * GOLOS K54 (D8): what the model gets when GOLOS's own chat is in front, in place of a screen it cannot read
+         * (the tool protocol is English, like every other result).
+         */
+        const val OWN_APP =
+            "OWN APP: GOLOS (ГОЛОС), your own app, is on the screen; its screen is hidden from you and reading it again " +
+                "shows nothing new. To do the task in another app, call open_app with that app's name now. Do not call " +
+                "get_screen again before that."
 
         /**
          * In place of the screen of a banking or payment app (GOLOS K26, see [BankAppPolicy]): the line the user is

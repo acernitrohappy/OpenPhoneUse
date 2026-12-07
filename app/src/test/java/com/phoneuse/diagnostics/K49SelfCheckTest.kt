@@ -344,7 +344,8 @@ class K49SelfCheckSourcesTest {
         val session = source("app/SelfCheckSession.kt")
         val run = session.substring(session.indexOf("private suspend fun sandbox("))
         // K53: «S5 со зрением» gets a picture made in code (syntheticScreen), never the phone's screen.
-        assertTrue(run.contains("val device = if (vision) SandboxDevice(syntheticScreen()) else SandboxDevice()"))
+        // K54: the same sandbox device, started on GOLOS's own screen for «S5 со старта ГОЛОС».
+        assertTrue(run.contains("val device = if (vision) SandboxDevice(syntheticScreen(), startsOnOwnApp = fromOwnApp) else SandboxDevice(startsOnOwnApp = fromOwnApp)"))
         val picture = session.substring(session.indexOf("private fun syntheticScreen()"), session.indexOf("private suspend fun sandboxRun("))
         assertTrue(picture.contains("Bitmap.createBitmap(SandboxDevice.WIDTH, SandboxDevice.HEIGHT"))
         for (forbidden in listOf("screenshot", "takeScreenshot", "LiveDeviceController", "PhoneUseAccessibilityService", "MediaProjection")) {

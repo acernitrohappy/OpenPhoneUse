@@ -167,6 +167,45 @@ internal class QuickPath(
         }
     }
 
+    // ---- K54: open the app, the model does the rest -------------------------------------------------------------------
+
+    /** The first part of a [QuickCompound] done: the app's [label], the open_app [result], whether its screen came up. */
+    class Opened(val label: String, val result: ToolResult, val reached: Boolean)
+
+    /**
+     * K54 (D8): opens the app of [compound] as the quick «открой …» does (the same resolution, bank check, executor and
+     * check of the screen after the launch), so the model starts in that app instead of on GOLOS's own chat. Null when
+     * nothing ran: no open_app in this run, no such app or several, a bank app; then the whole request goes to the model
+     * as before. Otherwise the model goes on from [Opened], whether or not the app's screen came up.
+     */
+    suspend fun FlowCollector<AgentEvent>.openFirst(compound: QuickCompound): Opened? {
+        if (!has("open_app")) return null
+        val apps = try {
+            executor.installedApps()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: ServiceUnavailableException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        val app = (QuickApps.resolve(compound.app, apps) as? QuickApps.Found.One)?.app ?: return null
+        if (BankAppPolicy.isBlocked(app.packageName, app.label)) return null
+        val args = buildJsonObject { put("package", app.packageName); put("name", app.label) }
+        val shown = tr("Open app: ${app.label}", "앱 열기: ${app.label}")
+        val r = tool("open_app", args, shown)
+        val ok = !RepeatGuard.failed("open_app", r.output, null, r.screen)
+        evidence.action(shown, ok)
+        if (ok) evidence.opened(app.label, app.packageName)
+        r.screen?.let { evidence.screen = it }
+        val goal = GoalGuard.Goal(app.label, settings = compound.app.settings)
+        val reached = ok && goal.reachedBy(
+            "open_app", mapOf("name" to app.label, "package" to app.packageName), executor.lastLaunched,
+            executor.labelOf(app.packageName) ?: app.label, r.screen,
+        )
+        return Opened(app.label, r, reached)
+    }
+
     // ---- alarm and timer ---------------------------------------------------------------------------------------------
 
     private suspend fun FlowCollector<AgentEvent>.alarm(intent: QuickIntent.Alarm): AgentEvent.Finished? {
@@ -473,6 +512,20 @@ internal class QuickPath(
     }
 
     companion object {
+        /**
+         * K54: what the model is told before the screen of the app [openFirst] opened ([label]; [reached]: its screen came
+         * up) and the [rest] of the user's request it is to do (the tool protocol is English, like every other result).
+         */
+        fun handoff(label: String, reached: Boolean, rest: String): String =
+            if (reached) {
+                "GOLOS has already opened «$label» for the first part of the user's request (open_app is done: do not " +
+                    "open it again). Now do the rest of the request: «$rest». The screen of «$label» is below."
+            } else {
+                "GOLOS asked the phone to open «$label» for the first part of the user's request, but its screen did not " +
+                    "come up. Look at the screen below; if «$label» is not on it, call open_app for it. Then do the rest " +
+                    "of the request: «$rest»."
+            }
+
         /** The line on a reply the code gave without the model (next to K42's 📱 / 💻 / ☁️). */
         val BADGE: String get() = "⚡ " + tr("Without the neural network · on the phone", "신경망 없이 · 휴대폰에서")
 
@@ -556,7 +609,10 @@ internal object QuickApps {
         }
     }
 
-    /** [name] and its nominative when it is an accusative («камеру» → «камера», «галерею» → «галерея»). */
+    /**
+     * [name] and its nominative when it is an accusative («камеру» → «камера», «галерею» → «галерея»), or (K54, «в
+     * телеграме найди …») a prepositional of a name that ends in a consonant («телеграме» → «телеграм», «ютубе» → «ютуб»).
+     */
     private fun forms(name: String): List<String> {
         val n = norm(name)
         val out = linkedSetOf(n)
@@ -565,6 +621,7 @@ internal object QuickApps {
                 n.endsWith("у") -> out += n.dropLast(1) + "а"
                 n.endsWith("ю") -> out += n.dropLast(1) + "я"
                 n.endsWith("мм") -> out += n.dropLast(1)
+                n.length >= 5 && n.endsWith("е") -> out += n.dropLast(1)
             }
         }
         return out.toList()

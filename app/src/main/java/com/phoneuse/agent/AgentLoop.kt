@@ -346,6 +346,8 @@ class AgentLoop(
         // K34: the user's own words, which an alarm's time or a claim of an action is checked against.
         evidence.userSaid(message)
         val repeats = RepeatGuard()
+        // K54: looks at the screen in a row without an action; the third gets a hint, the sixth stops the run.
+        val looks = ObserveGuard()
         // K35: a one-goal request («открой настройки») is done by the code once its app is on the screen; going round
         // in circles stops the run. A word from the user mid-run may change the task: it is then an ordinary run.
         var goal = GoalGuard.parse(message)
@@ -400,6 +402,8 @@ class AgentLoop(
         }
         // K43: a simple request is done by the code, before any model call and before the side-button sheet's screen is
         // read (nothing third-party yet). Only the message itself: an instruction sent mid-run is never a quick command.
+        // K54: «открой X и …»: the code opens X (as the quick «открой X»), the model does the rest, starting in X.
+        var opened: QuickPath.Opened? = null
         if (quickCommands && images.isEmpty()) {
             val intent = QuickIntent.parse(message)
             if (intent != null) {
@@ -410,9 +414,26 @@ class AgentLoop(
                     emit(done)
                     return
                 }
+            } else {
+                val compound = QuickIntent.compound(message)
+                if (compound != null) {
+                    opened = with(QuickPath(executor, evidence, quickClock)) { openFirst(compound) }
+                    opened?.let { o ->
+                        if (TRACE_ON) TRACE.info("quick open first: reached=${o.reached}")
+                        deviceUsed = true
+                        val screen = o.result.screen
+                        if (screen != null) {
+                            current = screen
+                            journal.revisit(0, "start", screen)
+                        }
+                        addOutput(InputItem.UserText(QuickPath.handoff(o.label, o.reached, compound.rest) + "\n\n" + o.result.output), screen)
+                        o.result.screenshot?.let { addImage(input, it) }
+                        addTips(input, screen, tipped)
+                    }
+                }
             }
         }
-        if (observeFirst) {
+        if (observeFirst && opened == null) {
             emit(AgentEvent.DeviceUse)
             deviceUsed = true
             val observed = executor.observe()
@@ -708,6 +729,7 @@ class AgentLoop(
                         continue
                     }
                     val r = runHelper(helper, call, step)
+                    looks.record(call.name, null)
                     addOutput(InputItem.FunctionOutput(call.callId, annotate(Helper.output(r), step, description, r.screen)), r.screen)
                     r.screen?.let { current = it; evidence.screen = it }
                     evidence.action(description, r.ok)
@@ -723,7 +745,13 @@ class AgentLoop(
                 }
                 // The user wrote while the run was finishing: it goes on with the new instruction instead.
                 val overridden = result.finishedSummary != null && !steering.closeIfEmpty()
-                val output = if (overridden) NOT_FINISHED else result.output
+                // K54: the same screen read again and again without an action: a hint from the third look, a stop at the sixth.
+                val look = looks.record(call.name, result.screen?.let { ScreenJournal.fingerprint(it) } ?: result.output.hashCode())
+                val output = when {
+                    overridden -> NOT_FINISHED
+                    look != ObserveGuard.Verdict.GO -> ScreenJournal.withNote(result.output, ObserveGuard.HINT)
+                    else -> result.output
+                }
                 input += call
                 addOutput(InputItem.FunctionOutput(call.callId, annotate(output, step, description, result.screen)), result.screen)
                 result.screenshot?.let { addImage(input, it) }
@@ -774,6 +802,12 @@ class AgentLoop(
                     if (pkg != null && pkg !in NO_TIP_PACKAGES && stepText != null) actions.getOrPut(pkg) { ArrayList() } += stepText
                 }
                 addTips(input, result.screen, tipped)
+                if (look == ObserveGuard.Verdict.STOP) {
+                    if (TRACE_ON) TRACE.info("step=$step observe loop: ${looks.count} looks in a row without an action")
+                    reportTimings()
+                    emit(stopped(ObserveGuard.stopNote(evidence.done.isNotEmpty()), ModelFault.OBSERVE_LOOP))
+                    return
+                }
                 if (result.finishedSummary != null) {
                     if (overridden) {
                         ended = true

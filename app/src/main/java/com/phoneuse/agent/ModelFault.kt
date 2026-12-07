@@ -21,5 +21,8 @@ object ModelFault {
     /** The model call failed or timed out (after the retries), or the input never fit the model's window. */
     const val MODEL_ERROR = "model_error"
 
-    val ALL: Set<String> = setOf(CIRCLING, STEP_LIMIT, NO_TOOL_CALL, EMPTY_REPLY, MODEL_ERROR)
+    /** GOLOS K54: the model only read the screen, again and again, and never acted ([ObserveGuard]). */
+    const val OBSERVE_LOOP = "observe_loop"
+
+    val ALL: Set<String> = setOf(CIRCLING, STEP_LIMIT, NO_TOOL_CALL, EMPTY_REPLY, MODEL_ERROR, OBSERVE_LOOP)
 }
