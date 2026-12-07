@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
@@ -70,6 +71,17 @@ object Permissions {
         return rm.isRoleAvailable(RoleManager.ROLE_ASSISTANT) && rm.isRoleHeld(RoleManager.ROLE_ASSISTANT)
     }
 
+    /**
+     * GOLOS K44: the screens that turn on Notification access, in order: GOLOS's own switch (Android 11+, with the
+     * listener's ComponentName), then the list of all apps (some skins, ColorOS among them, may not open the first).
+     */
+    fun notificationAccessActions(sdk: Int): List<String> =
+        if (sdk >= Build.VERSION_CODES.R) {
+            listOf(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        } else {
+            listOf(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+        }
+
     /** Opens the system screen for [key]; the first intent that resolves wins. */
     fun open(context: Context, key: PermissionKey) {
         val pkg = Uri.parse("package:${context.packageName}")
@@ -83,13 +95,16 @@ object Permissions {
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg),
             )
-            PermissionKey.NOTIFICATION_ACCESS -> listOf(
-                Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
-                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                    ComponentName(context, PhoneUseNotificationListener::class.java).flattenToString(),
-                ),
-                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
-            )
+            PermissionKey.NOTIFICATION_ACCESS -> notificationAccessActions(Build.VERSION.SDK_INT).map { action ->
+                if (action == Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS) {
+                    Intent(action).putExtra(
+                        Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        ComponentName(context, PhoneUseNotificationListener::class.java).flattenToString(),
+                    )
+                } else {
+                    Intent(action)
+                }
+            }
             PermissionKey.ASSISTANT -> listOf(
                 Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
                 Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),

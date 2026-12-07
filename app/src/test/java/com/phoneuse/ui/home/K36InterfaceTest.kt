@@ -209,11 +209,12 @@ class K36InterfaceTest {
         assertTrue(FirstRun.done(SetupStep.MODEL, none.copy(modelInstalled = true, brainIsPhone = true)))
         assertTrue(FirstRun.done(SetupStep.VOICE, none.copy(voiceLocal = true)))
         assertTrue(FirstRun.done(SetupStep.ACCESSIBILITY, none.copy(accessibility = true)))
-        assertTrue(FirstRun.done(SetupStep.NOTIFICATIONS, none.copy(notifications = true)))
+        // GOLOS K44: the notifications step needs both showing and reading (Notification access).
+        assertTrue(FirstRun.done(SetupStep.NOTIFICATIONS, none.copy(notifications = true, notificationReading = true)))
         assertTrue(FirstRun.done(SetupStep.MICROPHONE, none.copy(microphone = true)))
         assertTrue(FirstRun.done(SetupStep.CHECK, none.copy(heard = "Открой настройки")))
         assertFalse(FirstRun.done(SetupStep.CHECK, none.copy(heard = "открой телеграм")))
-        val all = SetupFacts(modelInstalled = true, brainIsPhone = true, voiceLocal = true, accessibility = true, battery = true, notifications = true, microphone = true, heard = "открой настройки")
+        val all = SetupFacts(modelInstalled = true, brainIsPhone = true, voiceLocal = true, accessibility = true, battery = true, notifications = true, notificationReading = true, microphone = true, heard = "открой настройки")
         assertTrue(FirstRun.steps.all { FirstRun.done(it, all) })
     }
 

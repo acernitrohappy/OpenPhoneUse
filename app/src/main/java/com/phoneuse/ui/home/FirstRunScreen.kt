@@ -246,6 +246,7 @@ internal fun readFacts(context: Context, mode: AuthMode?): SetupFacts = SetupFac
     accessibility = Permissions.status(context, PermissionKey.ACCESSIBILITY).granted,
     battery = Permissions.status(context, PermissionKey.BATTERY).granted,
     notifications = Permissions.status(context, PermissionKey.NOTIFICATIONS).granted,
+    notificationReading = Permissions.status(context, PermissionKey.NOTIFICATION_ACCESS).granted,
     microphone = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
 )
 
@@ -400,19 +401,35 @@ private fun AccessibilityStep(facts: SetupFacts) {
 @Composable
 private fun NotificationsStep(facts: SetupFacts, reread: () -> Unit) {
     val context = LocalContext.current
+    val skin = remember { FirstRun.skin(Build.MANUFACTURER.orEmpty(), Build.BRAND.orEmpty()) }
+    val status = FirstRun.notificationsStep(facts)
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) Permissions.open(context, PermissionKey.NOTIFICATIONS)
         reread()
     }
+    // GOLOS K44: two separate permissions, two statuses. 1) Showing notifications.
     Body(tr("GOLOS tells you the result even when it is closed, and shows Stop while it works in another app.", "GOLOS를 닫아도 결과를 알려 주고, 다른 앱에서 작업하는 동안 중단 버튼을 보여 줘요."))
-    StatusLine(facts.notifications, if (facts.notifications) tr("notifications are allowed", "알림이 허용됐어요") else tr("notifications are off", "알림이 꺼져 있어요"))
-    OpenButton({
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }.onFailure { Permissions.open(context, PermissionKey.NOTIFICATIONS) }
-        } else {
-            Permissions.open(context, PermissionKey.NOTIFICATIONS)
-        }
-    })
+    StatusLine(status.showing, FirstRun.showingLine(status.showing))
+    OpenButton(
+        {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }.onFailure { Permissions.open(context, PermissionKey.NOTIFICATIONS) }
+            } else {
+                Permissions.open(context, PermissionKey.NOTIFICATIONS)
+            }
+        },
+        tr("Allow showing notifications", "알림 표시 허용"),
+        if (status.showing) ButtonKind.OUTLINE else ButtonKind.PRIMARY,
+    )
+    // 2) Reading messenger notifications: Notification access, a different system screen. Re-read on return (resumeTick).
+    Body(tr("To answer “who wrote to me on WhatsApp”, GOLOS needs Notification access. In the list find GOLOS and turn it on. The text of notifications stays on the phone.", "“WhatsApp에서 누가 메시지 보냈어?”에 답하려면 GOLOS에 알림 읽기 권한이 필요해요. 목록에서 GOLOS를 찾아 켜 주세요. 알림 내용은 휴대폰 안에만 있어요."))
+    StatusLine(status.reading, FirstRun.readingLine(status.reading))
+    OpenButton(
+        { Permissions.open(context, PermissionKey.NOTIFICATION_ACCESS) },
+        tr("Open the screen: notification access", "해당 화면 열기: 알림 읽기"),
+        if (status.reading) ButtonKind.OUTLINE else ButtonKind.PRIMARY,
+    )
+    if (!status.reading) Hint(FirstRun.restrictedHint(skin))
 }
 
 @Composable

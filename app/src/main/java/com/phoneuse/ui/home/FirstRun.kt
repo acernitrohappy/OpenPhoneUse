@@ -18,7 +18,13 @@ data class SetupFacts(
     val accessibility: Boolean = false,
     /** Battery: "Unrestricted" (not optimized), so a long task is not cut off. */
     val battery: Boolean = false,
+    /** Showing notifications (POST_NOTIFICATIONS): the result of a task, Stop while it works in another app. */
     val notifications: Boolean = false,
+    /**
+     * GOLOS K44: "Notification access" (the listener PhoneUseNotificationListener), a separate switch: without it GOLOS
+     * cannot read messenger notifications ("who wrote to me on WhatsApp").
+     */
+    val notificationReading: Boolean = false,
     val microphone: Boolean = false,
     /** What the check step heard, or null before it heard anything. */
     val heard: String? = null,
@@ -33,10 +39,29 @@ object FirstRun {
         SetupStep.MODEL -> f.modelInstalled && f.brainIsPhone
         SetupStep.VOICE -> f.voiceLocal
         SetupStep.ACCESSIBILITY -> f.accessibility
-        SetupStep.NOTIFICATIONS -> f.notifications
+        SetupStep.NOTIFICATIONS -> notificationsStep(f).done
         SetupStep.MICROPHONE -> f.microphone
         SetupStep.CHECK -> f.heard?.let(::isCheckPhrase) == true
     }
+
+    /** GOLOS K44: the notifications step is two permissions with two statuses; it is done only when both are on. */
+    data class NotificationsStatus(val showing: Boolean, val reading: Boolean) {
+        val done: Boolean get() = showing && reading
+    }
+
+    fun notificationsStep(f: SetupFacts): NotificationsStatus = NotificationsStatus(showing = f.notifications, reading = f.notificationReading)
+
+    /** The status line of showing notifications ("Готово: показ уведомлений разрешён"). */
+    fun showingLine(showing: Boolean): String =
+        if (showing) tr("showing notifications is allowed", "알림 표시가 허용됐어요") else tr("showing notifications is off", "알림 표시가 꺼져 있어요")
+
+    /** The status line of reading messenger notifications; when off, says what will not work. */
+    fun readingLine(reading: Boolean): String =
+        if (reading) {
+            tr("GOLOS can read messenger notifications", "GOLOS가 메신저 알림을 읽을 수 있어요")
+        } else {
+            tr("reading messenger notifications is off: GOLOS can't tell who wrote to you", "메신저 알림 읽기가 꺼져 있어요: 누가 메시지를 보냈는지 GOLOS가 알려 줄 수 없어요")
+        }
 
     /** The steps a task by voice cannot do without; the check step lists them and goes back to them. */
     fun missingForTasks(f: SetupFacts): List<SetupStep> =
