@@ -266,6 +266,7 @@ object CompactPrompt {
         How to work:
         - A question that needs no phone: answer in plain text, without tools.
         - A phone task: one action per reply. Start with open_app, the app's name written exactly as the user or the screen writes it, or with get_screen.
+        - If the task is in another app than the one on the screen (or the screen is GOLOS itself, "OWN APP"), call open_app first. Never call get_screen twice in a row on the same screen: act instead.
         - Every action returns the new screen: lines like [7] "Save" with element numbers. Act by that number (index). Use only numbers from the latest screen; never invent them.
         - To enter text: type_text into an editable field, then tap the button that saves or sends.
         - Lists: scroll with direction down to see more (swipe needs x1, y1, x2, y2 and is for other gestures). press_key back goes back; home goes to the home screen.

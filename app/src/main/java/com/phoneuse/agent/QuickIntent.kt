@@ -57,8 +57,21 @@ sealed interface QuickIntent {
     companion object {
         /** The request in [message], or null: leave it to the model. */
         fun parse(message: String): QuickIntent? = QuickParser.parse(message)
+
+        /** GOLOS K54: «открой <приложение> и <остаток>» in [message] ([QuickCompound]), or null. */
+        fun compound(message: String): QuickCompound? = QuickParser.compound(message)
     }
 }
+
+/**
+ * GOLOS K54 (D8): a request that starts by opening an app and goes on with more: «Открой настройки и найди сведения о
+ * телефоне», «запусти телеграм, потом найди чат с Мамой», «в настройках найди версию Android». [QuickPath] opens [app]
+ * itself, as the quick «открой настройки» does, and the model gets [rest] (and the user's whole message) with the app
+ * already on the screen. Not a [QuickIntent]: the code does only the first part, the model does the rest. A send, a
+ * payment or a deletion anywhere in it, a negation or a correction, an app that is not installed: all of it goes to the
+ * model as before.
+ */
+data class QuickCompound(val app: QuickIntent.OpenApp, val rest: String)
 
 /** The rules of [QuickIntent.parse]; internal for the tests of each part. */
 internal object QuickParser {
@@ -549,6 +562,50 @@ internal object QuickParser {
     }
 
     private const val MAX_SELF_CHARS = 500
+
+    // ---- K54: open an app, then more ----------------------------------------------------------------------------------
+
+    /** «затем», «потом», «then» after the joint of a compound request. */
+    private const val NEXT = "(?:затем|потом|после\\s+этого|then)"
+
+    /** «<open the app> и / , / потом / затем <the rest>»: the opening part and the rest, split at the first joint. */
+    private val THEN = re(
+        "^(.+?)(?:\\s*,\\s*(?:(?:и|а|and)\\s+)?(?:$NEXT\\s+)?|\\s+(?:и|а|and)\\s+(?:$NEXT\\s+)?|\\s+$NEXT\\s+)(.+)$",
+    )
+
+    /** «в <app> найди …»: the app in the prepositional case, then a verb of looking or going. */
+    private val IN_APP = re(
+        "^(?:в|во|in)\\s+([а-яa-z0-9][а-яa-z0-9'+&-]*(?:\\s+[а-яa-z0-9][а-яa-z0-9'+&-]*){0,2}?)\\s+" +
+            "((?:найди|найти|посмотри|покажи|открой|зайди|перейди|проверь|узнай|включи|выключи|find|show|check|open|look)$E.*)$",
+    )
+
+    /**
+     * K54: the opening of an app at the start of [message] and the rest of it ([QuickCompound]), or null. Only when the
+     * whole message is not a quick command of its own ([parse]), the opening part is one [open] would do, and nothing in
+     * the message is a send, a payment, a deletion ([FORBIDDEN]) or a correction; a negation in the opening part too.
+     */
+    fun compound(message: String): QuickCompound? {
+        val raw = message.trim()
+        if (raw.isEmpty() || raw.length > MAX_COMPOUND_CHARS) return null
+        if ('…' in raw || "..." in raw) return null
+        if (parse(raw) != null) return null
+        val t = strip(norm(raw))
+        if (t.isEmpty() || CORRECTION.containsMatchIn(t) || FORBIDDEN.containsMatchIn(t)) return null
+        IN_APP.matchEntire(t)?.let { m ->
+            val app = open("открой " + m.groupValues[1].trim()) as? QuickIntent.OpenApp ?: return null
+            return rest(m.groupValues[2])?.let { QuickCompound(app, it) }
+        }
+        val m = THEN.matchEntire(t) ?: return null
+        val head = m.groupValues[1].trim().trim(',').trim()
+        if (NEGATION.containsMatchIn(head)) return null
+        val app = open(head) as? QuickIntent.OpenApp ?: return null
+        return rest(m.groupValues[2])?.let { QuickCompound(app, it) }
+    }
+
+    /** The rest of a compound request, or null when it has no word of its own. */
+    private fun rest(s: String): String? = s.trim().trim(',').trim().takeIf { re("[а-яa-z]{2,}").containsMatchIn(it) }
+
+    private const val MAX_COMPOUND_CHARS = 200
 
     // ---- open an app --------------------------------------------------------------------------------------------------
 

@@ -22,6 +22,7 @@ import com.phoneuse.agent.ToolExecutor
 import com.phoneuse.agent.UserGate
 import com.phoneuse.crash.CrashJournal
 import com.phoneuse.diagnostics.AccessState
+import com.phoneuse.diagnostics.CheckMark
 import com.phoneuse.diagnostics.Diagnostics
 import com.phoneuse.diagnostics.JournalEntry
 import com.phoneuse.diagnostics.MeasuringModel
@@ -297,15 +298,19 @@ object SelfCheckSession {
         // K51: «S5 на процессоре» runs on an engine of its own, the CPU without vision (the app's engine is freed first).
         val separate = if (cpu) LocalModel.separate(app, listOf(LocalAccel.Attempt(gpu = false, vision = false))) else null
         try {
-            return sandboxRun(app, started, separate)
+            val main = sandboxRun(app, started, separate)
+            // K54: then «S5 со старта ГОЛОС»: the same task from GOLOS's own screen (D8); not when the model did not answer.
+            if (main.mark == CheckMark.FAIL) return main
+            val own = sandboxRun(app, SystemClock.elapsedRealtime(), separate, fromOwnApp = true)
+            return ModelSandbox.merge(main, own)
         } finally {
             withContext(NonCancellable) { separate?.close() }
         }
     }
 
-    private suspend fun sandboxRun(app: Context, started: Long, separate: LocalModel.SeparateRuntime?): ScenarioResult {
+    private suspend fun sandboxRun(app: Context, started: Long, separate: LocalModel.SeparateRuntime?, fromOwnApp: Boolean = false): ScenarioResult {
         val measuring = MeasuringModel(separate?.client() ?: LocalModel.client(app, screenshots = false))
-        val device = SandboxDevice()
+        val device = SandboxDevice(startsOnOwnApp = fromOwnApp)
         val setup = LocalAgentPath.typedTask(AppGraph.settings)
         val executor = ToolExecutor(
             device, SandboxGate, null,
@@ -350,6 +355,8 @@ object SelfCheckSession {
             setting = runCatching { LocalAccel.settingText(LocalModel.files(app).accel()) }.getOrNull(),
             observeFirst = setup.observeFirst,
         )
-        return ModelSandbox.result(outcome, SystemClock.elapsedRealtime() - started)
+        val ms = SystemClock.elapsedRealtime() - started
+        if (fromOwnApp) return ModelSandbox.ownStartResult(outcome, ms, ModelSandbox.OwnStart(device.openedFromOwnApp, device.ownAppReads))
+        return ModelSandbox.result(outcome, ms)
     }
 }
