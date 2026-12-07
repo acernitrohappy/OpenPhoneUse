@@ -91,6 +91,21 @@ internal class QuickPath(
 
     private fun partial(summary: String, note: String) = AgentEvent.Finished(summary, false, TaskStatus.PARTIAL, note)
 
+    /**
+     * K45 field check: where the «Избранное» route stopped, for the user to send back. Only the stage, the app, counts and
+     * the toolbar buttons' own names (top of the screen: search, menu, back), never chat names or message text.
+     */
+    private fun selfDiag(stage: String, screen: CompressedScreen?): String {
+        if (screen == null) return "\n[этап: $stage]"
+        val top = screen.displayHeight * 0.15
+        val buttons = screen.elements.values
+            .filter { !it.editable && it.bounds.bottom < top && (it.clickable || it.contentDescription != null) }
+            .mapNotNull { it.contentDescription?.take(20) }
+            .distinct().take(8)
+        return "\n[этап: $stage · приложение: ${screen.packageName} · элементов: ${screen.elements.size} · " +
+            "кнопки вверху: ${buttons.joinToString(", ").ifEmpty { "нет подписей" }}]"
+    }
+
     private fun failed(why: String) = AgentEvent.Finished("", false, TaskStatus.FAILED, why)
 
     /** A tool's own words for the user only when they are not Korean (the clock and call tools answer the model in Korean). */
@@ -352,7 +367,7 @@ internal class QuickPath(
         ending(opened.output, tr("Opening «${app.label}»", "«${app.label}» 열기"))?.let { return it }
         evidence.action(tr("Open app: ${app.label}", "앱 열기: ${app.label}"), !opened.output.startsWith("ERROR"))
         evidence.opened(app.label, app.packageName)
-        var screen = opened.screen ?: return failed(watch.notFoundNote())
+        var screen = opened.screen ?: return failed(watch.notFoundNote() + selfDiag("открыт Telegram, экран не прочитан", null))
         watch.seen("open_app", opened.output, screen)
 
         /** One touch or field step on [screen], judged by the guard first; null when it did not go through. */
@@ -385,11 +400,11 @@ internal class QuickPath(
             watch.seen("get_screen", "", screen)
         }
         if (!MessengerGuard.chatOpen(watch.task, screen)) {
-            val search = MessengerGuard.searchButton(screen) ?: return failed(watch.notFoundNote())
+            val search = MessengerGuard.searchButton(screen) ?: return failed(watch.notFoundNote() + selfDiag("кнопка поиска не найдена", screen))
             val tapped = step("tap", buildJsonObject { put("index", search) }, tr("Search in Telegram", "텔레그램에서 검색"), screen)
-                ?: return failed(watch.notFoundNote())
+                ?: return failed(watch.notFoundNote() + selfDiag("нажатие на поиск не прошло", screen))
             ending(tapped.output, tr("Searching in Telegram", "텔레그램 검색"))?.let { return it }
-            screen = tapped.screen ?: return failed(watch.notFoundNote())
+            screen = tapped.screen ?: return failed(watch.notFoundNote() + selfDiag("после поиска экран не прочитан", screen))
             val titles = if (Lang.current == AppLanguage.RUSSIAN) MessengerGuard.SELF_TITLES else MessengerGuard.SELF_TITLES.sortedBy { it != "Saved Messages" }
             var found = false
             for (title in titles.take(2)) {
@@ -415,10 +430,10 @@ internal class QuickPath(
                     break
                 }
             }
-            if (!found) return failed(watch.notFoundNote())
+            if (!found) return failed(watch.notFoundNote() + selfDiag("чат «Избранное» не найден в результатах", screen))
         }
         evidence.action(tr("Open chat: $shown", "채팅 열기: $shown"), true)
-        val field = MessengerGuard.composer(screen) ?: return failed(watch.notFoundNote())
+        val field = MessengerGuard.composer(screen) ?: return failed(watch.notFoundNote() + selfDiag("поле сообщения не найдено", screen))
         val typed = tool("type_text", buildJsonObject { put("index", field); put("text", text) }, tr("Type: $text", "입력: $text"), screen)
         ending(typed.output, tr("Typing the message", "메시지 입력"))?.let { return it }
         screen = typed.screen ?: return failed(tr("Typed the text, but could not read the chat after it. Nothing was sent.", "입력했지만 채팅을 읽지 못했어요. 아무것도 보내지 않았어요."))
