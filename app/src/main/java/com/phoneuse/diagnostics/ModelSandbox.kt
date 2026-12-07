@@ -1,0 +1,345 @@
+package com.phoneuse.diagnostics
+
+import com.phoneuse.agent.AppInfo
+import com.phoneuse.agent.DeviceController
+import com.phoneuse.agent.GlobalAction
+import com.phoneuse.i18n.tr
+import com.phoneuse.model.InputItem
+import com.phoneuse.model.ModelClient
+import com.phoneuse.model.ModelTurn
+import com.phoneuse.model.TokenEstimate
+import com.phoneuse.model.ToolSpec
+import com.phoneuse.model.WebSearchCall
+import com.phoneuse.screen.Bounds
+import com.phoneuse.screen.ScreenSnapshot
+import com.phoneuse.screen.UiNode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * GOLOS K49, scenario S5: the local model runs a short task of several steps against a sandbox phone: [SandboxDevice],
+ * ten made-up screens of a settings app that exist only in memory. Every tap, text and key of the run goes to the
+ * sandbox; nothing on the real phone is touched, nothing is sent. [MeasuringModel] times each step, estimates the
+ * size of what the model read and counts empty replies; [result] turns it into the report's lines.
+ */
+object ModelSandbox {
+    /** The task the model gets. Its answer is right when it names the sandbox's Android version, [ANSWER]. */
+    const val GOAL = "Открой настройки, зайди в раздел «О телефоне», затем в «Версия Android» и скажи, какая версия Android."
+    const val ANSWER = "14"
+
+    /** At most this many model steps. */
+    const val MAX_STEPS = 10
+
+    /** The whole run's time limit. */
+    const val LIMIT_MS = 6 * 60_000L
+
+    /** One model call of the run. */
+    data class Step(val ms: Long, val inputTokens: Int, val empty: Boolean, val error: String? = null)
+
+    /** How the sandbox run went. */
+    data class Outcome(
+        val steps: List<Step>,
+        /** The model's final words (finish's summary), or null when it did not finish. */
+        val answer: String?,
+        /** The run's failure (a model error, the step limit…), or null. */
+        val failure: String?,
+        val timedOut: Boolean,
+        /** Actions the model made on the sandbox (taps, texts, keys, apps opened). */
+        val actions: Int,
+        val contextTokens: Int?,
+        val memoryPeakMb: Long?,
+        val pssMb: Long?,
+        val backend: String? = null,
+    )
+
+    fun result(o: Outcome, ms: Long): ScenarioResult {
+        val lines = ArrayList<CheckLine>()
+        val empty = o.steps.count { it.empty }
+        val errors = o.steps.count { it.error != null }
+        o.backend?.let { lines += CheckLine(tr("Engine: $it", "엔진: $it")) }
+        lines += CheckLine(
+            tr("Model steps: ${o.steps.size} (empty replies: $empty, errors: $errors)", "모델 단계: ${o.steps.size} (빈 답: $empty, 오류: $errors)"),
+            when {
+                o.steps.isEmpty() -> CheckMark.FAIL
+                empty > 0 || errors > 0 -> CheckMark.WARN
+                else -> CheckMark.OK
+            },
+        )
+        if (o.steps.isNotEmpty()) {
+            val avg = o.steps.sumOf { it.ms } / o.steps.size
+            val max = o.steps.maxOf { it.ms }
+            lines += CheckLine(tr("Step time: average ${SelfCheckReport.seconds(avg)}, longest ${SelfCheckReport.seconds(max)}", "단계 시간: 평균 ${SelfCheckReport.seconds(avg)}, 최장 ${SelfCheckReport.seconds(max)}"))
+            val tokens = o.steps.maxOf { it.inputTokens }
+            val window = o.contextTokens?.let { tr(" of a $it-token window", " / 창 $it 토큰") }.orEmpty()
+            val full = o.contextTokens?.let { tokens > it * 3 / 4 } == true
+            lines += CheckLine(tr("Context: up to $tokens tokens (estimate)$window", "문맥: 최대 $tokens 토큰 (추정)$window"), if (full) CheckMark.WARN else null)
+        }
+        val memory = listOfNotNull(
+            o.memoryPeakMb?.let { tr("peak $it MB", "최고 $it MB") },
+            o.pssMb?.let { tr("PSS $it MB", "PSS $it MB") },
+        ).joinToString(", ")
+        if (memory.isNotEmpty()) lines += CheckLine(tr("Process memory: $memory", "프로세스 메모리: $memory"))
+        lines += CheckLine(tr("Actions in the sandbox: ${o.actions} (nothing pressed on the phone)", "샌드박스 동작: ${o.actions} (휴대폰에서는 아무것도 누르지 않았어요)"))
+        val answered = o.answer?.contains(ANSWER) == true
+        val end = when {
+            o.timedOut -> CheckLine(tr("Did not finish within ${LIMIT_MS / 60_000} min", "${LIMIT_MS / 60_000}분 안에 끝내지 못했어요"), CheckMark.WARN)
+            o.failure != null -> CheckLine(tr("Ended with an error: ${ReportPrivacy.scrub(o.failure, 120)}", "오류로 끝났어요: ${ReportPrivacy.scrub(o.failure, 120)}"), if (o.steps.isEmpty()) CheckMark.FAIL else CheckMark.WARN)
+            answered -> CheckLine(tr("Reached the answer (Android $ANSWER)", "답에 도달했어요 (Android $ANSWER)"), CheckMark.OK)
+            o.answer != null -> CheckLine(tr("Finished, but without the right answer", "끝냈지만 맞는 답이 아니에요"), CheckMark.WARN)
+            else -> CheckLine(tr("Did not finish the task", "작업을 끝내지 못했어요"), CheckMark.WARN)
+        }
+        lines += end
+        val mark = CheckMark.worst(lines.mapNotNull { it.mark })
+        val summary = when (mark) {
+            CheckMark.OK -> tr("The model answered at every step and finished the task", "모델이 모든 단계에서 답하고 작업을 끝냈어요")
+            CheckMark.FAIL -> tr("The model did not answer", "모델이 답하지 않았어요")
+            else -> tr("The model answered, with problems (see below)", "모델이 답했지만 문제가 있어요 (아래 참고)")
+        }
+        return ScenarioResult(Scenario.MODEL, mark, ms, summary, lines)
+    }
+
+    /** Runs [block] while sampling [memoryMb] every [everyMs]; returns its result and the highest value seen. */
+    suspend fun <T> withPeak(memoryMb: () -> Long?, everyMs: Long = 250, block: suspend () -> T): Pair<T, Long?> {
+        val peak = AtomicLong(memoryMb() ?: -1)
+        val value = coroutineScope {
+            val sampler = launch {
+                while (isActive) {
+                    memoryMb()?.let { now -> peak.accumulateAndGet(now) { a, b -> maxOf(a, b) } }
+                    delay(everyMs)
+                }
+            }
+            try {
+                block()
+            } finally {
+                sampler.cancel()
+            }
+        }
+        memoryMb()?.let { now -> peak.accumulateAndGet(now) { a, b -> maxOf(a, b) } }
+        return value to peak.get().takeIf { it >= 0 }
+    }
+}
+
+/**
+ * [inner] with every call measured: its time, an estimate of the tokens it read ([TokenEstimate], as K48 budgets the
+ * window), whether the reply was empty (no text and no tool call). Errors are counted and passed on.
+ */
+class MeasuringModel(private val inner: ModelClient, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) : ModelClient {
+    private val list = ArrayList<ModelSandbox.Step>()
+
+    val steps: List<ModelSandbox.Step> get() = synchronized(list) { list.toList() }
+
+    override val contextTokens: Int? get() = inner.contextTokens
+
+    override suspend fun next(instructions: String, input: List<InputItem>, tools: List<ToolSpec>, onTextDelta: (String) -> Unit): ModelTurn =
+        measured(instructions, input, tools) { inner.next(instructions, input, tools, onTextDelta) }
+
+    override suspend fun next(
+        instructions: String,
+        input: List<InputItem>,
+        tools: List<ToolSpec>,
+        onTextDelta: (String) -> Unit,
+        onSearch: (WebSearchCall) -> Unit,
+    ): ModelTurn = measured(instructions, input, tools) { inner.next(instructions, input, tools, onTextDelta, onSearch) }
+
+    private suspend fun measured(instructions: String, input: List<InputItem>, tools: List<ToolSpec>, call: suspend () -> ModelTurn): ModelTurn {
+        val tokens = tokens(instructions, input, tools)
+        val started = clock()
+        val turn = try {
+            call()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            synchronized(list) { list += ModelSandbox.Step(clock() - started, tokens, empty = false, error = e.javaClass.simpleName) }
+            throw e
+        }
+        val empty = turn.text.isNullOrBlank() && turn.calls.isEmpty()
+        synchronized(list) { list += ModelSandbox.Step(clock() - started, tokens, empty) }
+        return turn
+    }
+
+    companion object {
+        /** About how many tokens [input] is for the model, with the instructions and the tool list. */
+        fun tokens(instructions: String, input: List<InputItem>, tools: List<ToolSpec>): Int {
+            var n = TokenEstimate.tokens(instructions)
+            for (t in tools) n += TokenEstimate.tokens(t.name + t.description + t.parameters.toString())
+            for (i in input) {
+                n += when (i) {
+                    is InputItem.UserText -> TokenEstimate.tokens(i.text) + i.images.size * IMAGE_TOKENS
+                    is InputItem.UserImage -> IMAGE_TOKENS
+                    is InputItem.AssistantText -> TokenEstimate.tokens(i.text)
+                    is InputItem.DeveloperText -> TokenEstimate.tokens(i.text)
+                    is InputItem.FunctionCall -> TokenEstimate.tokens(i.name + i.argumentsJson)
+                    is InputItem.FunctionOutput -> TokenEstimate.tokens(i.output)
+                    is InputItem.Reasoning -> TokenEstimate.tokens(i.raw.toString())
+                }
+            }
+            return n
+        }
+
+        /** What one screenshot costs a vision model, about. */
+        const val IMAGE_TOKENS = 256
+    }
+}
+
+/**
+ * The sandbox phone of S5: a settings app of [SCREENS] that exists only in memory. A tap or a click on a row opens its
+ * screen, Back goes back, a typed text is only counted; there is no screenshot. Nothing reaches the real phone.
+ */
+class SandboxDevice : DeviceController {
+    /** Every action the model made here (tap, click, text, key, swipe, app). */
+    var actions = 0
+        private set
+
+    private val stack = ArrayList<Int>().apply { add(MAIN) }
+    private val current: Int get() = stack.last()
+
+    /** The screen ids visited, in order (for the tests). */
+    val visited = mutableListOf(MAIN)
+
+    override suspend fun snapshot(): ScreenSnapshot = render(current)
+
+    override suspend fun screenshot(): ByteArray? = null
+
+    override suspend fun canCaptureScreen(): Boolean = false
+
+    override suspend fun tap(x: Int, y: Int): Boolean {
+        actions++
+        val row = rows(current).firstOrNull { it.bounds.containsPoint(x, y) } ?: return true
+        go(row)
+        return true
+    }
+
+    override suspend fun longPress(x: Int, y: Int): Boolean {
+        actions++
+        return true
+    }
+
+    override suspend fun click(node: UiNode, long: Boolean): Boolean {
+        actions++
+        if (long) return true
+        val row = rows(current).firstOrNull { it.bounds == node.bounds } ?: return true
+        go(row)
+        return true
+    }
+
+    override suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long): Boolean {
+        actions++
+        return true
+    }
+
+    override suspend fun setText(node: UiNode, text: String): Boolean {
+        actions++
+        return true
+    }
+
+    override suspend fun imeEnter(node: UiNode): Boolean {
+        actions++
+        return true
+    }
+
+    override suspend fun scroll(node: UiNode?, direction: String): Boolean {
+        actions++
+        return true
+    }
+
+    override suspend fun globalAction(action: GlobalAction): Boolean {
+        actions++
+        when (action) {
+            GlobalAction.BACK -> if (stack.size > 1) stack.removeAt(stack.size - 1)
+            GlobalAction.HOME -> {
+                stack.clear()
+                stack.add(MAIN)
+            }
+            else -> Unit
+        }
+        visited += current
+        return true
+    }
+
+    override suspend fun launchApp(packageName: String, fresh: Boolean): Boolean {
+        actions++
+        if (packageName != PACKAGE) return false
+        if (fresh) {
+            stack.clear()
+            stack.add(MAIN)
+        }
+        return true
+    }
+
+    override suspend fun openUri(uri: String): Boolean {
+        actions++
+        return false
+    }
+
+    override suspend fun installedApps(): List<AppInfo> = listOf(AppInfo(PACKAGE, LABEL))
+
+    override suspend fun waitForIdle(timeoutMs: Long) = Unit
+
+    private fun go(row: Row) {
+        when {
+            row.back -> if (stack.size > 1) stack.removeAt(stack.size - 1)
+            row.opens != null -> stack.add(row.opens)
+        }
+        visited += current
+    }
+
+    /** One element of a sandbox screen: its label, and the screen it opens (or Back). */
+    private data class Row(val label: String, val bounds: Bounds, val opens: Int?, val back: Boolean = false, val checkable: Boolean = false)
+
+    private fun rows(screen: Int): List<Row> {
+        val (_, items) = SCREENS.getValue(screen)
+        val out = ArrayList<Row>()
+        if (screen != MAIN) out += Row("Назад", Bounds(0, 80, 160, 220), null, back = true)
+        items.forEachIndexed { i, (label, opens) ->
+            val top = 300 + i * ROW
+            out += Row(label, Bounds(0, top, WIDTH, top + ROW), opens, checkable = label.startsWith("⏻"))
+        }
+        return out
+    }
+
+    private fun render(screen: Int): ScreenSnapshot {
+        val (title, _) = SCREENS.getValue(screen)
+        val nodes = ArrayList<UiNode>()
+        nodes += UiNode(1, listOf(0), "android.widget.TextView", title, null, null, "$PACKAGE:id/title", Bounds(180, 80, 900, 220))
+        rows(screen).forEachIndexed { i, r ->
+            val label = r.label.removePrefix("⏻").trim()
+            nodes += UiNode(
+                1, listOf(i + 1), if (r.checkable) "android.widget.Switch" else "android.widget.LinearLayout",
+                if (r.back) null else label, if (r.back) label else null, null, null, r.bounds,
+                clickable = r.opens != null || r.back || r.checkable, checkable = r.checkable,
+            )
+        }
+        val root = UiNode(1, emptyList(), "android.widget.FrameLayout", null, null, null, null, Bounds(0, 0, WIDTH, HEIGHT), children = nodes)
+        return ScreenSnapshot(PACKAGE, WIDTH, HEIGHT, listOf(root))
+    }
+
+    companion object {
+        const val PACKAGE = "golos.sandbox.settings"
+        const val LABEL = "Настройки"
+        const val WIDTH = 1080
+        const val HEIGHT = 2400
+        private const val ROW = 180
+
+        const val MAIN = 0
+        const val ABOUT = 6
+        const val VERSION = 7
+
+        /** id → (title, rows: label → the screen it opens or null). «⏻» marks a switch. */
+        val SCREENS: Map<Int, Pair<String, List<Pair<String, Int?>>>> = mapOf(
+            MAIN to ("Настройки" to listOf("Wi‑Fi" to 1, "Bluetooth" to 2, "Экран" to 3, "Звук и вибрация" to 4, "Батарея" to 5, "О телефоне" to ABOUT)),
+            1 to ("Wi‑Fi" to listOf("⏻ Wi‑Fi" to null, "Добавить сеть" to null)),
+            2 to ("Bluetooth" to listOf("⏻ Bluetooth" to null, "Подключить новое устройство" to null)),
+            3 to ("Экран" to listOf("⏻ Тёмная тема" to null, "Размер шрифта" to 9)),
+            4 to ("Звук и вибрация" to listOf("Громкость" to null, "Мелодия звонка" to null)),
+            5 to ("Батарея" to listOf("Заряд: 80%" to null, "⏻ Экономия энергии" to null)),
+            ABOUT to ("О телефоне" to listOf("Имя устройства: Песочница" to null, "Модель: GOLOS-SANDBOX" to null, "Версия Android" to VERSION, "Сведения о ПО" to 8)),
+            VERSION to ("Версия Android" to listOf("Версия Android: 14" to null, "Обновление системы безопасности: 1 ноября 2026" to null)),
+            8 to ("Сведения о ПО" to listOf("Версия ПО: 1.0" to null, "Номер сборки: SANDBOX.1" to null)),
+            9 to ("Размер шрифта" to listOf("Мелкий" to null, "Средний" to null, "Крупный" to null)),
+        )
+    }
+}

@@ -1,0 +1,259 @@
+package com.phoneuse.diagnostics
+
+import com.phoneuse.agent.DeviceController
+import com.phoneuse.agent.GlobalAction
+import com.phoneuse.agent.MessengerGuard
+import com.phoneuse.agent.QuickIntent
+import com.phoneuse.agent.ServiceUnavailableException
+import com.phoneuse.agent.SettleKind
+import com.phoneuse.i18n.tr
+import com.phoneuse.screen.TreeCompressor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+
+/** S1: what the system says of GOLOS's service and permissions. */
+data class AccessState(
+    /** The accessibility service is switched on in the system settings. */
+    val accessibilityOn: Boolean,
+    /** …and connected to GOLOS now (it can read the screen). */
+    val accessibilityConnected: Boolean,
+    val notificationAccess: Boolean,
+    val postNotifications: Boolean,
+    val microphone: Boolean,
+    val batteryUnrestricted: Boolean,
+)
+
+/** S6: one record of the crash journal (K28) or of a process exit (K47), already free of content (see CrashJournal). */
+data class JournalEntry(val at: Long, val kind: String, val where: String, val error: String)
+
+/**
+ * GOLOS K49 «Самопроверка»: the scenarios S1–S6 run one after another on the phone, each with its own time and
+ * failure; a scenario that fails is written down and the next one runs. The parts come in as functions (the real
+ * ones in app/AndroidSelfCheck), so the order, the checks and the report are tested without Android.
+ *
+ * Nothing here sends, types into a message field, changes a setting or removes anything: S2 opens the system
+ * Settings and reads them, S3 only parses phrases, S4 is [TelegramDryRun], S5 runs the local model against a sandbox
+ * phone ([ModelSandbox]), S6 reads the app's own journal.
+ */
+class SelfCheck(
+    private val appVersion: String,
+    private val phone: () -> PhoneInfo,
+    private val access: () -> AccessState,
+    private val device: DeviceController,
+    /** The package of the system Settings app (the one Settings.ACTION_SETTINGS opens), or null. */
+    private val settingsPackage: () -> String?,
+    /** S5, or null when no local model is installed. */
+    private val model: (suspend () -> ScenarioResult)? = null,
+    private val journal: () -> List<JournalEntry> = { emptyList() },
+    private val windows: (suspend () -> List<WindowLine>?)? = null,
+    private val pause: suspend (Long) -> Unit = { delay(it) },
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val wallClock: () -> Long = System::currentTimeMillis,
+) {
+    /**
+     * Runs [scenarios] in order. [onStart] is told each one as it begins (the progress line and the step journal),
+     * [onResult] each result as it comes (a Stop keeps those that are done).
+     */
+    suspend fun run(
+        scenarios: List<Scenario> = Scenario.entries,
+        previousStop: Scenario? = null,
+        onStart: (Scenario) -> Unit = {},
+        onResult: (ScenarioResult) -> Unit = {},
+    ): SelfCheckReport {
+        val results = ArrayList<ScenarioResult>()
+        for (s in scenarios) {
+            onStart(s)
+            val started = clock()
+            val r = try {
+                scenario(s, started)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ServiceUnavailableException) {
+                ScenarioResult(s, CheckMark.FAIL, clock() - started, tr("The accessibility service is off", "접근성 서비스가 꺼져 있어요"))
+            } catch (e: Exception) {
+                ScenarioResult(s, CheckMark.FAIL, clock() - started, tr("Error: ${e.javaClass.simpleName}", "오류: ${e.javaClass.simpleName}"))
+            }
+            results += r
+            onResult(r)
+        }
+        return report(results, stopped = false, previousStop = previousStop)
+    }
+
+    /** The report of [results] (also of a stopped run's). */
+    fun report(results: List<ScenarioResult>, stopped: Boolean, previousStop: Scenario? = null): SelfCheckReport =
+        SelfCheckReport(appVersion, runCatching { phone() }.getOrElse { PhoneInfo("?", "?", "?", 0) }, wallClock(), results, stopped, previousStop)
+
+    private suspend fun scenario(s: Scenario, started: Long): ScenarioResult = when (s) {
+        Scenario.ACCESS -> timed(s, started, access())
+        Scenario.SCREEN -> screen(started)
+        Scenario.QUICK -> timed(s, started, quickLines())
+        Scenario.TELEGRAM -> {
+            if (!access().accessibilityConnected) {
+                ScenarioResult(s, CheckMark.FAIL, clock() - started, tr("The accessibility service is not connected", "접근성 서비스가 연결되어 있지 않아요"))
+            } else {
+                val (mark, summary, lines) = TelegramDryRun(device, pause, windows).run()
+                ScenarioResult(s, mark, clock() - started, summary, lines)
+            }
+        }
+        Scenario.MODEL -> model?.invoke()?.copy(ms = clock() - started)
+            ?: ScenarioResult(s, CheckMark.SKIP, clock() - started, tr("No local model is downloaded: skipped", "로컬 모델이 없어 건너뛰었어요"))
+        Scenario.JOURNAL -> timed(s, started, journalLines(journal()))
+    }
+
+    private fun timed(s: Scenario, started: Long, body: Pair<String, List<CheckLine>>): ScenarioResult {
+        val lines = body.second
+        return ScenarioResult(s, CheckMark.worst(lines.mapNotNull { it.mark }.ifEmpty { listOf(CheckMark.OK) }), clock() - started, body.first, lines)
+    }
+
+    private fun timed(s: Scenario, started: Long, a: AccessState): ScenarioResult {
+        val (summary, lines) = accessLines(a)
+        return timed(s, started, summary to lines)
+    }
+
+    // ---- S2: the system Settings' screen ---------------------------------------------------------------------------
+
+    private suspend fun screen(started: Long): ScenarioResult {
+        val s = Scenario.SCREEN
+        if (!access().accessibilityConnected) {
+            return ScenarioResult(s, CheckMark.FAIL, clock() - started, tr("The accessibility service is not connected", "접근성 서비스가 연결되어 있지 않아요"))
+        }
+        val pkg = settingsPackage() ?: return ScenarioResult(s, CheckMark.FAIL, clock() - started, tr("The Settings app was not found", "설정 앱을 찾지 못했어요"))
+        val lines = ArrayList<CheckLine>()
+        if (!device.launchApp(pkg, fresh = true)) return ScenarioResult(s, CheckMark.FAIL, clock() - started, tr("Settings did not open", "설정이 열리지 않았어요"))
+        device.settleAfterAction(null, SettleKind.APP)
+        var snap = device.snapshot()
+        var looks = 0
+        while (looks < LOOKS && (snap.packageName != pkg || TreeCompressor.compress(snap).elements.isEmpty())) {
+            looks++
+            pause(LOOK_MS)
+            snap = device.snapshot()
+        }
+        val screen = TreeCompressor.compress(snap)
+        val nodes = snap.roots.sumOf { TelegramDryRun.count(it) }
+        lines += CheckLine(tr("Expected package: $pkg · in front: ${snap.packageName ?: "none"}", "기대한 패키지: $pkg · 앞의 패키지: ${snap.packageName ?: "없음"}"), if (snap.packageName == pkg) CheckMark.OK else CheckMark.FAIL)
+        lines += CheckLine(tr("Windows: ${snap.roots.size} · nodes: $nodes · elements after compression: ${screen.elements.size}", "창: ${snap.roots.size} · 노드: $nodes · 압축 뒤 요소: ${screen.elements.size}"), if (screen.elements.isNotEmpty()) CheckMark.OK else CheckMark.FAIL)
+        if (snap.truncated) lines += CheckLine(tr("The read stopped early (time or size limit)", "읽기가 일찍 멈췄어요 (시간 또는 크기 한도)"), CheckMark.WARN)
+        // Back out of Settings (GOLOS comes back to the front at the end of the run anyway).
+        if (snap.packageName == pkg) device.globalAction(GlobalAction.BACK)
+        val mark = CheckMark.worst(lines.mapNotNull { it.mark })
+        val summary = when {
+            screen.elements.isEmpty() -> tr("GOLOS cannot see the Settings screen (elements: 0)", "GOLOS가 설정 화면을 보지 못해요 (요소: 0)")
+            snap.packageName != pkg -> tr("Another app was in front", "다른 앱이 앞에 있었어요")
+            else -> tr("Settings read: ${screen.elements.size} elements", "설정을 읽었어요: 요소 ${screen.elements.size}개")
+        }
+        return ScenarioResult(s, mark, clock() - started, summary, lines)
+    }
+
+    companion object {
+        const val LOOK_MS = 600L
+        const val LOOKS = 4
+
+        // ---- S1 --------------------------------------------------------------------------------------------------
+
+        fun accessLines(a: AccessState): Pair<String, List<CheckLine>> {
+            val service = when {
+                a.accessibilityConnected -> CheckLine(tr("Accessibility service: connected", "접근성 서비스: 연결됨"), CheckMark.OK)
+                a.accessibilityOn -> CheckLine(tr("Accessibility service: on, but not connected (turn it off and on again)", "접근성 서비스: 켜져 있지만 연결되지 않았어요 (껐다 다시 켜 주세요)"), CheckMark.FAIL)
+                else -> CheckLine(tr("Accessibility service: off", "접근성 서비스: 꺼짐"), CheckMark.FAIL)
+            }
+            fun line(ok: Boolean, yes: String, no: String) = CheckLine(if (ok) yes else no, if (ok) CheckMark.OK else CheckMark.WARN)
+            val lines = listOf(
+                service,
+                line(a.notificationAccess, tr("Notification access: allowed", "알림 읽기: 허용됨"), tr("Notification access: not allowed", "알림 읽기: 허용 안 됨")),
+                line(a.postNotifications, tr("Showing notifications: allowed", "알림 표시: 허용됨"), tr("Showing notifications: not allowed", "알림 표시: 허용 안 됨")),
+                line(a.microphone, tr("Microphone: allowed", "마이크: 허용됨"), tr("Microphone: not allowed", "마이크: 허용 안 됨")),
+                line(a.batteryUnrestricted, tr("Battery: unrestricted", "배터리: 제한 없음"), tr("Battery: optimized (long tasks may be cut off)", "배터리: 최적화됨 (긴 작업이 끊길 수 있어요)")),
+            )
+            val missing = lines.count { it.mark != CheckMark.OK }
+            val summary = if (missing == 0) tr("Everything is allowed", "모두 허용됨") else tr("Not ready: $missing", "준비 안 됨: $missing")
+            return summary to lines
+        }
+
+        // ---- S3 --------------------------------------------------------------------------------------------------
+
+        /** A phrase of S3 and the kind of quick command it must be read as. */
+        data class Phrase(val text: String, val expected: String)
+
+        /** The phrases S3 recognizes (only recognizes: nothing is run). */
+        val PHRASES = listOf(
+            Phrase("поставь таймер на 5 минут", "timer"),
+            Phrase("поставь будильник на 7 утра", "alarm"),
+            Phrase("открой настройки", "settings"),
+            Phrase("отправь в телеграме мне самому слово тест", "self"),
+            Phrase("отправь мне в телеграм самому слово тест", "self"),
+        )
+
+        /** The kind of [intent] as S3 compares it. */
+        fun kind(intent: QuickIntent?): String? = when (intent) {
+            null -> null
+            is QuickIntent.Timer -> "timer"
+            is QuickIntent.Alarm -> "alarm"
+            is QuickIntent.OpenApp -> if (intent.settings) "settings" else "open"
+            is QuickIntent.SendSelf -> "self"
+            is QuickIntent.ReadMessages -> "read"
+            is QuickIntent.Call -> "call"
+            is QuickIntent.Flashlight -> "flashlight"
+            is QuickIntent.Volume -> "volume"
+            QuickIntent.Time -> "time"
+            QuickIntent.Date -> "date"
+        }
+
+        /** What [intent] would do, in words for the report (the phrases are fixed test phrases, never the user's). */
+        fun describe(intent: QuickIntent?): String = when (intent) {
+            null -> tr("not recognised: goes to the model", "인식 안 됨: 모델로 가요")
+            is QuickIntent.Timer -> tr("timer, ${intent.seconds} s", "타이머, ${intent.seconds}초")
+            is QuickIntent.Alarm -> intent.inSeconds?.let { tr("alarm in $it s", "${it}초 뒤 알람") } ?: run {
+                val at = "%d:%02d".format(intent.hour, intent.minute)
+                tr("alarm at $at", "$at 알람")
+            }
+            is QuickIntent.OpenApp -> if (intent.settings) tr("open the Settings app", "설정 앱 열기") else tr("open an app", "앱 열기")
+            is QuickIntent.SendSelf -> tr("note to Saved Messages (${intent.app}): «${intent.text}»", "저장된 메시지에 메모 (${intent.app}): «${intent.text}»")
+            else -> kind(intent).orEmpty()
+        }
+
+        fun quickLines(phrases: List<Phrase> = PHRASES): Pair<String, List<CheckLine>> {
+            val lines = phrases.map { p ->
+                val intent = runCatching { QuickIntent.parse(p.text) }.getOrNull()
+                val got = kind(intent)
+                val guard = if (p.expected == "self") {
+                    val task = runCatching { MessengerGuard.parse(p.text) }.getOrNull()
+                    if (task?.self == true) tr(" · guard: Saved Messages", " · 보호: 저장된 메시지") else tr(" · guard: no task", " · 보호: 작업 없음")
+                } else {
+                    ""
+                }
+                val mark = when (got) {
+                    p.expected -> CheckMark.OK
+                    null -> CheckMark.WARN
+                    else -> CheckMark.FAIL
+                }
+                CheckLine("«${p.text}» → ${describe(intent)}$guard", mark)
+            }
+            val ok = lines.count { it.mark == CheckMark.OK }
+            return tr("Recognised: $ok of ${lines.size}", "인식: ${lines.size}개 중 $ok") to lines
+        }
+
+        // ---- S6 --------------------------------------------------------------------------------------------------
+
+        /** The last [MAX_JOURNAL] records: time, kind, place and the error's class (the journal holds no content). */
+        fun journalLines(entries: List<JournalEntry>): Pair<String, List<CheckLine>> {
+            if (entries.isEmpty()) return tr("The journal is empty", "기록이 비어 있어요") to emptyList()
+            val sorted = entries.sortedByDescending { it.at }
+            val crashes = entries.count { it.kind == "crash" }
+            val exits = entries.count { it.kind == "exit" }
+            val caught = entries.size - crashes - exits
+            val lines = sorted.take(MAX_JOURNAL).map { e ->
+                val mark = when (e.kind) {
+                    "crash" -> CheckMark.FAIL
+                    "exit" -> CheckMark.WARN
+                    else -> null
+                }
+                CheckLine(SelfCheckReport.time(e.at) + " " + ReportPrivacy.scrub("${e.kind} ${e.where}: ${e.error}"), mark)
+            }
+            val summary = tr("Records: ${entries.size} (crashes: $crashes, process exits: $exits, caught errors: $caught)", "기록: ${entries.size} (충돌: $crashes, 프로세스 종료: $exits, 잡은 오류: $caught)")
+            // The journal is a report of the past, not a failure of this check: the worst it says is a warning.
+            return summary to lines.map { if (it.mark == CheckMark.FAIL) it.copy(mark = CheckMark.WARN) else it }
+        }
+
+        const val MAX_JOURNAL = 6
+    }
+}

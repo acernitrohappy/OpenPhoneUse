@@ -1,0 +1,38 @@
+package com.phoneuse.diagnostics
+
+import com.phoneuse.i18n.tr
+
+/** The words of Settings › Check and log › Self-check (GOLOS K49). */
+object SelfCheckText {
+    val title: String get() = tr("Self-check", "자체 점검")
+    val entrySub: String get() = tr("GOLOS tries itself on this phone and writes a report", "GOLOS가 이 휴대폰에서 스스로 점검하고 보고서를 써요")
+    val intro: String
+        get() = tr(
+            "GOLOS goes through the scenarios below on this phone by itself: it opens Settings and Telegram, reads their screens and stops before sending anything. While it runs, your touches are blocked; the Stop button ends it. The report holds no message text, chat names, contacts or numbers and stays on the phone until you share it.",
+            "GOLOS가 이 휴대폰에서 아래 시나리오를 스스로 해 봐요: 설정과 텔레그램을 열고 화면을 읽고, 무언가 보내기 전에 멈춰요. 실행 중에는 화면 터치가 막히고, 중지 버튼으로 끝낼 수 있어요. 보고서에는 메시지 내용, 채팅 이름, 연락처, 번호가 없고, 공유하기 전까지 휴대폰에만 있어요.",
+        )
+    val start: String get() = tr("Run", "실행")
+    val again: String get() = tr("Run again", "다시 실행")
+    val stop: String get() = tr("Stop", "중지")
+    val copy: String get() = tr("Copy the report", "보고서 복사")
+    val copied: String get() = tr("Report copied", "보고서를 복사했어요")
+    val share: String get() = tr("Share", "공유")
+    val shareTitle: String get() = tr("GOLOS self-check report", "GOLOS 자체 점검 보고서")
+    val back: String get() = tr("Back", "뒤로")
+    val waiting: String get() = tr("waiting", "대기")
+    val running: String get() = tr("running…", "실행 중…")
+    val busy: String get() = tr("A task is running now. Wait for it to end or stop it, then run the self-check.", "지금 작업이 실행 중이에요. 끝나거나 멈춘 뒤에 자체 점검을 실행해 주세요.")
+    val lastReport: String get() = tr("Last report", "마지막 보고서")
+
+    fun previousStop(s: Scenario): String = tr(
+        "The last self-check stopped without finishing at ${s.code} (the app closed). It is in the next report.",
+        "지난 자체 점검이 ${s.code}에서 끝나지 못했어요 (앱이 닫혔어요). 다음 보고서에 적혀요.",
+    )
+
+    /** A scenario's row for TalkBack: its code, title, status and time. */
+    fun row(s: Scenario, r: ScenarioResult?, current: Boolean): String = when {
+        r != null -> "${s.code} ${s.title}: ${r.mark.sign} ${SelfCheckReport.seconds(r.ms)}. ${r.summary}"
+        current -> "${s.code} ${s.title}: $running"
+        else -> "${s.code} ${s.title}: $waiting"
+    }
+}

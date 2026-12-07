@@ -481,6 +481,7 @@ fun SettingsScreen(
                 // GOLOS K36: the first-run setup again, step by step.
                 SubRow(tr("Setup wizard", "설정 마법사"), tr("Model, voice, accessibility service, permissions, a spoken check", "모델, 음성, 접근성 서비스, 권한, 음성 확인"), onClick = onOpenSetup, first = true)
                 DiagnosticsEntry() // GOLOS K23: "Check model and voice"
+                SelfCheckEntry() // GOLOS K49: "Self-check"
                 SubRow(tr("Usage", "사용량"), tr("Requests and tokens of the cloud providers", "클라우드 제공자의 요청과 토큰"), onClick = onOpenUsage)
             }
 
