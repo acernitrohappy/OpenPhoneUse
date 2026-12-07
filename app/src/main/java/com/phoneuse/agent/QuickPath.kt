@@ -373,6 +373,17 @@ internal class QuickPath(
             screen = tool("get_screen", JsonObject(emptyMap()), null).screen ?: break
             watch.seen("get_screen", "", screen)
         }
+        // Telegram reopens where it was left (a chat, a group's topics): back to the chat list first, a few times at most.
+        var backs = 0
+        while (backs < BACK_LOOKS && !MessengerGuard.chatOpen(watch.task, screen) &&
+            MessengerGuard.isTelegram(screen.packageName) && MessengerGuard.insideChat(screen)
+        ) {
+            backs++
+            tool("press_key", buildJsonObject { put("key", "back") }, tr("Back to the chat list", "채팅 목록으로"))
+            tool("wait", buildJsonObject { put("ms", RESULT_WAIT_MS) }, null)
+            screen = tool("get_screen", JsonObject(emptyMap()), null).screen ?: break
+            watch.seen("get_screen", "", screen)
+        }
         if (!MessengerGuard.chatOpen(watch.task, screen)) {
             val search = MessengerGuard.searchButton(screen) ?: return failed(watch.notFoundNote())
             val tapped = step("tap", buildJsonObject { put("index", search) }, tr("Search in Telegram", "텔레그램에서 검색"), screen)
@@ -456,6 +467,7 @@ internal class QuickPath(
         /** K45: how often, and how long apart, Telegram's search results are looked for after the typing. */
         private const val RESULT_LOOKS = 3
         private const val OPEN_LOOKS = 4
+        private const val BACK_LOOKS = 3
         private const val RESULT_WAIT_MS = 700
 
         private val TRACE: java.util.logging.Logger = java.util.logging.Logger.getLogger("PU_TRACE")

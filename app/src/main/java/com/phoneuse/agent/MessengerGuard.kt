@@ -143,6 +143,7 @@ object MessengerGuard {
         "поиск", "искать", "search", "назад", "back", "navigate up", "перейти вверх", "закрыть", "close", "отмена", "cancel",
         "очистить", "clear", "пошук", "търсене",
     )
+    private val BACK = setOf("назад", "back", "navigate up", "перейти вверх")
     private val SEARCH = setOf("поиск", "искать", "search", "пошук", "търсене")
 
     /** The name a screen element goes by: its full label, else its text or content description. */
@@ -173,6 +174,11 @@ object MessengerGuard {
     /** The search box (editable, named or hinted as search), or null. */
     fun searchField(screen: CompressedScreen): Int? = screen.elements.entries.firstOrNull { (i, n) -> n.editable && isSearch(screen, i, n) }?.key
         ?: screen.elements.entries.singleOrNull { it.value.editable }?.key
+
+    /** Telegram reopened inside a chat, a group or its topics (a back arrow or a message field): not the chat list. */
+    fun insideChat(screen: CompressedScreen): Boolean = composer(screen) != null || screen.elements.entries.any { (i, n) ->
+        !n.editable && listOfNotNull(labelOf(screen, i), n.contentDescription).any { norm(it) in BACK }
+    }
 
     /** The search button of the chat list, or null. */
     fun searchButton(screen: CompressedScreen): Int? = screen.elements.entries.firstOrNull { (i, n) ->
