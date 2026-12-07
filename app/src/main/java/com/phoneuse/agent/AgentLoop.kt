@@ -323,6 +323,21 @@ class AgentLoop(
         // in circles stops the run. A word from the user mid-run may change the task: it is then an ordinary run.
         var goal = GoalGuard.parse(message)
         var circling = GoalGuard.Circling(oneGoal = goal != null)
+        // K45: a send in a messenger touches only the recipient's chat (never folder tabs or other chats on the way),
+        // stops after two such touches, and is never reported done when that chat was not found.
+        val messenger = MessengerGuard.parse(message)?.let { MessengerGuard.Watch(it) }
+        val sendsBefore = executor.sendsConfirmed
+
+        /**
+         * K45: the end of a send task that claims success while the recipient's chat never opened, no notification
+         * reply went and no send was confirmed on a card: an honest «не нашёл», whatever the model says. Else null.
+         */
+        fun unbackedSend(): AgentEvent.Finished? {
+            val m = messenger ?: return null
+            if (!m.unbacked() || executor.sendsConfirmed != sendsBefore) return null
+            if (TRACE_ON) TRACE.info("messenger guard: success claimed, the chat never opened")
+            return AgentEvent.Finished("", false, TaskStatus.FAILED, m.notFoundNote())
+        }
 
         /** The end of a run the code stopped ([note] says why): PARTIAL when something went through, else FAILED. */
         fun stopped(note: String, why: String): AgentEvent.Finished {
@@ -527,6 +542,8 @@ class AgentLoop(
                     input += InputItem.AssistantText(text)
                     continue
                 }
+                // K45: words after the run acted (not a question before it began) claiming a send whose chat never opened.
+                if (evidence.actions > 0) unbackedSend()?.let { emit(it); return }
                 // K42: words instead of a tool call that the check did not confirm as the answer.
                 val done = finished(text, success = true, stay = false)
                 if (done.status != TaskStatus.COMPLETED) fault = ModelFault.NO_TOOL_CALL
@@ -584,6 +601,22 @@ class AgentLoop(
                     addOutput(InputItem.FunctionOutput(call.callId, refusal), null)
                     continue
                 }
+                when (val verdict = messenger?.check(call.name, parseArgs(call), current)) {
+                    is MessengerGuard.Verdict.Block -> {
+                        if (TRACE_ON) TRACE.info("step=$step messenger guard refused=${call.name} args=${call.argumentsJson.take(300)}")
+                        input += call
+                        addOutput(InputItem.FunctionOutput(call.callId, verdict.reason), null)
+                        continue
+                    }
+                    is MessengerGuard.Verdict.Stop -> {
+                        if (TRACE_ON) TRACE.info("step=$step messenger guard stopped the run")
+                        fault = ModelFault.CIRCLING
+                        reportTimings()
+                        emit(AgentEvent.Finished("", false, TaskStatus.FAILED, verdict.note))
+                        return
+                    }
+                    else -> Unit
+                }
                 if (call.name !in QUIET_TOOLS) emit(AgentEvent.Acting(description))
                 if (call.name in USER_TOOLS) emit(AgentEvent.Status(TaskStatus.WAITING_USER))
 
@@ -618,6 +651,7 @@ class AgentLoop(
                 result.screenshot?.let { addImage(input, it) }
                 result.screen?.let { current = it; evidence.screen = it }
                 repeats.record(call, result.output, screenBefore, result.screen)
+                messenger?.seen(call.name, result.output, result.screen)
                 val wentThrough = !RepeatGuard.failed(call.name, result.output, screenBefore, result.screen)
                 when (call.name) {
                     in TIP_ACTIONS -> {
@@ -668,6 +702,8 @@ class AgentLoop(
                         continue
                     }
                     reportTimings()
+                    // K45: a send whose recipient's chat never opened is not done, whatever the model says.
+                    if (result.finishedOk) unbackedSend()?.let { emit(it); return }
                     // The model's stay_in_app is not taken on its word: a game it finished or a form it filled is
                     // not something the user stays to watch, so after working in an app only live media or a call keeps it.
                     val stayHonoured = result.stayInApp && (!worked || executor.playingOrInCall())

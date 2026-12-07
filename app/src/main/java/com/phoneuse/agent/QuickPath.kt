@@ -7,6 +7,7 @@ import com.phoneuse.model.InputItem
 import com.phoneuse.phone.AlarmTool
 import com.phoneuse.risk.BankAppPolicy
 import com.phoneuse.risk.SystemSwitch
+import com.phoneuse.screen.CompressedScreen
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -55,6 +56,7 @@ internal class QuickPath(
         is QuickIntent.Call -> if (intent.number) listOf("call") else listOf("call", "find_contact")
         is QuickIntent.Flashlight -> listOf("flashlight")
         is QuickIntent.Volume -> if (intent.delta != null) listOf("set_volume", "device_status") else listOf("set_volume")
+        is QuickIntent.SendSelf -> listOf("open_app", "tap", "type_text", "get_screen")
     }
 
     private fun has(tool: String): Boolean = tool !in executor.unavailable && executor.specs.any { it.name == tool }
@@ -69,16 +71,17 @@ internal class QuickPath(
         is QuickIntent.Call -> call(intent)
         is QuickIntent.Flashlight -> flashlight(intent.on)
         is QuickIntent.Volume -> volume(intent)
+        is QuickIntent.SendSelf -> sendSelf(intent.text)
     }
 
     // ---- the tools -------------------------------------------------------------------------------------------------
 
     /** Runs [name] with [args] through the executor, as the model's call would, and logs it like the loop (PU_TRACE). */
-    private suspend fun FlowCollector<AgentEvent>.tool(name: String, args: JsonObject, shown: String?): ToolResult {
+    private suspend fun FlowCollector<AgentEvent>.tool(name: String, args: JsonObject, shown: String?, screen: CompressedScreen? = null): ToolResult {
         if (name in ToolExecutor.DEVICE_TOOLS) emit(AgentEvent.DeviceUse)
         shown?.let { emit(AgentEvent.Acting("⚡ $it")) }
         val call = InputItem.FunctionCall("quick${seq++}", name, args.toString())
-        val result = executor.execute(call, null)
+        val result = executor.execute(call, screen)
         if (TRACE_ON) TRACE.info("step=0 call=$name args=${call.argumentsJson.take(300)} -> ${result.output.take(1500).replace('\n', '|')}")
         result.card?.let { emit(AgentEvent.Card(it)) }
         return result
@@ -324,6 +327,95 @@ internal class QuickPath(
         )
     }
 
+    // ---- K45: a note to oneself in Telegram -------------------------------------------------------------------------
+
+    /**
+     * [text] to the user's own «Избранное» / «Saved Messages»: Telegram is opened, the chat is found by Telegram's own
+     * search by its title (never by tapping through the chat list or the folder tabs), the text is typed in the message
+     * field and the send button is tapped, which asks on its SEND card (RiskGuard: a messenger's send button is always a
+     * strong SEND). Every step is checked by [MessengerGuard.Watch] as a model's would be. Not found: an honest «не
+     * нашёл», nothing sent. Done only when the chat shows the text after the send.
+     */
+    private suspend fun FlowCollector<AgentEvent>.sendSelf(text: String): AgentEvent.Finished? {
+        val watch = MessengerGuard.Watch(MessengerGuard.Task.self())
+        val shown = watch.task.shown
+        val apps = try {
+            executor.installedApps()
+        } catch (e: ServiceUnavailableException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        val app = apps.firstOrNull { MessengerGuard.isTelegram(it.packageName) }
+            ?: return failed(tr("Telegram is not installed on this phone. Nothing was sent.", "이 휴대폰에 텔레그램이 없어요. 아무것도 보내지 않았어요."))
+        val opened = tool("open_app", buildJsonObject { put("package", app.packageName); put("name", app.label) }, tr("Open app: ${app.label}", "앱 열기: ${app.label}"))
+        ending(opened.output, tr("Opening «${app.label}»", "«${app.label}» 열기"))?.let { return it }
+        evidence.action(tr("Open app: ${app.label}", "앱 열기: ${app.label}"), !opened.output.startsWith("ERROR"))
+        evidence.opened(app.label, app.packageName)
+        var screen = opened.screen ?: return failed(watch.notFoundNote())
+        watch.seen("open_app", opened.output, screen)
+
+        /** One touch or field step on [screen], judged by the guard first; null when it did not go through. */
+        suspend fun FlowCollector<AgentEvent>.step(name: String, args: JsonObject, label: String?, on: CompressedScreen): ToolResult? {
+            if (watch.check(name, args, on) != MessengerGuard.Verdict.Allow) return null
+            val r = tool(name, args, label, on)
+            watch.seen(name, r.output, r.screen)
+            return r
+        }
+
+        if (!MessengerGuard.chatOpen(watch.task, screen)) {
+            val search = MessengerGuard.searchButton(screen) ?: return failed(watch.notFoundNote())
+            val tapped = step("tap", buildJsonObject { put("index", search) }, tr("Search in Telegram", "텔레그램에서 검색"), screen)
+                ?: return failed(watch.notFoundNote())
+            ending(tapped.output, tr("Searching in Telegram", "텔레그램 검색"))?.let { return it }
+            screen = tapped.screen ?: return failed(watch.notFoundNote())
+            val titles = if (Lang.current == AppLanguage.RUSSIAN) MessengerGuard.SELF_TITLES else MessengerGuard.SELF_TITLES.sortedBy { it != "Saved Messages" }
+            var found = false
+            for (title in titles.take(2)) {
+                val field = MessengerGuard.searchField(screen) ?: break
+                val typed = step("type_text", buildJsonObject { put("index", field); put("text", title) }, tr("Search: $title", "검색: $title"), screen) ?: break
+                ending(typed.output, tr("Searching in Telegram", "텔레그램 검색"))?.let { return it }
+                screen = typed.screen ?: break
+                // The results come a moment after the typing.
+                var row = MessengerGuard.row(watch.task, screen)
+                var looks = 0
+                while (row == null && looks < RESULT_LOOKS) {
+                    looks++
+                    tool("wait", buildJsonObject { put("ms", RESULT_WAIT_MS) }, null)
+                    screen = tool("get_screen", JsonObject(emptyMap()), null).screen ?: break
+                    row = MessengerGuard.row(watch.task, screen)
+                }
+                if (row == null) continue
+                val opening = step("tap", buildJsonObject { put("index", row) }, tr("Open chat: $shown", "채팅 열기: $shown"), screen) ?: break
+                ending(opening.output, tr("Opening the chat", "채팅 열기"))?.let { return it }
+                screen = opening.screen ?: break
+                if (MessengerGuard.chatOpen(watch.task, screen)) {
+                    found = true
+                    break
+                }
+            }
+            if (!found) return failed(watch.notFoundNote())
+        }
+        evidence.action(tr("Open chat: $shown", "채팅 열기: $shown"), true)
+        val field = MessengerGuard.composer(screen) ?: return failed(watch.notFoundNote())
+        val typed = tool("type_text", buildJsonObject { put("index", field); put("text", text) }, tr("Type: $text", "입력: $text"), screen)
+        ending(typed.output, tr("Typing the message", "메시지 입력"))?.let { return it }
+        screen = typed.screen ?: return failed(tr("Typed the text, but could not read the chat after it. Nothing was sent.", "입력했지만 채팅을 읽지 못했어요. 아무것도 보내지 않았어요."))
+        val send = MessengerGuard.sendButton(screen)
+            ?: return failed(tr("Typed «$text» in «$shown», but found no send button. Nothing was sent.", "«$shown»에 «$text»을(를) 입력했지만 보내기 버튼을 찾지 못했어요. 아무것도 보내지 않았어요."))
+        // The send button asks on its SEND card: a "no" there sends nothing.
+        val sent = tool("tap", buildJsonObject { put("index", send) }, tr("Send to «$shown»: «$text»", "«$shown»에 보내기: «$text»"), screen)
+        ending(sent.output, tr("Sending", "보내기"))?.let { return it }
+        evidence.tool("tap", sent.output, !sent.output.startsWith("ERROR"))
+        val after = sent.screen
+        val stillTyped = after?.let { s -> MessengerGuard.composer(s)?.let { s.elements[it]?.text?.trim() == text.trim() } } == true
+        return if (after != null && MessengerGuard.chatOpen(watch.task, after) && !stillTyped && after.text.contains(text.trim())) {
+            done(tr("Sent «$text» to «$shown» in Telegram.", "텔레그램 «$shown»에 «$text»을(를) 보냈어요."), stay = true)
+        } else {
+            partial("", tr("Pressed send in «$shown», but could not see the message in the chat. Please look in Telegram.", "«$shown»에서 보내기를 눌렀지만 채팅에서 메시지를 보지 못했어요. 텔레그램에서 확인해 주세요."))
+        }
+    }
+
     private fun clockNow(): AgentEvent.Finished {
         val time = now().format(DateTimeFormatter.ofPattern("H:mm"))
         return done(tr("It is $time.", "지금 ${time}이에요."))
@@ -350,6 +442,10 @@ internal class QuickPath(
         private val LOCKED: String get() = tr("The phone is locked: unlock it for this.", "휴대폰이 잠겨 있어요: 이 일은 잠금을 풀고 해 주세요.")
 
         private const val MAX_OPTIONS = 4
+
+        /** K45: how often, and how long apart, Telegram's search results are looked for after the typing. */
+        private const val RESULT_LOOKS = 3
+        private const val RESULT_WAIT_MS = 700
 
         private val TRACE: java.util.logging.Logger = java.util.logging.Logger.getLogger("PU_TRACE")
     }

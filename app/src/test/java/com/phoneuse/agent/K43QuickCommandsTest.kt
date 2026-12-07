@@ -163,6 +163,7 @@ class K43QuickCommandsTest {
         is QuickIntent.Volume -> i.ringer?.let { "ringer:$it" } ?: i.delta?.let { "volume:" + (if (it > 0) "+" else "") + it } ?: "volume:${i.percent}"
         QuickIntent.Time -> "time"
         QuickIntent.Date -> "date"
+        is QuickIntent.SendSelf -> "self:${i.text}"
     }
 
     private val table = listOf(
@@ -279,6 +280,9 @@ class K43QuickCommandsTest {
         "Глянь эсэмэску от 5553030 и поставь будильник на то время, которое там написано." to "model",
         "Какой там номер у Ольги Котовой? Продиктуй." to "model",
         "Напиши маме, что я буду в семь" to "model",
+        // K45: a note to oneself in Telegram is read by rule; its send still asks on the send button's card.
+        "Отправь в телеграме мне самому слово тест" to "self:тест",
+        "Отправь себе в ватсап тест" to "model",
     )
 
     @Test fun everyPhraseOfTheTableIsReadAsExpected() {
