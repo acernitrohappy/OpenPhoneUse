@@ -1,0 +1,338 @@
+package com.phoneuse.app
+
+import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Debug
+import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import com.phoneuse.BuildConfig
+import com.phoneuse.agent.AgentEvent
+import com.phoneuse.agent.AgentLoop
+import com.phoneuse.agent.PlanModule
+import com.phoneuse.agent.ReplyModule
+import com.phoneuse.agent.SteeringQueue
+import com.phoneuse.agent.TaskStatus
+import com.phoneuse.agent.ToolExecutor
+import com.phoneuse.agent.UserGate
+import com.phoneuse.agent.UserModule
+import com.phoneuse.crash.CrashJournal
+import com.phoneuse.diagnostics.AccessState
+import com.phoneuse.diagnostics.Diagnostics
+import com.phoneuse.diagnostics.JournalEntry
+import com.phoneuse.diagnostics.MeasuringModel
+import com.phoneuse.diagnostics.ModelSandbox
+import com.phoneuse.diagnostics.PhoneInfo
+import com.phoneuse.diagnostics.SandboxDevice
+import com.phoneuse.diagnostics.Scenario
+import com.phoneuse.diagnostics.ScenarioResult
+import com.phoneuse.diagnostics.SelfCheck
+import com.phoneuse.diagnostics.SelfCheckReport
+import com.phoneuse.diagnostics.SelfCheckText
+import com.phoneuse.diagnostics.WindowLine
+import com.phoneuse.model.PromptStyle
+import com.phoneuse.model.local.LocalModel
+import com.phoneuse.phone.PhoneUseNotificationListener
+import com.phoneuse.risk.RiskCategory
+import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.ui.MainActivity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+
+/** What the self-check screen shows. */
+data class SelfCheckUi(
+    val running: Boolean = false,
+    val current: Scenario? = null,
+    val results: List<ScenarioResult> = emptyList(),
+    /** The last report's text (this run's, or the one kept from an earlier run). */
+    val report: String? = null,
+    val note: String? = null,
+)
+
+/**
+ * GOLOS K49 «Самопроверка» on the phone: [SelfCheck] with the real parts, run in the app's own scope (the screen may
+ * go to the background while Settings and Telegram are in front). While it runs, the run overlay is up: the user's
+ * touches are blocked and its Stop button stops the check. At the end touches are given back, the overlay goes and
+ * GOLOS comes to the front again.
+ *
+ * Kept on the phone only: the last report (filesDir/[REPORT_FILE]) and the scenario running now
+ * (filesDir/[STEP_FILE], cleared at the end), which tells the next start where a check the app did not survive
+ * stopped. Nothing is sent: the report leaves the phone only through the share sheet, on the user's press.
+ */
+object SelfCheckSession {
+    private const val TAG = "PhoneUse"
+    const val REPORT_FILE = "selfcheck_report.txt"
+    const val STEP_FILE = "selfcheck_step.txt"
+
+    /** The overlay's dock keeps a draft per conversation; the self-check has none, so it gets its own number. */
+    private const val OVERLAY_ID = -49L
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _state = MutableStateFlow(SelfCheckUi())
+    val state: StateFlow<SelfCheckUi> = _state.asStateFlow()
+
+    @Volatile private var job: Job? = null
+
+    /** Reads the last report and an unfinished check's step, when the screen opens (not while a check runs). */
+    fun load(context: Context) {
+        if (job?.isActive == true) return
+        val dir = context.applicationContext.filesDir
+        val text = runCatching { File(dir, REPORT_FILE).takeIf { it.isFile }?.readText() }.getOrNull()
+        val stopped = previousStop(context)
+        _state.value = SelfCheckUi(report = text ?: _state.value.report, note = stopped?.let(SelfCheckText::previousStop))
+    }
+
+    private fun previousStop(context: Context): Scenario? {
+        val f = File(context.applicationContext.filesDir, STEP_FILE)
+        if (!f.isFile) return null
+        val name = runCatching { f.readText().trim() }.getOrNull() ?: return null
+        return Scenario.entries.firstOrNull { it.name == name }
+    }
+
+    fun stop() {
+        job?.cancel()
+    }
+
+    fun start(context: Context) {
+        val app = context.applicationContext
+        if (job?.isActive == true) return
+        // The model and the screen are the task's: one at a time.
+        if (AppGraph.runner.running.value) {
+            _state.update { it.copy(note = SelfCheckText.busy) }
+            return
+        }
+        val previous = previousStop(app)
+        val stepFile = File(app.filesDir, STEP_FILE)
+        _state.value = SelfCheckUi(running = true, report = null, note = null)
+        val check = create(app)
+        job = scope.launch {
+            val overlay = OverlaySession(onStop = { stop() }, onSteer = { false })
+            val results = ArrayList<ScenarioResult>()
+            var report: SelfCheckReport? = null
+            try {
+                val engaged = overlay.engage(OVERLAY_ID, SelfCheckText.title)
+                if (!engaged) Log.w(TAG, "self-check: no overlay (the accessibility service is off)")
+                report = check.run(
+                    previousStop = previous,
+                    onStart = { s ->
+                        runCatching { stepFile.writeText(s.name) }
+                        _state.update { it.copy(current = s) }
+                        overlay.addLine("${s.code} · ${s.title}")
+                    },
+                    onResult = { r ->
+                        synchronized(results) { results += r }
+                        _state.update { it.copy(results = it.results + r) }
+                        overlay.addLine("${r.scenario.code} ${r.mark.sign} ${r.summary}")
+                    },
+                )
+            } catch (e: CancellationException) {
+                report = check.report(synchronized(results) { results.toList() }, stopped = true, previousStop = previous)
+                throw e
+            } catch (t: Throwable) {
+                com.phoneuse.crash.CrashJournal.record("selfcheck", t)
+                report = check.report(synchronized(results) { results.toList() }, stopped = true, previousStop = previous)
+            } finally {
+                withContext(NonCancellable) {
+                    runCatching { overlay.releaseNow() }
+                    runCatching { stepFile.delete() }
+                    val text = report?.text()
+                    if (text != null) runCatching { File(app.filesDir, REPORT_FILE).writeText(text) }
+                    _state.update { it.copy(running = false, current = null, report = text ?: it.report) }
+                    returnToApp(app)
+                }
+            }
+        }
+    }
+
+    /** GOLOS in front again (Settings or Telegram was): the self-check screen is still open over Settings. */
+    private fun returnToApp(app: Context) {
+        val from: Context = PhoneUseAccessibilityService.instance ?: app
+        runCatching {
+            from.startActivity(
+                Intent(from, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        }.onFailure { Log.w(TAG, "self-check: could not bring GOLOS back", it) }
+    }
+
+    private fun create(app: Context): SelfCheck {
+        val model: (suspend () -> ScenarioResult)? = if (LocalModel.isInstalled(app)) suspend { sandbox(app) } else null
+        return create(app, model)
+    }
+
+    private fun create(app: Context, model: (suspend () -> ScenarioResult)?): SelfCheck = SelfCheck(
+        appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+        phone = { phone() },
+        access = { access(app) },
+        device = LiveDeviceController,
+        settingsPackage = { settingsPackage(app) },
+        model = model,
+        journal = { journal() },
+        windows = { windows() },
+    )
+
+    // ---- the parts -------------------------------------------------------------------------------------------------
+
+    private fun phone(): PhoneInfo {
+        val skins = listOfNotNull(
+            prop("ro.build.version.oplusrom")?.let { "ColorOS $it" } ?: prop("ro.build.version.opporom")?.let { "ColorOS $it" },
+            prop("ro.build.version.realmeui")?.let { "realme UI $it" },
+            prop("ro.miui.ui.version.name")?.let { "MIUI $it" },
+            prop("ro.build.version.oneui")?.let { "One UI $it" },
+            prop("ro.build.version.emui"),
+        )
+        return PhoneInfo(
+            manufacturer = Build.MANUFACTURER.orEmpty(),
+            model = Build.MODEL.orEmpty(),
+            android = Build.VERSION.RELEASE.orEmpty(),
+            sdk = Build.VERSION.SDK_INT,
+            skin = skins.joinToString(" · ").ifEmpty { null },
+            build = Build.DISPLAY,
+        )
+    }
+
+    /** A system property by reflection (android.os.SystemProperties is hidden), or null. */
+    private fun prop(name: String): String? = runCatching {
+        val c = Class.forName("android.os.SystemProperties")
+        (c.getMethod("get", String::class.java).invoke(null, name) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
+    private fun access(app: Context): AccessState {
+        val service = PhoneUseAccessibilityService.instance
+        val connected = service != null && PhoneUseAccessibilityService.connected.value && service.isConnectionLive()
+        val enabled = connected || runCatching {
+            val list = Settings.Secure.getString(app.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            list.split(':').any { it.startsWith(app.packageName + "/") }
+        }.getOrDefault(false)
+        return AccessState(
+            accessibilityOn = enabled,
+            accessibilityConnected = connected,
+            notificationAccess = runCatching { PhoneUseNotificationListener.enabled(app) }.getOrDefault(false),
+            postNotifications = app.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true,
+            microphone = app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+            batteryUnrestricted = app.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(app.packageName) == true,
+        )
+    }
+
+    private fun settingsPackage(app: Context): String? = runCatching {
+        app.packageManager.resolveActivity(Intent(Settings.ACTION_SETTINGS), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+    }.getOrNull() ?: "com.android.settings"
+
+    private fun journal(): List<JournalEntry> =
+        CrashJournal.current?.entries().orEmpty().map { JournalEntry(it.at, it.kind, it.where, it.error) }
+
+    /** The windows as the system lists them now (our overlay left out): type, package, nodes. */
+    private fun windows(): List<WindowLine>? {
+        val service = PhoneUseAccessibilityService.instance ?: return null
+        return runCatching {
+            service.windows.filter { it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }.map { w ->
+                val root = w.root
+                WindowLine(typeName(w.type), root?.packageName?.toString(), root?.let { nodeCount(it) } ?: 0)
+            }
+        }.getOrNull()
+    }
+
+    private fun typeName(type: Int): String = when (type) {
+        AccessibilityWindowInfo.TYPE_APPLICATION -> "app"
+        AccessibilityWindowInfo.TYPE_SYSTEM -> "system"
+        AccessibilityWindowInfo.TYPE_INPUT_METHOD -> "keyboard"
+        AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER -> "divider"
+        else -> "type$type"
+    }
+
+    /** Nodes under [root], at most [MAX_NODES]. */
+    private fun nodeCount(root: AccessibilityNodeInfo): Int {
+        var n = 0
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty() && n < MAX_NODES) {
+            val node = queue.removeFirst()
+            n++
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+        }
+        return n
+    }
+
+    private const val MAX_NODES = 5000
+
+    // ---- S5: the local model in the sandbox ------------------------------------------------------------------------
+
+    /** Refuses every card and question: in the sandbox nobody answers and nothing may be confirmed. */
+    private object SandboxGate : UserGate {
+        override suspend fun confirm(category: RiskCategory, summary: String): Boolean = false
+        override suspend fun ask(question: String, options: List<String>): String = ""
+        override suspend fun handToUser(reason: String) = Unit
+    }
+
+    private fun rssMb(): Long? = runCatching { Diagnostics.rssMb(File("/proc/self/status").readText()) }.getOrNull()
+
+    /**
+     * The agent's own loop with the local model, on [SandboxDevice] only: the executor gets no phone, files, messages,
+     * memory or connectors, and its tools are only the screen's, the questions (refused by [SandboxGate]), finish and
+     * the plan. So every tap, text and key goes to the sandbox, and nothing can reach the phone or leave it.
+     */
+    private suspend fun sandbox(app: Context): ScenarioResult {
+        val started = SystemClock.elapsedRealtime()
+        val measuring = MeasuringModel(LocalModel.client(app, screenshots = false))
+        val device = SandboxDevice()
+        val executor = ToolExecutor(
+            device, SandboxGate, null,
+            trustUserAuthorized = false,
+            screenshots = false,
+            registry = { d -> listOf(d.screen, UserModule(d.gate), ReplyModule(), PlanModule()) },
+        )
+        val loop = AgentLoop(
+            measuring, executor, SteeringQueue(),
+            maxSteps = ModelSandbox.MAX_STEPS,
+            checkResults = false,
+            promptStyle = PromptStyle.COMPACT,
+        )
+        var answer: String? = null
+        var failure: String? = null
+        val (done, peak) = ModelSandbox.withPeak(::rssMb) {
+            withTimeoutOrNull(ModelSandbox.LIMIT_MS) {
+                loop.run(emptyList(), ModelSandbox.GOAL, observeFirst = true).collect { e ->
+                    when (e) {
+                        is AgentEvent.Finished ->
+                            if (e.status == TaskStatus.FAILED) failure = e.note ?: e.summary else answer = listOfNotNull(e.summary, e.note).joinToString(" ")
+                        is AgentEvent.Failed -> failure = e.message
+                        else -> Unit
+                    }
+                }
+                true
+            }
+        }
+        val pss = runCatching { Debug.getPss() / 1024 }.getOrNull()
+        val outcome = ModelSandbox.Outcome(
+            steps = measuring.steps,
+            answer = answer,
+            failure = failure,
+            timedOut = done == null,
+            actions = device.actions,
+            contextTokens = measuring.contextTokens,
+            memoryPeakMb = peak,
+            pssMb = pss,
+            backend = LocalModel.lastBackend,
+        )
+        return ModelSandbox.result(outcome, SystemClock.elapsedRealtime() - started)
+    }
+}
