@@ -229,6 +229,14 @@ class ToolExecutor(
     /** The package the last open_app launched (GOLOS K35: whether a one-goal request reached its app). */
     val lastLaunched: String? get() = launchedPackage
 
+    /**
+     * GOLOS K45: screen steps the user confirmed on a SEND card (a count; a run compares it with its start). A send task
+     * whose chat was never seen open is reported as not found only when none was confirmed in the run: else something
+     * may have gone, and the result check decides.
+     */
+    var sendsConfirmed = 0
+        private set
+
     /** The launcher name of [pkg], or null (GOLOS K35: the app the user named). */
     suspend fun labelOf(pkg: String): String? = launcherLabel(pkg)
 
@@ -868,6 +876,7 @@ class ToolExecutor(
     private suspend fun confirmOnScreen(before: CompressedScreen, category: RiskCategory, summary: String): Boolean {
         val session = device.interruptions()
         if (!confirming.confirm(category, summary)) return false
+        if (category == RiskCategory.SEND) sendsConfirmed++
         if (device.interruptions() != session) throw ScreenInterruptedException()
         val now = requireVisible(readNow(), freshCapture = true)
         if (now.packageName != before.packageName) throw StaleTarget(now)

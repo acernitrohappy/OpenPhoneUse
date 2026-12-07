@@ -12,7 +12,10 @@ package com.phoneuse.agent
  * - read the new messages (WhatsApp, Telegram, mail, SMS or all) through read_messages (K38);
  * - call a contact or a number (the CALL card always asks, button only);
  * - the flashlight and the volume (tools that ask nothing and are undone by the opposite call);
- * - the time and the date.
+ * - the time and the date;
+ * - K45: a note to the user's own Telegram «Избранное» / «Saved Messages» («отправь в телеграме мне самому слово тест»,
+ *   «сохрани в избранное …», «send myself … on telegram»): [SendSelf]. The recipient is fixed by the rule, never a
+ *   name from the screen; the text still goes only through the send button's SEND card.
  *
  * Russian first, English too; spoken forms, fillers («слушай», «пожалуйста») and a few recognition slips. Anything
  * else is left to the model ([parse] returns null): a negation («не ставь будильник»), a correction mid-phrase («в семь…
@@ -48,6 +51,9 @@ sealed interface QuickIntent {
 
     data object Date : QuickIntent
 
+    /** K45: [text] to the user's own Saved Messages («Избранное») in [app] (only "telegram" for now). */
+    data class SendSelf(val text: String, val app: String = "telegram") : QuickIntent
+
     companion object {
         /** The request in [message], or null: leave it to the model. */
         fun parse(message: String): QuickIntent? = QuickParser.parse(message)
@@ -65,9 +71,12 @@ internal object QuickParser {
 
     fun parse(message: String): QuickIntent? {
         val raw = message.trim()
-        if (raw.isEmpty() || raw.length > MAX_CHARS) return null
+        if (raw.isEmpty() || raw.length > MAX_SELF_CHARS) return null
         // A correction mid-phrase («в семь… а, нет, в восемь»): the model decides which part counts.
         if ('…' in raw || "..." in raw) return null
+        // K45: a note to oneself is a send with a fixed recipient; read before the sends the rules leave to the model.
+        self(raw)?.let { return it }
+        if (raw.length > MAX_CHARS) return null
         val t = strip(norm(raw))
         if (t.isEmpty()) return null
         if (CORRECTION.containsMatchIn(t) || NEGATION.containsMatchIn(t) || FORBIDDEN.containsMatchIn(t)) return null
@@ -106,7 +115,10 @@ internal object QuickParser {
     /** «не ставь», «не надо», «don't»: never done by rule. */
     private val NEGATION = re("$B(?:не|нельзя|никогда|никому|don't|dont|do\\s+not|never|not|no)$E")
 
-    /** Sends, payments, deletions, cancelling: only the model and its cards (the owner's rule for K43). */
+    /**
+     * Sends, payments, deletions, cancelling: only the model and its cards (the owner's rule for K43). K45's note to oneself
+     * ([self]) is read before this, and its send still asks on the send button's card.
+     */
     private val FORBIDDEN = re(
         "$B(?:напиш[а-я]*|написать|отправ[а-я]*|пошли|послать|перешли[а-я]*|переслать|ответь[а-я]*|ответить|черкни|" +
             "передай|сообщи|оплат[а-я]*|заплати|переведи|перевести|купи|закажи|удали[а-я]*|удалить|сотри|стереть|очисти|" +
@@ -435,6 +447,83 @@ internal object QuickParser {
     }
 
     private const val MAX_NAMES = 8
+
+    // ---- K45: a note to oneself in Telegram ---------------------------------------------------------------------
+
+    private const val SELF_VERB =
+        "(?:отправь(?:те)?|отправить|напиши(?:те)?|написать|пошли(?:те)?|скинь(?:те)?|сохрани(?:те)?|запиши(?:те)?|send|write|save|text)"
+
+    /** The user as the recipient: «мне самому», «себе», «в избранное», «saved messages», «myself». */
+    private const val SELF_WHO =
+        "(?:мне\\s+самому|мне\\s+самой|самому\\s+себе|самой\\s+себе|себе\\s+самому|себе\\s+самой|себе|" +
+            "в\\s+избранное|в\\s+сохраненные(?:\\s+сообщения)?|избранное|" +
+            "(?:to\\s+)?(?:my\\s+)?saved\\s+messages|(?:to\\s+)?myself|to\\s+me|me)"
+
+    /** Saved Messages only exists in Telegram: «в избранное» and «saved messages» name it alone. */
+    private val SELF_TELEGRAM_ONLY = re("$B(?:избранное|сохраненные|saved\\s+messages)$E")
+
+    private const val SELF_APP =
+        "(?:(?:в|во|по|через|на|in|on|via|to)\\s+)?(?:телеграм[а-я]*|телеграмм[а-я]*|телег[аеиу]|telegram)"
+
+    private const val SELF_OBJECT =
+        "(?:слово|текст|сообщение|заметку|запись|фразу|напоминание|the\\s+word|the\\s+text|a\\s+note|note|a\\s+message|message|word)"
+
+    private val SELF_LEAD = re("^(?:(?:слушай|послушай|ну|окей|ок|голос|пожалуйста|давай|please|hey|ok|okay)[\\s,]+)*")
+    private val SELF_START = re("^$SELF_VERB(?=\\s)")
+    private val SELF_TOKEN = re("^\\s*[,:]?\\s*(?:($SELF_WHO)|($SELF_APP)|($SELF_OBJECT))$E")
+    private val SELF_TAIL = re("\\s*[,]?\\s+(?:($SELF_WHO)|($SELF_APP))\\s*$")
+    private val OTHER_MESSENGER = re("$B(?:ватсап[а-я]*|вацап[а-я]*|вотсап[а-я]*|whatsapp|вайбер[а-я]*|viber|смс|sms|почт[а-я]*|mail)$E")
+
+    /**
+     * K45: «отправь в телеграме мне самому слово тест», «сохрани себе в телеграм: купить хлеб», «запиши заметку себе в
+     * телеграм …», «send myself test on telegram», «save to saved messages …» → [QuickIntent.SendSelf] with the text as
+     * the user said it (case kept). The words before the text must hold the verb, the user as the recipient and
+     * Telegram (or «избранное» / «saved messages», Telegram's own), in any order; another messenger, a negation or a
+     * correction there leaves it to the model.
+     */
+    fun self(raw: String): QuickIntent.SendSelf? {
+        val text = raw.trim()
+        if (text.isEmpty() || text.length > MAX_SELF_CHARS) return null
+        // The same length as [text], so a position in it is a position in what the user typed.
+        val low = text.lowercase().replace('ё', 'е')
+        if (low.length != text.length) return null
+        var at = SELF_LEAD.find(low)?.range?.last?.plus(1) ?: 0
+        val verb = SELF_START.find(low.substring(at)) ?: return null
+        at += verb.range.last + 1
+        var who = false
+        var app = false
+        while (true) {
+            val m = SELF_TOKEN.find(low.substring(at)) ?: break
+            if (m.value.isBlank()) break
+            when {
+                m.groupValues[1].isNotEmpty() -> {
+                    who = true
+                    if (SELF_TELEGRAM_ONLY.containsMatchIn(m.groupValues[1])) app = true
+                }
+                m.groupValues[2].isNotEmpty() -> app = true
+            }
+            at += m.range.last + 1
+        }
+        var body = text.substring(at)
+        // «отправь себе тест в телеграм»: Telegram or the recipient said after the text.
+        while (true) {
+            val m = SELF_TAIL.find(body.lowercase().replace('ё', 'е')) ?: break
+            if (m.groupValues[1].isNotEmpty()) {
+                who = true
+                if (SELF_TELEGRAM_ONLY.containsMatchIn(m.groupValues[1])) app = true
+            } else {
+                app = true
+            }
+            body = body.substring(0, m.range.first)
+        }
+        body = body.trim().trimStart(':', ',', '-', '—').trim().removeSurrounding("«", "»").removeSurrounding("\"").trim().trimEnd('.', '!').trim()
+        if (!who || !app || body.isEmpty()) return null
+        val head = low.substring(0, minOf(at, low.length))
+        if (NEGATION.containsMatchIn(head) || CORRECTION.containsMatchIn(head) || OTHER_MESSENGER.containsMatchIn(head)) return null
+        return QuickIntent.SendSelf(body)
+    }
+
+    private const val MAX_SELF_CHARS = 500
 
     // ---- open an app --------------------------------------------------------------------------------------------------
 

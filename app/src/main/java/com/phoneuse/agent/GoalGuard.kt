@@ -17,6 +17,10 @@ import com.phoneuse.screen.CompressedScreen
  * Circling ([Circling]) adds to K24's limits (two repeats of a failed action, 30 steps), it does not repeat them: an
  * open of the app that is already in front after this run opened it, three touches in a row that changed nothing on
  * the screen, and, for a one-goal request, more than [ONE_GOAL_STEPS] model steps.
+ *
+ * K45: a send in a messenger has its own goal guard, [MessengerGuard]: only the recipient's chat may be touched on the
+ * way (no folder tabs, no other chats), two wrong touches in a row stop the run, and a send whose chat never opened is
+ * never reported as done.
  */
 object GoalGuard {
     /** Model steps a one-goal request may take. */
