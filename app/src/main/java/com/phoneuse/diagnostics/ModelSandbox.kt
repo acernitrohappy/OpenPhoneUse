@@ -340,9 +340,13 @@ class SandboxDevice : DeviceController {
 
     override suspend fun snapshot(): ScreenSnapshot = render(current)
 
-    override suspend fun screenshot(): ByteArray? = null
+    /**
+     * A blank picture, never the phone's screen: with null the executor takes the screen for a protected app
+     * (FLAG_SECURE) and withholds it, and the model gives up («the app blocks screenshots»). Field check 0.6.10.
+     */
+    override suspend fun screenshot(): ByteArray? = BLANK.copyOf()
 
-    override suspend fun canCaptureScreen(): Boolean = false
+    override suspend fun canCaptureScreen(): Boolean = true
 
     override suspend fun tap(x: Int, y: Int): Boolean {
         actions++
@@ -457,6 +461,9 @@ class SandboxDevice : DeviceController {
 
     companion object {
         const val PACKAGE = "golos.sandbox.settings"
+
+        /** An 8×8 white PNG: the sandbox's «screenshot», made in code, nothing from the phone. */
+        val BLANK: ByteArray = byteArrayOf(-119,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,8,0,0,0,8,8,2,0,0,0,75,109,41,-36,0,0,0,15,73,68,65,84,120,-100,99,-8,-113,3,48,12,45,9,0,-70,30,-65,65,48,-109,10,-4,0,0,0,0,73,69,78,68,-82,66,96,-126)
         const val LABEL = "Настройки"
         const val WIDTH = 1080
         const val HEIGHT = 2400

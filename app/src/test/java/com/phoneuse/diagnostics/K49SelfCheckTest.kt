@@ -265,7 +265,8 @@ class K49SelfCheckTest {
         device.globalAction(GlobalAction.BACK)
         assertEquals(listOf(SandboxDevice.MAIN, SandboxDevice.ABOUT, SandboxDevice.VERSION, SandboxDevice.ABOUT), device.visited)
         assertEquals(3, device.actions)
-        assertEquals(null, device.screenshot())
+        // A fixed blank picture made in code, never the phone's screen.
+        assertTrue(device.screenshot()!!.contentEquals(SandboxDevice.BLANK))
     }
 
     @Test
