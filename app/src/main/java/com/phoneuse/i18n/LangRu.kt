@@ -160,6 +160,7 @@ internal object LangRuData {
         m["Auto · "] = "Авто · "
         m["Auto · always the newest"] = "Авто · всегда новейшая"
         m["Back"] = "Назад"
+        m["Back to the chat list"] = "Назад к списку чатов"
         m["Based on the day's notifications"] = "По уведомлениям за день"
         m["Battery optimization exemption"] = "Без оптимизации батареи"
         m["Battery saver"] = "Энергосбережение"
@@ -273,10 +274,10 @@ internal object LangRuData {
         m["Connect"] = "Подключить"
         m["Connect Google"] = "Подключить Google"
         m["Connect again"] = "Подключить заново"
-        m["Connect an AI model to sort your notifications"] = "Подключите ИИ-модель, чтобы сортировать уведомления"
     }
 
     private fun exact2(m: HashMap<String, String>) {
+        m["Connect an AI model to sort your notifications"] = "Подключите ИИ-модель, чтобы сортировать уведомления"
         m["Connect with Google"] = "Подключить через Google"
         m["Connect with token"] = "Подключить по токену"
         m["Connected"] = "Подключено"
@@ -396,10 +397,10 @@ internal object LangRuData {
         m["Edit routine"] = "Изменить рутину"
         m["Eligible AI requests in this app use your ChatGPT plan. You can manage usage in ChatGPT settings. "] = "Подходящие ИИ-запросы в этом приложении используют ваш тариф ChatGPT. Управлять использованием можно в настройках ChatGPT. "
         m["Email"] = "Почта"
-        m["Enabled"] = "Включено"
     }
 
     private fun exact3(m: HashMap<String, String>) {
+        m["Enabled"] = "Включено"
         m["Ended after a permission change"] = "Завершено после изменения разрешений"
         m["Ended because a process it depends on died"] = "Завершено, потому что упал процесс, от которого оно зависит"
         m["Ended for using too much CPU or battery"] = "Завершено за чрезмерную нагрузку на процессор или батарею"
@@ -519,10 +520,10 @@ internal object LangRuData {
         m["I tell you before you have to ask. This week I looked after "] = "Я подсказываю раньше, чем вы спросите. На этой неделе я помог "
         m["I want to change this event"] = "Хочу изменить это событие"
         m["I want to edit the draft"] = "Хочу изменить черновик"
-        m["I want to edit this routine"] = "Хочу изменить эту рутину"
     }
 
     private fun exact4(m: HashMap<String, String>) {
+        m["I want to edit this routine"] = "Хочу изменить эту рутину"
         m["I'll ask once more before sending."] = "Перед отправкой я спрошу ещё раз."
         m["I'm meeting at Gangnam Station at 7. When should I leave?"] = "Встречаюсь у метро в 7. Когда выходить?"
         m["Ideas for this screen"] = "Идеи для этого экрана"
@@ -642,10 +643,10 @@ internal object LangRuData {
         m["Move to trash: "] = "В корзину: "
         m["Moves them to the app's trash folder (.PhoneUseTrash). You can restore them later."] = "Перемещает их в папку корзины приложения (.PhoneUseTrash). Позже их можно восстановить."
         m["My computer"] = "Мой компьютер"
-        m["My location"] = "Моё местоположение"
     }
 
     private fun exact5(m: HashMap<String, String>) {
+        m["My location"] = "Моё местоположение"
         m["Name (e.g. Work mode)"] = "Название (например, Рабочий режим)"
         m["Name to call you"] = "Как к вам обращаться"
         m["Native crash (C/C++ library)"] = "Нативный сбой (библиотека C/C++)"
@@ -765,10 +766,10 @@ internal object LangRuData {
         m["Open memory"] = "Открыть память"
         m["Open notification summary"] = "Открыть сводку уведомлений"
         m["Open settings"] = "Открыть настройки"
-        m["Open source"] = "Открыть источник"
     }
 
     private fun exact6(m: HashMap<String, String>) {
+        m["Open source"] = "Открыть источник"
         m["Open the model manager"] = "Открыть менеджер моделей"
         m["Open the music app"] = "Открыть музыку"
         m["Open the music app and play my playlist."] = "Открой музыкальное приложение и включи мой плейлист."
@@ -888,10 +889,10 @@ internal object LangRuData {
         m["Routine"] = "Рутина"
         m["Routine preview"] = "Предпросмотр рутины"
         m["Routine saved. You can switch it on or off under Routines in the menu"] = "Рутина сохранена. Включить или выключить её можно в меню «Рутины»"
-        m["Routine started"] = "Рутина запущена"
     }
 
     private fun exact7(m: HashMap<String, String>) {
+        m["Routine started"] = "Рутина запущена"
         m["Routine: "] = "Рутина: "
         m["Routines"] = "Рутины"
         m["Routines can also run in the background and use your plan without you tapping anything."] = "Рутины могут работать и в фоне и расходовать ваш тариф без ваших нажатий."
@@ -1011,10 +1012,10 @@ internal object LangRuData {
         m["Start"] = "Начать"
         m["Start navigation home in my map app"] = "Запусти навигацию домой в приложении карт"
         m["Start the check"] = "Начать проверку"
-        m["Start timer: "] = "Таймер: "
     }
 
     private fun exact8(m: HashMap<String, String>) {
+        m["Start timer: "] = "Таймер: "
         m["Status: not done."] = "Статус: не выполнено."
         m["Status: partly done, the result is not confirmed."] = "Статус: выполнено частично, результат не подтверждён."
         m["Step limit exceeded"] = "Превышен лимит шагов"
@@ -1134,10 +1135,10 @@ internal object LangRuData {
         m["The headset's microphone when one is connected, else the phone's"] = "Микрофон гарнитуры, если она подключена, иначе — телефона"
         m["The headset's microphone, waiting longer for it to come up"] = "Микрофон гарнитуры, с более долгим ожиданием её подключения"
         m["The id is invalid"] = "Неверный id"
-        m["The journal is cleared"] = "Журнал очищен"
     }
 
     private fun exact9(m: HashMap<String, String>) {
+        m["The journal is cleared"] = "Журнал очищен"
         m["The journal is copied"] = "Журнал скопирован"
         m["The key is stored encrypted on this device."] = "Ключ хранится на этом устройстве в зашифрованном виде."
         m["The last check stopped at step "] = "Прошлая проверка остановилась на шаге "
@@ -1257,10 +1258,10 @@ internal object LangRuData {
         m["Turn on battery saver"] = "Включи энергосбережение"
         m["Turn on silent mode"] = "Включить беззвучный режим"
         m["Turn on the accessibility service to use the last screen"] = "Включите службу спец. возможностей, чтобы использовать последний экран"
-        m["Turning the flashlight off"] = "Выключение фонарика"
     }
 
     private fun exact10(m: HashMap<String, String>) {
+        m["Turning the flashlight off"] = "Выключение фонарика"
         m["Turning the flashlight on"] = "Включение фонарика"
         m["Type the address the computer shows, like 192.168.1.20:11500"] = "Введите адрес из окна компьютера, например 192.168.1.20:11500"
         m["Typed the text, but could not read the chat after it. Nothing was sent."] = "Текст введён, но прочитать чат после этого не удалось. Ничего не отправлено."
@@ -1380,10 +1381,10 @@ internal object LangRuData {
         m["Wrong code: check it against the computer's window"] = "Неверный код: сверьте с окном компьютера"
         m["Yesterday"] = "Вчера"
         m["You can also type another answer below"] = "Можно также написать другой ответ ниже"
-        m["You can come back to this in Settings › Check and log › Setup wizard."] = "Вернуться к настройке можно в Настройки › Проверка и журнал › Мастер первого запуска."
     }
 
     private fun exact11(m: HashMap<String, String>) {
+        m["You can come back to this in Settings › Check and log › Setup wizard."] = "Вернуться к настройке можно в Настройки › Проверка и журнал › Мастер первого запуска."
         m["You can connect the cloud in Settings: then GOLOS can do such a task there, each time with your yes."] = "Можно подключить облако в настройках: тогда такие задачи ГОЛОС сможет выполнять через него, каждый раз с вашего «да»."
         m["You can do that when the current task finishes"] = "Это можно сделать, когда закончится текущая задача"
         m["You can do this once the current task finishes"] = "Это можно сделать, когда закончится текущая задача"
