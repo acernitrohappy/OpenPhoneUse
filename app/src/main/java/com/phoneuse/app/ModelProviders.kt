@@ -15,7 +15,14 @@ object ModelProviders {
 
     /** Fallbacks until the user picks from the provider's own list. */
     const val GROK_DEFAULT = "grok-4"
-    const val GEMINI_DEFAULT = "gemini-flash-latest"
+    /**
+     * GOLOS K55: Flash-Lite, not the "gemini-flash-latest" alias. The agent needs a fast model with function calling and
+     * the largest free daily limit; the alias follows the newest Flash (thinking by default, a smaller free limit, and
+     * its limits change with each release, Google's note on "-latest"). Google's model page lists
+     * "gemini-3.5-flash-lite" as stable with function calling. A key that cannot use it gets another model
+     * ([com.phoneuse.model.CloudWait.pickModel]) with a line saying so.
+     */
+    const val GEMINI_DEFAULT = "gemini-3.5-flash-lite"
 
     const val XAI_BASE_URL = "https://api.x.ai/v1/"
     const val GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"

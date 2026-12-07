@@ -205,9 +205,14 @@ class ChatCompletionsClient(
         try {
             call.execute().use { response ->
                 acc.firstByteNs = System.nanoTime()
+                // GOLOS K55: the cloud's wait limit (CloudWaitClient) counts an error answer as an answer.
+                val firstByte = currentCoroutineContext()[CloudWait.FirstByte]
                 if (!response.isSuccessful) {
+                    firstByte?.mark()
                     val text = try { response.body?.string().orEmpty() } catch (e: IOException) { "" }
-                    throw ModelException(response.code, errorMessage(text))
+                    val info = errorInfo(text)
+                    val wait = OpenAiResponsesClient.retryAfterMs { response.header(it) } ?: info.retryAfterMs
+                    throw ModelException(response.code, info.message, retryAfterMs = wait, code = info.code)
                 }
                 val source = response.body?.source() ?: throw ModelException(null, "stream ended early", failure = ModelFailure.STREAM_ENDED)
                 val parser = SseParser()
@@ -215,6 +220,7 @@ class ChatCompletionsClient(
                 while (!done) {
                     currentCoroutineContext().ensureActive()
                     val line = source.readUtf8Line()
+                    if (line != null) firstByte?.mark()
                     val event = if (line == null) parser.feed("") else parser.feed(line)
                     if (event != null) done = acc.chunk(event.data)
                     if (line == null) break
@@ -228,14 +234,37 @@ class ChatCompletionsClient(
         }
     }
 
-    private fun errorMessage(body: String): String {
+    /**
+     * An error body's message; GOLOS K55: also Google's status as [ModelException.code] ("RESOURCE_EXHAUSTED",
+     * "NOT_FOUND"; a quota counted per day or per minute adds ":per_day" / ":per_minute") and its RetryInfo wait.
+     */
+    internal fun errorInfo(body: String): ErrorInfo {
         val parsed = runCatching { json.parseToJsonElement(body) }.getOrNull()
         // Google answers with a list of errors, xAI and OpenAI with one object.
         val root = (parsed as? JsonArray)?.firstOrNull() as? JsonObject ?: parsed as? JsonObject
         val error = root?.get("error")
-        val message = (error as? JsonObject)?.string("message") ?: (error as? JsonPrimitive)?.contentOrNull
-        return (message ?: body).take(ERROR_BODY_LIMIT)
+        val obj = error as? JsonObject
+        val message = obj?.string("message") ?: (error as? JsonPrimitive)?.contentOrNull
+        val details = obj?.get("details") as? JsonArray
+        var retry: Long? = null
+        var period: String? = null
+        details?.forEach { d ->
+            val o = d as? JsonObject ?: return@forEach
+            o.string("retryDelay")?.let { v -> OpenAiResponsesClient.duration(v)?.let { retry = it } }
+            (o["violations"] as? JsonArray)?.forEach { v ->
+                val id = (v as? JsonObject)?.string("quotaId").orEmpty()
+                if (id.contains("PerDay", ignoreCase = true)) period = "per_day"
+                else if (period == null && id.contains("PerMinute", ignoreCase = true)) period = "per_minute"
+            }
+        }
+        val status = obj?.string("status") ?: (obj?.get("code") as? JsonPrimitive)?.takeIf { it.isString }?.content ?: obj?.string("type")
+        val code = status?.let { if (period != null) "$it:$period" else it }
+        return ErrorInfo((message ?: body).take(ERROR_BODY_LIMIT), code, retry ?: RETRY_IN.find(message.orEmpty())?.let { m ->
+            (m.groupValues[1].toDouble() * 1000).toLong()
+        })
     }
+
+    internal data class ErrorInfo(val message: String, val code: String?, val retryAfterMs: Long?)
 
     /** One streamed response: text, calls accumulated by index, usage, timings. */
     private inner class Accumulator(private val onTextDelta: (String) -> Unit) {
@@ -331,6 +360,9 @@ class ChatCompletionsClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json".toMediaType()
         private const val ERROR_BODY_LIMIT = 500
+
+        /** Google's "Please retry in 23.4s." in a quota error's message. */
+        private val RETRY_IN = Regex("""(?i)retry in ([0-9]+(?:\.[0-9]+)?)\s*s""")
 
         /** "does not support thinking", "thinking is not supported", "thinking not supported" … */
         // GOLOS K31: Ollama 0.12 answers a model that thinks only on/off (qwen3) with 'think value "low" is not supported'.
