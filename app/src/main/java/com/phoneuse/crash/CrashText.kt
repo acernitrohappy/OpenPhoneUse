@@ -22,12 +22,18 @@ object CrashText {
     val shareTitle: String get() = tr("GOLOS crash journal", "GOLOS 오류 기록")
     val crash: String get() = tr("the app closed", "앱이 닫힘")
     val caught: String get() = tr("caught, the app went on", "잡힘, 앱은 계속 동작")
+    val exited: String get() = tr("reported by the system at the next start", "다음 시작 때 시스템이 알려 줌")
 
     fun count(n: Int): String = tr("Records: $n", "기록: ${n}개")
 
     fun last(e: CrashEntry): String =
-        tr("Last: ", "마지막: ") + CrashJournal.time(e.at) + " — " + short(e.error) + " (" + e.where + ", " +
-            (if (e.kind == CrashJournal.KIND_CRASH) crash else caught) + ")"
+        if (e.kind == CrashJournal.KIND_EXIT) {
+            // K47: the error line is already words, not a class name.
+            tr("Last: ", "마지막: ") + CrashJournal.time(e.at) + " — " + e.error.take(160) + " (" + exited + ")"
+        } else {
+            tr("Last: ", "마지막: ") + CrashJournal.time(e.at) + " — " + short(e.error) + " (" + e.where + ", " +
+                (if (e.kind == CrashJournal.KIND_CRASH) crash else caught) + ")"
+        }
 
     /** "java.lang.SecurityException: Permission Denial…" → "SecurityException: Permission Denial…", at most 120 chars. */
     fun short(error: String): String {
@@ -59,5 +65,5 @@ object CrashText {
     }.trimEnd()
 
     /** The labels above, for the accessibility test. */
-    fun labels(): List<String> = listOf(title, intro, empty, copy, share, clear, copied, cleared, shareTitle, crash, caught)
+    fun labels(): List<String> = listOf(title, intro, empty, copy, share, clear, copied, cleared, shareTitle, crash, caught, exited)
 }

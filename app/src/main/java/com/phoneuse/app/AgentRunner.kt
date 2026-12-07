@@ -161,6 +161,9 @@ class AgentRunner(
     )
     private val mainHandler = Handler(Looper.getMainLooper())
     private val runSlot = RunSlot()
+
+    /** GOLOS K47: when the current task started, as its mark for the crash journal says ([com.phoneuse.crash.AppExits]). */
+    @Volatile private var markedAt = 0L
     val running: StateFlow<Boolean> = runSlot.running
 
     private val _activeConversation = MutableStateFlow<Long?>(null)
@@ -381,6 +384,9 @@ class AgentRunner(
         // A Stop used to abort the process here (ART: 'divide by zero' with a pending JobCancellationException)
         // while this cleanup sat at the end of the very large body, so nothing was saved, the chat never came
         // back and the running-task notification stayed.
+        // GOLOS K47: a mark of the running task; found at the next start, it says this task was cut by the process's death.
+        markedAt = System.currentTimeMillis()
+        com.phoneuse.crash.AppExits.markRun(context, markedAt, null)
         val first = RunState()
         // GOLOS K42: the run whose result ends the task: [first], or the cloud run the owner said yes to.
         var st = first
@@ -836,6 +842,7 @@ class AgentRunner(
         if (backend == null || refusal != null) return
         val place = RunPlace.of(backend.mode, backend is PcBackend)
         st.place = place
+        com.phoneuse.crash.AppExits.markRun(context, markedAt, place.name) // K47: the brain of the task, for the journal
         if (place == RunPlace.CLOUD) guarded("cloud count") { settings.addCloudTask() }
         val line = place.line(forced?.name ?: com.phoneuse.ui.home.Brain.cloudName(backend.mode))
         st.placeLine = line
@@ -936,6 +943,7 @@ class AgentRunner(
 
     /** The end of a run: touches back, the reply stored, usage and tips recorded, and the user told. */
     private suspend fun endRun(e: EndOfRun, runJob: Job) {
+        com.phoneuse.crash.AppExits.clearRun(context) // K47: the task ended while the process lived
         // K46: an instruction the model never took is told to the user, never dropped.
         val left = synchronized(carried) { (carried + steering?.closeAndTake().orEmpty()).also { carried.clear() } }
         _queuedInstructions.value = emptyList()

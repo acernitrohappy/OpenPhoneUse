@@ -33,9 +33,10 @@ data class CrashEntry(
  * missing classes).
  */
 class CrashJournal(
-    private val dir: File,
-    private val app: String,
-    private val device: String,
+    val dir: File,
+    /** The app version and the phone, as every record carries them (K47 writes them on the system's records too). */
+    val app: String,
+    val device: String,
     private val clock: () -> Long = System::currentTimeMillis,
     private val max: Int = MAX_ENTRIES,
 ) {
@@ -60,6 +61,17 @@ class CrashJournal(
         val entry = CrashEntry(now, kind, oneLine(where, 80), oneLine(thread, 80), head, stackOf(error), app, device)
         dir.mkdirs()
         File(dir, "%013d-%03d.txt".format(Locale.ROOT, now, seq++ % 1000)).writeText(format(entry))
+        rotate()
+    }
+
+    /**
+     * Writes a record made elsewhere (GOLOS K47: an end of the process the system reported, [ExitReasons.entry]),
+     * named by its own time so the journal stays in time order.
+     */
+    @Synchronized
+    fun add(entry: CrashEntry) {
+        dir.mkdirs()
+        File(dir, "%013d-%03d.txt".format(Locale.ROOT, entry.at, seq++ % 1000)).writeText(format(entry))
         rotate()
     }
 
@@ -89,6 +101,9 @@ class CrashJournal(
         const val MAX_ENTRIES = 20
         const val KIND_CRASH = "crash"
         const val KIND_CAUGHT = "caught"
+
+        /** GOLOS K47: the system ended the process (a native crash, low memory, a kill), read at the next start. */
+        const val KIND_EXIT = "exit"
         const val REPEAT_MS = 60_000L
         private const val TAG = "PhoneUse"
         private const val MAX_MESSAGE = 300

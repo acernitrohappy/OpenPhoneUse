@@ -137,18 +137,25 @@ object AppGraph {
         // A run the previous process died in left its question unanswered: say so in that conversation.
         val startedAt = System.currentTimeMillis()
         scope.launch {
+            var interrupted = false
             try {
-                ConversationStart.markInterrupted(
+                interrupted = ConversationStart.markInterrupted(
                     sqliteChats, startedAt,
                     com.phoneuse.i18n.tr(
                         "This request was interrupted (the app stopped) and may not have finished.",
                         "앱이 멈춰서 이 요청이 중간에 끊겼어요. 끝나지 않았을 수 있어요.",
                     ),
-                )
+                ).isNotEmpty()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("AppGraph", "marking interrupted runs failed", e)
+            }
+            // GOLOS K47: how the previous process ended, when no Java error says it (native crash, low memory, a kill).
+            com.phoneuse.crash.CrashJournal.current?.let { journal ->
+                com.phoneuse.crash.Guard.run("app.exitReasons") {
+                    com.phoneuse.crash.AppExits.collect(app, journal, startedAt, interrupted)
+                }
             }
         }
         // Routines: alarms, geofences and deferred runs; needs the runner.
