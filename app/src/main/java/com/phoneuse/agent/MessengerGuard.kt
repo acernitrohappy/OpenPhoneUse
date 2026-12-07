@@ -184,6 +184,17 @@ object MessengerGuard {
     fun searchButton(screen: CompressedScreen): Int? = screen.elements.entries.firstOrNull { (i, n) ->
         !n.editable && listOfNotNull(labelOf(screen, i), n.contentDescription).any { norm(it) in SEARCH }
     }?.key
+        // Newer Telegram: a «Поиск чатов» / «Search chats» bar at the top instead of an icon (field check, 07.12).
+        ?: screen.elements.entries.firstOrNull { (i, n) ->
+            n.bounds.bottom < screen.displayHeight / 4 &&
+                listOfNotNull(labelOf(screen, i), n.contentDescription, n.hint, n.text).any(::searchLabel)
+        }?.key
+
+    /** «Поиск», «Поиск чатов», «Search chats»: a short label that starts with a search word. */
+    fun searchLabel(label: String): Boolean {
+        val w = norm(label).split(' ')
+        return w.size <= 3 && w.firstOrNull() in SEARCH
+    }
 
     /** A row (not a text field) whose name is the recipient: a search result or the chat in the list. */
     fun row(task: Task, screen: CompressedScreen): Int? = screen.elements.entries
@@ -246,7 +257,7 @@ object MessengerGuard {
                 when {
                     editable -> Unit
                     task.matches(label) -> progress = true
-                    label != null && norm(label) in NAV -> Unit
+                    label != null && (norm(label) in NAV || searchLabel(label)) -> Unit
                     else -> return violation(label)
                 }
             }

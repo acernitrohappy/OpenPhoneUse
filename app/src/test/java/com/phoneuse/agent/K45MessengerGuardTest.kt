@@ -306,4 +306,12 @@ class K45MessengerGuardTest {
         assertTrue(gate.confirms.toString(), gate.confirms.none { it.first == RiskCategory.SEND })
         assertEquals(dev.calls.toString(), 1, dev.calls.count { it.startsWith("tap(") })
     }
+
+    @Test fun theSearchBarOfNewerTelegramCountsAsSearch() {
+        assertTrue(MessengerGuard.searchLabel("Поиск чатов"))
+        assertTrue(MessengerGuard.searchLabel("Search chats"))
+        assertTrue(MessengerGuard.searchLabel("Поиск"))
+        assertFalse(MessengerGuard.searchLabel("SportsCamp 134 непрочитанных"))
+        assertFalse(MessengerGuard.searchLabel("Избранное"))
+    }
 }
