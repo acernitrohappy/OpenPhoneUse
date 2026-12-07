@@ -1055,7 +1055,7 @@ class AgentLoop(
         return if (target != null) "$verb: ${target.removePrefix("/storage/emulated/0/")}" else verb
     }
 
-    private companion object {
+    internal companion object {
         const val ONE_ACTION = "NOT RUN: one phone action per turn (update_plan and data tools may go along with it). Call it again if it is still needed on the screen above."
         const val AFTER_FINISH = "NOT RUN: the user sent a new instruction before the task finished."
         const val NOT_FINISHED = "NOT FINISHED: the user sent a new instruction (below) while you were finishing. Follow it, then finish again."
