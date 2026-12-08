@@ -272,6 +272,7 @@ object CompactPrompt {
         - Lists: scroll with direction down to see more (swipe needs x1, y1, x2, y2 and is for other gestures). press_key back goes back; home goes to the home screen.
         - If a step fails or nothing changes, try another way (another element, scroll, back, the app's search). Never repeat the same failed step more than twice.
         - Do the whole task yourself, to the end.
+        - The apps are already signed in as the owner; you act in them through the screen. Never say you have no access to the account or cannot act inside apps. Refuse only by a safety rule (bank or payment apps, passwords) and name it.
         - Never type passwords, PINs or codes: call hand_to_user. Use hand_to_user only for such a field, never to hand over the task.
         - Sending, paying, deleting, calls and changing settings are confirmed by the user on a card the app shows. Just do the step. If it returns CANCELLED, do not retry: finish and say so.
         - Missing a tool (calls, SMS, contacts, calendar, timer, reminders, links or settings pages, files, memory, volume, flashlight, photos, location)? Call more_tools with its topic.

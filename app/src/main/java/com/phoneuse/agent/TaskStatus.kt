@@ -28,7 +28,40 @@ object AgentLimits {
 /** What the user reads (and hears) at the end of a run: the model's words with the run's status in front. */
 object TaskReply {
     /** [note] says what was done and what could not be confirmed (PARTIAL), see [ResultCheck.Verdict.note]. */
-    fun text(status: TaskStatus, summary: String, note: String? = null): String = compose(status, CallMarkers.scrub(summary), note?.let(CallMarkers::scrub))
+    fun text(status: TaskStatus, summary: String, note: String? = null): String = compose(status, clean(CallMarkers.scrub(summary)), note?.let(CallMarkers::scrub))
+
+    /**
+     * GOLOS K70 (г): the model's words without a status or a «Помощник сообщил:» it echoed from an earlier reply in the
+     * conversation, whole or cut («мощник сообщил: …»), so the reply never reads «Помощник сообщил: мощник сообщил: …».
+     */
+    fun clean(summary: String): String {
+        var s = summary.trimStart()
+        while (true) {
+            val before = s
+            s = ECHOED_LABEL.replace(s, "").trimStart()
+            for (status in statuses()) if (s.startsWith(status, ignoreCase = true)) s = s.substring(status.length).trimStart()
+            if (s == before) return s
+        }
+    }
+
+    /**
+     * K70: a stored reply as the model reads it in the next task's history: without the «Помощник сообщил:» label
+     * between the status and the model's own words (a small model copied it into its answer).
+     */
+    fun unlabel(reply: String): String = if (LABEL_LINE.containsMatchIn(reply)) LABEL_LINE.replace(reply, "\n\n") else reply
+
+    /** The reply's label, in any of the app's languages, as a whole word or with its first letters lost. */
+    private val ECHOED_LABEL = Regex(
+        "^(?:(?:[а-яё]{0,3}мощник|помощник|ассистент)\\s+сообщил[а]?|(?:the\\s+)?assistant\\s+reported|도우미의\\s*보고)\\s*:\\s*",
+        RegexOption.IGNORE_CASE,
+    )
+    private val LABEL_LINE = Regex("\n\n(?:Помощник сообщил|The assistant reported|도우미의 보고):[ \t]*")
+
+    /** The status sentences a reply may start with: in the app language and in English. */
+    private fun statuses(): List<String> = listOf(
+        failedPrefix(), "Status: not done.",
+        tr("Status: partly done, the result is not confirmed.", "상태: 일부만 됐고 결과가 확인되지 않았어요."), "Status: partly done, the result is not confirmed.",
+    ).distinct()
 
     /** K56 (D10): [text] with the words already free of a tool call's service marks («<|call>…<tool_call|>»). */
     private fun compose(status: TaskStatus, summary: String, note: String?): String = when (status) {
