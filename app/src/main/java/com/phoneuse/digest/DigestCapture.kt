@@ -1,6 +1,7 @@
 package com.phoneuse.digest
 
 import com.phoneuse.phone.SmsParsers
+import com.phoneuse.risk.BankAppPolicy
 import java.security.MessageDigest
 
 /**
@@ -20,6 +21,11 @@ data class IncomingNotice(
     val conversationTitle: String? = null,
     val group: Boolean = false,
     val messages: List<Message> = emptyList(),
+    /**
+     * K57: InboxStyle's lines (Notification.EXTRA_TEXT_LINES) of a notification without MessagingStyle: each line one
+     * message («Иван: привет» or the line alone, from [title]). Empty when the notification has none.
+     */
+    val lines: List<String> = emptyList(),
 ) {
     /** [from] is null for the owner's own message (MessagingStyle shows sent replies with no sender). */
     data class Message(val from: String?, val text: String, val at: Long)
@@ -37,7 +43,15 @@ data class JournalMessage(
     val at: Long,
     val group: Boolean,
     val fromOwner: Boolean,
+    /** K57: a Telegram channel's post (the channel writes, nobody to answer); see [DigestCapture.isChannel]. */
+    val channel: Boolean = false,
 )
+
+/**
+ * K57: what one notice gave the journal: its [messages] to keep, and how many of its messages were dropped as a
+ * one-time code or password ([otp]) or as a bank or card notice ([bank]). Counted for the self-check (S7), never stored.
+ */
+data class Capture(val messages: List<JournalMessage>, val otp: Int = 0, val bank: Int = 0)
 
 /**
  * Which notifications go into the journal and how they become messages. Only messengers and e-mail are kept;
@@ -66,7 +80,7 @@ object DigestCapture {
     private val TITLE_COUNT = Regex("""\s*[(（]\d+\s*\p{L}*[)）]\s*$""")
 
     // SmsParsers.isVerification knows Korean and English; these add Russian and Spanish words.
-    private val CODE_WORDS = Regex("(?iu)(?<!\\p{L})(код\\p{L}*|парол\\p{L}*|подтвержд\\p{L}*|c[oó]digo\\p{L}*|verificaci[oó]n|clave)(?!\\p{L})")
+    private val CODE_WORDS = Regex("(?iu)(?<!\\p{L})(код\\p{L}*|парол\\p{L}*|подтвержд\\p{L}*|c[oó]digo\\p{L}*|verificaci[oó]n|clave|otp|verification|passcode)(?!\\p{L})")
     private val CODE_DIGITS = Regex("""(?<![\d,])\d{4,8}(?![\d,])""")
 
     fun isConversation(n: IncomingNotice): Boolean =
@@ -85,26 +99,45 @@ object DigestCapture {
     fun cleanTitle(title: String): String = TITLE_COUNT.replace(title.trim(), "").trim()
 
     /** The messages of [n] to keep; empty for a notification that is not a conversation or holds only codes. */
-    fun messages(n: IncomingNotice): List<JournalMessage> {
-        if (!isConversation(n)) return emptyList()
+    fun messages(n: IncomingNotice): List<JournalMessage> = capture(n).messages
+
+    /**
+     * K57: [n] as journal rows, one per message, with the drops counted. A bank, card or wallet app's notification
+     * ([com.phoneuse.risk.BankAppPolicy]) is dropped whole; in any other app a message that reads as a one-time code,
+     * a password or a bank notice ([isCode], [isPassword], [isMoneyNotice]) is dropped on its own.
+     */
+    fun capture(n: IncomingNotice): Capture {
+        if (!isConversation(n)) return Capture(emptyList())
         val chat = cleanTitle(n.conversationTitle?.takeIf { it.isNotBlank() } ?: n.title).take(MAX_NAME)
-        if (chat.isEmpty() && n.messages.isEmpty() && n.text.isBlank()) return emptyList()
+        if (chat.isEmpty() && n.messages.isEmpty() && n.text.isBlank()) return Capture(emptyList())
         val chatId = hash(n.packageName, if (n.group) "g" else "p", chat.lowercase())
-        val raw: List<Triple<String?, String, Long>> =
-            if (n.messages.isNotEmpty()) {
-                n.messages.map { Triple(it.from, it.text, it.at) }
-            } else {
-                listOf(Triple(cleanTitle(n.title), n.text, n.postedAt))
-            }
-        return raw.mapNotNull { (from, body, at) ->
+        // The id of a message seen again: MessagingStyle has the message's own time; a plain notification and its
+        // lines are keyed by the notification (its post time changes when the app posts it again).
+        val styled = n.messages.isNotEmpty()
+        val raw: List<Triple<String?, String, Long>> = when {
+            styled -> n.messages.map { Triple(it.from, it.text, it.at) }
+            n.lines.size > 1 -> n.lines.map { line -> lineMessage(line, cleanTitle(n.title), n.postedAt) }
+            else -> listOf(Triple(cleanTitle(n.title), n.text, n.postedAt))
+        }
+        if (BankAppPolicy.isBlocked(n.packageName, n.appLabel)) return Capture(emptyList(), bank = raw.count { it.second.isNotBlank() })
+        val channel = isChannel(n, chat)
+        var otp = 0
+        var bank = 0
+        val kept = raw.mapNotNull { (from, body, at) ->
             val text = body.trim()
             if (text.isEmpty()) return@mapNotNull null
             val context = n.title + "\n" + text
-            if (isCode(context)) return@mapNotNull null
+            if (isCode(context) || isPassword(text)) {
+                otp++
+                return@mapNotNull null
+            }
+            if (isMoneyNotice(text)) {
+                bank++
+                return@mapNotNull null
+            }
             val owner = from == null
             val sender = (from?.let(::cleanTitle) ?: "").take(MAX_NAME)
-            // A plain notification updated with the same content is the same message (its post time changes).
-            val id = if (n.messages.isNotEmpty()) hash(chatId, sender, at.toString(), text) else hash(chatId, "key", n.key, sender, text)
+            val id = if (styled) hash(chatId, sender, at.toString(), text) else hash(chatId, "key", n.key, sender, text)
             JournalMessage(
                 id = id,
                 chatId = chatId,
@@ -116,9 +149,57 @@ object DigestCapture {
                 at = at,
                 group = n.group,
                 fromOwner = owner,
+                channel = channel,
             )
         }.distinctBy { it.id }
+        return Capture(kept, otp, bank)
     }
+
+    /** «Иван: привет» → (Иван, привет); a line with no name is [title]'s. */
+    private fun lineMessage(line: String, title: String, at: Long): Triple<String?, String, Long> {
+        val m = LINE_SENDER.matchEntire(line.trim())
+        return if (m != null) Triple(m.groupValues[1].trim(), m.groupValues[2].trim(), at) else Triple(title, line.trim(), at)
+    }
+
+    private val LINE_SENDER = Regex("""^([^:\n]{1,60}):\s+(.+)$""", RegexOption.DOT_MATCHES_ALL)
+
+    /** Telegram and its forks. */
+    val TELEGRAM_APPS: Set<String> = setOf("org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.plus", "org.thunderdog.challegram")
+
+    /**
+     * K57: a Telegram channel's post. A heuristic: Telegram shows a channel as a conversation whose only author is the
+     * channel itself (each message's sender is the chat's name). A group where only a member named as the group writes
+     * would read as a channel too; nothing else is known from a notification.
+     */
+    fun isChannel(n: IncomingNotice, chat: String): Boolean {
+        if (n.packageName !in TELEGRAM_APPS || chat.isBlank()) return false
+        val senders = n.messages.mapNotNull { it.from?.let(::cleanTitle) }.filter { it.isNotBlank() }
+        if (senders.isEmpty()) return false
+        val titled = !n.conversationTitle.isNullOrBlank()
+        return (n.group || titled) && senders.all { it.equals(chat, ignoreCase = true) }
+    }
+
+    // A password given in the text («Ваш пароль: Xk7-pq», «password: …», «contraseña: …»).
+    private val PASSWORD = Regex("(?iu)(?<!\\p{L})(парол\\p{L}*|password|passcode|contrase[nñ]a|비밀번호)\\s*[:：=-]\\s*\\S+")
+
+    /** True when [text] hands over a password: never stored. */
+    fun isPassword(text: String): Boolean = PASSWORD.containsMatchIn(text)
+
+    // An amount with its currency: «1 250,00 BYN», «-25.40 ₽», «$120», «EUR 300», «150 000 COP», «12,000원».
+    private val AMOUNT = Regex(
+        "(?iu)(?:\\d[\\d\\s.,]*\\s?(?:₽|руб\\p{L}*|р\\.|byn|byr|usd|eur|€|\\$|cop|uah|грн|kzt|₸|bgn|лв\\p{L}*|£|gbp|krw|원|pln|zł|₺|mxn)(?!\\p{L})|" +
+            "(?:\\$|€|£|usd|eur|cop|byn|gbp)\\s?\\d)",
+    )
+
+    // Words of a bank or card notice (not «оплата» or «перевод»: those are everyday words of business chats).
+    private val MONEY_WORDS = Regex(
+        "(?iu)(?<!\\p{L})(списан\\p{L}*|зачислен\\p{L}*|баланс\\p{L}*|остаток|карт(?:а|ы|е|у|ой|очк\\p{L}*)|покупк\\p{L}*|" +
+            "card|balance|debit\\p{L}*|credit\\p{L}*|purchase\\p{L}*|withdraw\\p{L}*|transaction\\p{L}*|" +
+            "saldo|compra|retiro|tarjeta|잔액|승인|출금|입금)(?!\\p{L})|\\*\\d{4}(?!\\d)",
+    )
+
+    /** True for a bank or card notice: an amount with a currency and a bank word (списание, зачисление, баланс, card…). */
+    fun isMoneyNotice(text: String): Boolean = AMOUNT.containsMatchIn(text) && MONEY_WORDS.containsMatchIn(text)
 
     fun hash(vararg parts: String): String {
         val d = MessageDigest.getInstance("SHA-256")

@@ -56,7 +56,7 @@ object DailyDigest {
         return when (period) {
             "yesterday" -> Window("yesterday", now.toLocalDate().minusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli(), midnight)
             "last_24h" -> Window("last_24h", nowMs - DAY_MS, nowMs + 1)
-            "week" -> Window("week", nowMs - DigestJournal.RETENTION_MS, nowMs + 1)
+            "week" -> Window("week", nowMs - WEEK_MS, nowMs + 1)
             else -> Window("today", midnight, nowMs + 1)
         }
     }
@@ -194,6 +194,7 @@ object DailyDigest {
     }
 
     private const val DAY_MS = 24L * 60 * 60 * 1000
+    private const val WEEK_MS = 7 * DAY_MS
     const val MAX_CHATS = 25
     const val MAX_CHARS = 5_000
 }

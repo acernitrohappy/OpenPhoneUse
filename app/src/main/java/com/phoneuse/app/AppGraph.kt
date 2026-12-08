@@ -176,6 +176,16 @@ object AppGraph {
                 }
             }
         }
+        // GOLOS K57: the message journal's retention (Settings, 30 days by default); it prunes by it from then on.
+        scope.launch {
+            settings.journalDays.catch { emit(SettingsStore.DEFAULT_JOURNAL_DAYS) }.distinctUntilChanged().collect { days ->
+                try {
+                    withContext(Dispatchers.IO) { com.phoneuse.digest.DigestDb.journal(app).apply { retentionDays = days }.prune() }
+                } catch (e: Exception) {
+                    android.util.Log.w("AppGraph", "applying the journal retention failed", e)
+                }
+            }
+        }
         // Settings "오늘 요약 받기": (re)set the daily alarm at every start and on every change.
         scope.launch {
             settings.summaryMinute.catch { emit(-1) }.distinctUntilChanged().collect { minute ->

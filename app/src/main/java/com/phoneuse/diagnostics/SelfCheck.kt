@@ -30,7 +30,7 @@ data class AccessState(
 data class JournalEntry(val at: Long, val kind: String, val where: String, val error: String, val stack: String = "")
 
 /**
- * GOLOS K49 «Самопроверка»: the scenarios S1–S6 run one after another on the phone, each with its own time and
+ * GOLOS K49 «Самопроверка»: the scenarios S1–S7 run one after another on the phone, each with its own time and
  * failure; a scenario that fails is written down and the next one runs. The parts come in as functions (the real
  * ones in app/AndroidSelfCheck), so the order, the checks and the report are tested without Android.
  *
@@ -49,6 +49,8 @@ class SelfCheck(
     private val model: (suspend () -> ScenarioResult)? = null,
     private val journal: () -> List<JournalEntry> = { emptyList() },
     private val windows: (suspend () -> List<WindowLine>?)? = null,
+    /** S7 (K57): the message journal's counts of the last day, or null where there is none (skipped). */
+    private val messages: (suspend () -> com.phoneuse.digest.JournalHealth)? = null,
     private val pause: suspend (Long) -> Unit = { delay(it) },
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val wallClock: () -> Long = System::currentTimeMillis,
@@ -101,6 +103,8 @@ class SelfCheck(
         Scenario.MODEL -> model?.invoke()?.copy(ms = clock() - started)
             ?: ScenarioResult(s, CheckMark.SKIP, clock() - started, tr("No local model is downloaded: skipped", "로컬 모델이 없어 건너뛰었어요"))
         Scenario.JOURNAL -> timed(s, started, journalLines(journal()))
+        Scenario.MESSAGES -> messages?.invoke()?.let { timed(s, started, messageLines(it)) }
+            ?: ScenarioResult(s, CheckMark.SKIP, clock() - started, tr("No message journal here: skipped", "메시지 기록이 없어 건너뛰었어요"))
     }
 
     private fun timed(s: Scenario, started: Long, body: Pair<String, List<CheckLine>>): ScenarioResult {
@@ -260,6 +264,27 @@ class SelfCheck(
         }
 
         const val MAX_JOURNAL = 6
+
+        // ---- S7 --------------------------------------------------------------------------------------------------
+
+        /** K57: records of the last day by app, what was dropped (codes, bank) and how many repeats were skipped. Counts only. */
+        fun messageLines(h: com.phoneuse.digest.JournalHealth): Pair<String, List<CheckLine>> {
+            val total = h.perApp.sumOf { it.second }
+            val apps = h.perApp.joinToString(", ") { "${it.first} ${it.second}" }.ifEmpty { "—" }
+            val lines = listOf(
+                CheckLine(
+                    tr("Records in the last 24 h: $total ($apps)", "최근 24시간 기록: $total ($apps)"),
+                    if (total > 0 || h.accessOn) CheckMark.OK else CheckMark.WARN,
+                ),
+                CheckLine(tr("Not kept: codes and passwords ${h.otp}, bank ${h.bank} · repeats skipped: ${h.dup}", "보관 안 함: 인증번호·비밀번호 ${h.otp}, 은행 ${h.bank} · 건너뛴 반복: ${h.dup}")),
+                if (h.accessOn) {
+                    CheckLine(tr("Notification access: allowed", "알림 읽기: 허용됨"), CheckMark.OK)
+                } else {
+                    CheckLine(tr("Notification access: not allowed, the journal gets nothing", "알림 읽기: 허용 안 됨, 기록이 쌓이지 않아요"), CheckMark.WARN)
+                },
+            )
+            return tr("Journal: $total records in 24 h", "기록: 24시간 동안 ${total}건") to lines
+        }
 
         /**
          * K51: room for the reason, the task with its brain and engine, the library and the signal. K53: and the kept

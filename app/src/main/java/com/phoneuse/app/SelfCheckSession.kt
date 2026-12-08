@@ -197,6 +197,8 @@ object SelfCheckSession {
         model = model,
         journal = { journal() },
         windows = { windows() },
+        // S7 (K57): the message journal's counts of the last day.
+        messages = { com.phoneuse.digest.JournalHealth.read(com.phoneuse.digest.AndroidJournalSource(app), System.currentTimeMillis()) },
     )
 
     // ---- the parts -------------------------------------------------------------------------------------------------

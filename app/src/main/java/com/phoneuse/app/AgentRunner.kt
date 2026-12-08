@@ -492,6 +492,21 @@ class AgentRunner(
                 toast(msg.noService)
                 return
             }
+            // GOLOS K57: «кто мне написал сегодня», «что в вотсапе»: from the message journal, no model and no screen. Names and
+            // texts of others are in the reply: the conversation reads as third-party and stays on the phone (ModelSwitch).
+            if (quickOn && !com.phoneuse.voice.headset.LockedHandsFree.isActive) {
+                val journalAnswer = com.phoneuse.digest.JournalQuickRun.reply(context, text)
+                if (journalAnswer != null) {
+                    finishing = true
+                    chats.markThirdPartySeen(id)
+                    ModelSwitch.ranLocal(chats, id)
+                    st.reply = TaskReply.text(TaskStatus.COMPLETED, journalAnswer)
+                    st.outcome = RunOutcome.FINISHED
+                    st.notice = QuickRun.notice(st.notice, st.placeLine)
+                    overlay.update(AgentEvent.Finished(journalAnswer, false, TaskStatus.COMPLETED))
+                    return
+                }
+            }
 
             if (backend == null) {
                 finishing = true

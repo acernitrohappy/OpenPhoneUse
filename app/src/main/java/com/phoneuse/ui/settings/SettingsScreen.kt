@@ -229,6 +229,7 @@ fun SettingsScreen(
     var shorten by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val modelAuto by settings.modelAuto.collectAsState(true)
     val retention by settings.retentionDays.collectAsState(0)
+    val journalDays by settings.journalDays.collectAsState(com.phoneuse.app.SettingsStore.DEFAULT_JOURNAL_DAYS)
     val confirmSend by settings.confirmSend.collectAsState(true)
     val riskJudge by settings.riskJudge.collectAsState(true)
     val understand by settings.understandNotifications.collectAsState(true)
@@ -468,6 +469,7 @@ fun SettingsScreen(
                     enabled = memory.enabled,
                 ) { v -> scope.launch { settings.setAutoRemember(v) } }
                 ValueRow(tr("Keep chat history", "대화 기록 보관"), label(RETENTION_LABELS, retention), onClick = { choice = Choice.RETENTION })
+                ValueRow(tr("Keep message journal", "메시지 기록 보관"), label(JOURNAL_LABELS, journalDays), onClick = { choice = Choice.JOURNAL })
                 SubRow(tr("Tone and name", "말투와 호칭"), styleSummary(memory.personalization), onClick = { styleDialog = true })
                 SubRow(
                     tr("Tell me about you", "나에 대해 알려주기"),
@@ -566,6 +568,13 @@ fun SettingsScreen(
                     if (count > 0) shorten = v to count else settings.setRetentionDays(v)
                 }
             }
+            Choice.JOURNAL -> ChoiceDialog(
+                tr("Keep message journal", "메시지 기록 보관"), JOURNAL_LABELS, journalDays, close,
+                note = tr(
+                    "Messages from notifications (WhatsApp, Telegram, SMS, mail) stay on this phone, encrypted, for this long. One-time codes, passwords and bank notices are never kept.",
+                    "알림으로 받은 메시지(WhatsApp, 텔레그램, 문자, 메일)는 이 기간 동안 휴대폰 안에 암호화되어 보관돼요. 인증번호, 비밀번호, 은행 알림은 보관하지 않아요.",
+                ),
+            ) { v -> scope.launch { settings.setJournalDays(v) } }
             Choice.ASSIST -> ChoiceDialog(
                 tr("Press and hold side button", "측면 버튼 길게 누르기"), ASSIST_LABELS, assistAction, close,
                 note = tr("‘Ideas for this screen’ sends the text on screen to a light model, which suggests things to do. Nothing happens before you press.", "‘이 화면으로 할 일’은 지금 화면의 글자를 가벼운 모델에 보내 할 만한 일을 골라 줘요. 누르기 전에는 아무것도 하지 않아요."),

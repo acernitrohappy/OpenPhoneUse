@@ -172,6 +172,9 @@ class SettingsStore internal constructor(
     /** Settings "대화 기록 보관": days to keep a conversation after its last message; 0 = forever (the default). */
     val retentionDays: Flow<Int> = store.data.map { prefs -> prefs[RETENTION]?.takeIf { it in RETENTION_OPTIONS } ?: 0 }
 
+    /** GOLOS K57: days the message journal (digest.db) keeps a message; [JOURNAL_DAYS_OPTIONS], 30 by default. */
+    val journalDays: Flow<Int> = store.data.map { prefs -> prefs[JOURNAL_DAYS]?.takeIf { it in JOURNAL_DAYS_OPTIONS } ?: DEFAULT_JOURNAL_DAYS }
+
     /**
      * Settings "알람 · 배경화면 바꾸기 전 확인" (stored under the old "confirm_send" key, so a choice made before stays):
      * CHANGE (alarm, wallpaper) asks first; on by default. SEND (messages, mail, posts), MONEY, SECURITY and DELETE
@@ -474,6 +477,11 @@ class SettingsStore internal constructor(
         store.edit { it[RETENTION] = v }
     }
 
+    suspend fun setJournalDays(v: Int) {
+        require(v in JOURNAL_DAYS_OPTIONS)
+        store.edit { it[JOURNAL_DAYS] = v }
+    }
+
     suspend fun setConfirmSend(v: Boolean) {
         store.edit { it[CONFIRM_SEND] = v }
     }
@@ -648,6 +656,11 @@ class SettingsStore internal constructor(
         const val DAY_MINUTES = 24 * 60
 
         private val RETENTION = intPreferencesKey("retention_days")
+
+        /** K57: the message journal's choices in days. */
+        val JOURNAL_DAYS_OPTIONS = listOf(7, 30, 90)
+        const val DEFAULT_JOURNAL_DAYS = 30
+        private val JOURNAL_DAYS = intPreferencesKey("journal_days")
         private val CONFIRM_SEND = booleanPreferencesKey("confirm_send")
         private val RISK_JUDGE = booleanPreferencesKey("risk_judge")
         private val UNDERSTAND_NOTIFICATIONS = booleanPreferencesKey("understand_notifications")

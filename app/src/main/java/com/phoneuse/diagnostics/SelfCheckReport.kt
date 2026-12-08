@@ -33,7 +33,7 @@ enum class CheckMark(val sign: String) {
 
 /** The scenarios, in the order they run. */
 enum class Scenario(val code: String) {
-    ACCESS("S1"), SCREEN("S2"), QUICK("S3"), TELEGRAM("S4"), MODEL("S5"), JOURNAL("S6");
+    ACCESS("S1"), SCREEN("S2"), QUICK("S3"), TELEGRAM("S4"), MODEL("S5"), JOURNAL("S6"), MESSAGES("S7");
 
     val title: String
         get() = when (this) {
@@ -43,6 +43,7 @@ enum class Scenario(val code: String) {
             TELEGRAM -> tr("Telegram dry run", "텔레그램 시험 실행")
             MODEL -> tr("Local model in a sandbox", "샌드박스의 로컬 모델")
             JOURNAL -> tr("Crash journal and exit reasons", "오류 기록과 종료 원인")
+            MESSAGES -> tr("Message journal", "메시지 기록")
         }
 }
 
