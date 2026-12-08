@@ -26,6 +26,29 @@ object LocalModel {
     @Volatile var shortReplies: Boolean = false
 
     /**
+     * GOLOS K72 «безопасный режим»: the task running now on the phone's model is the one after a native crash on the GPU
+     * without vision ([afterExit]): its steps go on in no conversation and without «Короткие ответы». Set by
+     * [beginTask], cleared by [endTask].
+     */
+    @Volatile var safeTask: Boolean = false
+        private set
+
+    /**
+     * K72: a task on the phone's model starts: it takes the safe mode when one is due (once), and the owner is told why
+     * (the returned line goes on the reply). Never throws.
+     */
+    fun beginTask(context: Context): String? {
+        val due = runCatching { files(context).takeSafeMode() }.getOrDefault(false)
+        safeTask = due
+        return if (due) LocalAccel.safeModeText else null
+    }
+
+    /** K72: the task on the phone's model ended (any way): the next one runs as the settings say. */
+    fun endTask() {
+        safeTask = false
+    }
+
+    /**
      * GOLOS K62: the phone's model will not see pictures: the engine is loaded without its vision part, or (not loaded
      * yet) none of its tries loads one. Then a screen read needs no screenshot. False when unknown.
      */
@@ -40,7 +63,7 @@ object LocalModel {
 
     /** A client for one run; [screenshots] false = the "text only" screen setting. */
     fun client(context: Context, screenshots: Boolean, config: LocalModelConfig = LocalModelConfig()): ModelClient =
-        LocalModelClient(runtime(context, config), config, images = screenshots, frames = TaskFrames(context.applicationContext), short = { shortReplies })
+        LocalModelClient(runtime(context, config), config, images = screenshots, frames = TaskFrames(context.applicationContext), short = { shortReplies && !safeTask })
 
     /**
      * K53: the running task's mark says «vision: первый кадр» (no step with a picture went well yet on this phone with
@@ -64,7 +87,7 @@ object LocalModel {
     fun runtime(context: Context, config: LocalModelConfig = LocalModelConfig()): LocalRuntime =
         runtime ?: run {
             val app = context.applicationContext
-            LocalRuntime(reuseShrunk = { reuseContext }) {
+            LocalRuntime(reuseShrunk = { reuseContext && !safeTask }, safe = { safeTask }) {
                 val f = files(app)
                 // K51: the tries follow «Ускоритель» and its protection; each is written on the running task's mark first.
                 LiteRtLmEngine.load(
@@ -90,7 +113,13 @@ object LocalModel {
      * K51/K52: what the last death of the process means for the next load ([com.phoneuse.crash.AppExits.collect]). When
      * the protection changes the tries (the GPU without vision), an engine still loaded with vision is freed. Never throws.
      */
-    suspend fun afterExit(context: Context, verdict: com.phoneuse.crash.EngineVerdict) {
+    suspend fun afterExit(
+        context: Context,
+        verdict: com.phoneuse.crash.EngineVerdict,
+        /** K72: the crash came on the GPU without vision ([com.phoneuse.crash.ExitReasons.safeModeDue]): the next task runs safe. */
+        safeMode: Boolean = false,
+    ) {
+        if (safeMode) runCatching { files(context).setSafeMode() }
         if (verdict == com.phoneuse.crash.EngineVerdict.NONE) return
         runCatching {
             val f = files(context)

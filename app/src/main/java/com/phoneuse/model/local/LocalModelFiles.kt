@@ -83,6 +83,21 @@ class LocalModelFiles(private val dir: File) {
         if (!visionProven(version)) saveMeta { setProperty("vision_ok_version", version.toString()) }
     }
 
+    /**
+     * K72: the next task on the phone's model runs in the safe mode (after a native crash on the GPU without vision);
+     * kept until a task takes it ([takeSafeMode]).
+     */
+    @Synchronized
+    fun setSafeMode() = saveMeta { setProperty("safe_mode", "pending") }
+
+    /** K72: whether the safe mode was due, taken (the one task that runs in it). */
+    @Synchronized
+    fun takeSafeMode(): Boolean {
+        if (meta().getProperty("safe_mode") != "pending") return false
+        saveMeta { remove("safe_mode") }
+        return true
+    }
+
     /** K51: the notice waiting to be told, taken (it is told once). */
     @Synchronized
     fun takeNotice(): LocalAccel.Notice? {

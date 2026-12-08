@@ -21,6 +21,8 @@ data class ExitRecord(
     val process: String,
     /** The head of the native or ANR trace ([ExitReasons.traceHead]); null when there is none. */
     val trace: String? = null,
+    /** K72: the digest of that trace ([CrashDigest]): signal, thread, top frames; null when it could not be read. */
+    val digest: CrashDigest.Digest? = null,
 )
 
 /**
@@ -174,6 +176,18 @@ object ExitReasons {
             task.frame != null -> EngineVerdict.IMAGE_CRASH
             else -> EngineVerdict.GPU_CRASH
         }
+    }
+
+    /**
+     * K72: the newest end that cut a task was a native crash of the phone's model on the GPU without the vision part and
+     * not on a step with a picture (realme RMX3851, 2026-12-08 00:56: «GPU · libc.so · SIGABRT»): the next task on the
+     * phone's model then runs once in the safe mode (LocalModel.beginTask). Never the CPU.
+     */
+    fun safeModeDue(plan: List<Pair<ExitRecord, TaskMark?>>): Boolean {
+        val (r, task) = plan.lastOrNull { it.second != null } ?: return false
+        if (r.reason != CRASH_NATIVE || task == null || task.brain != "PHONE" || task.frame != null) return false
+        val accel = task.accel?.takeIf { it.isNotBlank() } ?: return false
+        return accel.contains("GPU", ignoreCase = true) && !accel.contains("vision", ignoreCase = true)
     }
 
     /** «GPU», «GPU + vision», «CPU + vision» (the vision part runs on the GPU) use the GPU; «CPU» does not. */
@@ -422,15 +436,21 @@ object ExitReasons {
      * K53: then the kept abort message, «· причина: …».
      */
     fun journalLine(where: String, error: String, stack: String): String {
+        // K72: the digest's few words (the thread and its first frame outside the system's libraries), when kept.
+        val digest = CrashDigest.short(stack)?.let { " · $it" }.orEmpty()
+        if (where == "exit." + code(ANR)) return error + digest
         if (where != "exit." + code(CRASH_NATIVE)) return error
-        val abort = abortOf(stack)
+        // The digest is read apart: its lines repeat the trace's libraries and signal.
+        val own = stack.lineSequence().filterNot { it.startsWith(CrashDigest.MARK) }.joinToString("\n")
+        val abort = abortOf(own)
         // The abort message is read apart: its words do not name the library or the signal.
-        val rest = if (abort == null) stack else stack.lineSequence().filterNot { it.trim().startsWith(ABORT_LABEL) }.joinToString("\n")
+        val rest = if (abort == null) own else own.lineSequence().filterNot { it.trim().startsWith(ABORT_LABEL) }.joinToString("\n")
         val signal = SIGNAL.find(rest)?.value
-        val lib = library(rest)
+        // K72: a binary tombstone's head may name no library (its strings run into the next field); the digest's frames do.
+        val lib = library(rest) ?: library(CrashDigest.linesOf(stack).filter { it.startsWith("#") }.joinToString("\n"))
         val tail = listOfNotNull(lib?.let { tr("library", "라이브러리") + ": " + it } ?: noTrace, signal).joinToString(" · ")
         val cause = abort?.let { " · " + tr("cause", "원인") + ": " + it }.orEmpty()
-        return "$error · $tail$cause"
+        return "$error · $tail$cause$digest"
     }
 
     /** The journal record of [r]; [task]: the task it cut, if any. */
@@ -450,8 +470,15 @@ object ExitReasons {
             if (r.reason == CRASH_NATIVE) {
                 // K51: the library first, so S6 and the journal's short line can show it; an honest line with no trace.
                 val noAbort = trace?.lineSequence()?.filterNot { it.trim().startsWith(ABORT_LABEL) }?.joinToString("\n")
-                library(noAbort)?.let { appendLine(tr("Library", "라이브러리") + " — " + it) }
+                // K72: or from the digest's frames, when the head of a binary tombstone names no library.
+                val lib = library(noAbort) ?: r.digest?.let { d -> library(d.lines.filter { it.startsWith("#") }.joinToString("\n")) }
+                lib?.let { appendLine(tr("Library", "라이브러리") + " — " + it) }
                 if (trace == null) appendLine(tr("Trace", "추적") + " — " + noTrace)
+            }
+            // K72: the digest (signal, thread, top frames) before the raw head of the trace.
+            r.digest?.let { d ->
+                appendLine(tr("Digest", "요약"))
+                d.details().forEach { appendLine(it) }
             }
             trace?.let {
                 appendLine(tr("Trace (head)", "추적(앞부분)"))

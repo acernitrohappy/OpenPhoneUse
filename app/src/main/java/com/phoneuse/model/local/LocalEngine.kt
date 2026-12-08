@@ -131,6 +131,44 @@ interface LocalEngine : AutoCloseable {
 
     /** A new conversation primed with [system], [tools] and [history] (nothing is decoded until [LocalSession.send]). */
     fun open(system: String, tools: List<LocalToolSpec>, history: List<LocalMessage>): LocalSession
+
+    /**
+     * GOLOS K72: [close] (and a session's close) may be called while a stopped decode still runs: the engine frees each
+     * part only after it (LiteRtLmEngine, K52). False: nothing may be closed before [LocalSession.awaitIdle] said so.
+     */
+    val deferredClose: Boolean get() = false
+}
+
+/**
+ * GOLOS K72: one copy of the model in memory at a time (two engines of Gemma 4 E4B on the GPU do not fit beside each
+ * other). [acquire] waits until the holder before has [release]d, at most its timeout; the holder is the engine.
+ */
+class EngineSlot {
+    private val free = java.util.concurrent.Semaphore(1)
+    @Volatile private var holder: Any? = null
+
+    /** True when [owner] holds the slot now (it was free, or freed within [timeoutMs]). */
+    fun acquire(owner: Any, timeoutMs: Long): Boolean {
+        if (holder === owner) return true
+        if (!free.tryAcquire(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) return false
+        holder = owner
+        return true
+    }
+
+    /** [owner] gives the slot back (nothing when it does not hold it). */
+    @Synchronized
+    fun release(owner: Any) {
+        if (holder !== owner) return
+        holder = null
+        free.release()
+    }
+
+    val held: Boolean get() = holder != null
+
+    companion object {
+        /** The slot of every LiteRT-LM engine of the process. */
+        val PROCESS = EngineSlot()
+    }
 }
 
 /** The engine failed or the model file is missing or unreadable; [retryable] false: the same request cannot help. */

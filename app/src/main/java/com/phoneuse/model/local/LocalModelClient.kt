@@ -7,6 +7,8 @@ import com.phoneuse.model.ModelFailure
 import com.phoneuse.model.ModelTurn
 import com.phoneuse.model.ToolSpec
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -136,6 +138,16 @@ class LocalRuntime(
      * longer text, which costs window but no new prefill. See [shrunkOnly]; kept only while the window has room.
      */
     private val reuseShrunk: () -> Boolean = { false },
+    /**
+     * GOLOS K72 «безопасный режим»: once after a native crash of the phone's model on the GPU without vision
+     * ([LocalModel.beginTask]), every step opens its conversation anew (a full prefill): no conversation goes on.
+     */
+    private val safe: () -> Boolean = { false },
+    /**
+     * GOLOS K72: where the engine's blocking work runs (a load takes seconds, a close frees gigabytes): never the
+     * caller's thread, which may be the main one (Settings «Ускоритель», «Удалить модель» call [unload] from the screen).
+     */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     private val load: () -> LocalEngine,
 ) {
     private var engine: LocalEngine? = null
@@ -156,6 +168,13 @@ class LocalRuntime(
         private set
 
     /**
+     * GOLOS K72: steps whose history matched the open conversation exactly but whose window had no room for the new
+     * message and a reply: opened anew (a full prefill of the budgeted history) instead of going on past the window.
+     */
+    @Volatile var noRoomReopens = 0
+        private set
+
+    /**
      * GOLOS K69, S8: told after every turn that went well ([LocalTurn]: a new conversation or the open one, the reply's
      * timing and size, the engine's figures when it measures). Null (the app's runtime): nothing is told.
      */
@@ -167,12 +186,24 @@ class LocalRuntime(
     /** Loads the engine if needed, builds the request with [prepare] (it may ask the engine what it takes) and sends it. */
     internal suspend fun run(prepare: (LocalEngine) -> LocalPrompt.Request, onText: (String) -> Unit): LocalReply = lock.withLock {
         val e = engine ?: try {
-            load().also { engine = it }
+            // K72: one engine in memory: another runtime on this lock (S5/S8's own, or the app's) frees its engine first.
+            freeOthers()
+            // K72: a load that ends after a cancel is still kept (and so freed later), never lost with its memory.
+            withContext(io + NonCancellable) { load() }.also {
+                engine = it
+                synchronized(HOLDERS) { HOLDERS += this }
+            }
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             throw t as? LocalEngineException ?: LocalEngineException("The local model could not be loaded: ${t.message}", t)
         }
         send(e, prepare(e), onText)
+    }
+
+    /** K72: the other runtimes of [lock] that hold an engine free it (called under [lock]). */
+    private suspend fun freeOthers() {
+        val others = synchronized(HOLDERS) { HOLDERS.filter { it !== this && it.lock === lock } }
+        for (o in others) o.free()
     }
 
     private suspend fun send(e: LocalEngine, request: LocalPrompt.Request, onText: (String) -> Unit): LocalReply {
@@ -181,23 +212,30 @@ class LocalRuntime(
         }
         val key = request.system to request.tools
         val open = session
-        val exact = open != null && sessionKey == key && transcript == request.history
+        // K72: the safe mode goes on in no conversation (each step a full prefill), once after a crash without vision.
+        val safeOn = runCatching { safe() }.getOrDefault(false)
+        val matches = !safeOn && open != null && sessionKey == key && transcript == request.history
+        // K72: an exact match goes on only while the window has room for the new message and a reply: the engine also
+        // holds what the agent does not count (the model's thinking, its call markup), so an exact match alone could
+        // go past the window (EngineConfig.maxNumTokens), where LiteRT-LM may abort instead of answering.
+        val exact = matches && roomFor(open!!, request.last)
+        if (matches && !exact) noRoomReopens++
         // K62: behind its setting, older outputs that only got shorter do not cost a new prefill while there is room.
-        val shrunk = !exact && open != null && sessionKey == key && runCatching { reuseShrunk() }.getOrDefault(false) &&
+        val shrunk = !safeOn && !matches && open != null && sessionKey == key && runCatching { reuseShrunk() }.getOrDefault(false) &&
             shrunkOnly(transcript, request.history) && roomFor(open, request.last)
         if (shrunk) reusedShrunk++
         val reopened = !(exact || shrunk)
         // K69, S8: why this step reads everything again (only worked out while S8 listens).
-        val why = if (reopened && onTurn != null) {
-            reopenReason(open != null, sessionKey == key, transcript, request.history, runCatching { reuseShrunk() }.getOrDefault(false))
-        } else {
-            null
+        val why = when {
+            !reopened || onTurn == null -> null
+            matches -> Reopen.Why(Reopen.NO_ROOM)
+            else -> reopenReason(open != null, sessionKey == key, transcript, request.history, runCatching { reuseShrunk() }.getOrDefault(false))
         }
         var prefill = 0
         val s = if (!reopened) open!! else {
             closeSession()
             try {
-                e.open(request.system, request.tools, request.history).also {
+                withContext(io + NonCancellable) { e.open(request.system, request.tools, request.history) }.also {
                     session = it
                     sessionKey = key
                     opened++
@@ -230,10 +268,14 @@ class LocalRuntime(
         }
     }
 
-    /** K62: whether the open conversation has room for [last] and a reply (unknown room counts as room). */
+    /**
+     * K62: whether the open conversation has room for [last] and a reply (unknown room counts as room). K72: also for an
+     * exact match; a picture counts as the budget counts it ([LocalModelConfig.imageTokens]).
+     */
     private fun roomFor(s: LocalSession, last: LocalMessage): Boolean {
         val room = runCatching { s.room() }.getOrNull() ?: return true
-        return room > com.phoneuse.model.TokenEstimate.tokens(textOf(last)) + SHRUNK_RESERVE_TOKENS
+        val images = (last as? LocalMessage.User)?.images?.size ?: 0
+        return room > com.phoneuse.model.TokenEstimate.tokens(textOf(last)) + images * IMAGE_TOKENS + SHRUNK_RESERVE_TOKENS
     }
 
     /** The reply as the agent will send it back next step (text without call markup, then the calls). */
@@ -249,7 +291,7 @@ class LocalRuntime(
         sessionKey = null
         transcript = emptyList()
         if (s == null) return
-        if (s.awaitIdle(IDLE_WAIT_MS)) runCatching { s.close() } else stuck += s
+        if (s.awaitIdle(IDLE_WAIT_MS)) withContext(io) { runCatching { s.close() } } else stuck += s
     }
 
     /** K52: closes the [stuck] conversations that ended meanwhile; true when none is left. */
@@ -258,7 +300,7 @@ class LocalRuntime(
         while (it.hasNext()) {
             val s = it.next()
             if (s.awaitIdle(timeoutMs)) {
-                runCatching { s.close() }
+                withContext(io) { runCatching { s.close() } }
                 it.remove()
             }
         }
@@ -269,24 +311,36 @@ class LocalRuntime(
      * Frees the model's memory (the model file was removed or replaced). K52: waits for a decode in progress (the lock)
      * and for a stopped one to end; an engine under a decode that never ended is left loaded rather than freed under it.
      */
-    suspend fun unload() = lock.withLock {
-        withContext(NonCancellable) {
-            closeSession()
-            val clean = drainStuck(IDLE_WAIT_MS)
-            if (clean) {
-                runCatching { engine?.close() }
-            } else {
-                // Kept referenced (never collected and finalized under the engine's thread), never closed.
-                synchronized(KEPT) { KEPT.addAll(stuck.toList() + listOfNotNull(engine)) }
-                stuck.clear()
-            }
-            engine = null
+    suspend fun unload() = lock.withLock { free() }
+
+    /**
+     * [unload] under [lock] (held by the caller). K72: the native close runs on [io], never the caller's (main) thread;
+     * under a decode that never ended an engine whose close waits for its decodes ([LocalEngine.deferredClose]) is
+     * closed that way (freed once the decode ends, so the next load is not refused for a copy still in memory).
+     */
+    private suspend fun free() = withContext(NonCancellable) {
+        closeSession()
+        val clean = drainStuck(IDLE_WAIT_MS)
+        val e = engine
+        if (clean) {
+            if (e != null) withContext(io) { runCatching { e.close() } }
+        } else {
+            // Kept referenced (never collected and finalized under the engine's thread).
+            val left = stuck.toList()
+            synchronized(KEPT) { KEPT.addAll(left + listOfNotNull(e)) }
+            if (e != null && e.deferredClose) withContext(io) { left.forEach { runCatching { it.close() } }; runCatching { e.close() } }
+            stuck.clear()
         }
+        engine = null
+        synchronized(HOLDERS) { HOLDERS -= this@LocalRuntime }
     }
 
     companion object {
-        /** K62: tokens kept free for the reply when a conversation goes on with shortened older outputs. */
+        /** K62: tokens kept free for the reply when a conversation goes on (K72: an exact match too). */
         const val SHRUNK_RESERVE_TOKENS = 1024
+
+        /** K72: what a picture in the new message costs in the window (as [LocalPrompt]'s budget counts it). */
+        private val IMAGE_TOKENS = LocalModelConfig().imageTokens
 
         /** K62: at least this many first characters must stay the same for an output to count as shortened. */
         const val SHRUNK_PREFIX = 8
@@ -353,6 +407,9 @@ class LocalRuntime(
 
         /** K52: the one lock of every LiteRT-LM engine in the process (see [LocalRuntime]). */
         val NATIVE = Mutex()
+
+        /** K72: the runtimes that hold a loaded engine now (weakly: a dropped runtime does not stay here). */
+        private val HOLDERS: MutableSet<LocalRuntime> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
 
         /** K52: engines and conversations left under a decode that never ended (see [unload]). */
         private val KEPT = ArrayList<Any>()

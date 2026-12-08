@@ -158,11 +158,13 @@ object AppGraph {
             // GOLOS K47: how the previous process ended, when no Java error says it (native crash, low memory, a kill).
             com.phoneuse.crash.CrashJournal.current?.let { journal ->
                 var verdict = com.phoneuse.crash.EngineVerdict.NONE
+                var safe = false
                 com.phoneuse.crash.Guard.run("app.exitReasons") {
-                    verdict = com.phoneuse.crash.AppExits.collect(app, journal, startedAt, interrupted)
+                    verdict = com.phoneuse.crash.AppExits.collect(app, journal, startedAt, interrupted) { safe = true }
                 }
-                // GOLOS K51: after a native crash of the phone's model on the GPU, its next load goes to the CPU.
-                com.phoneuse.model.local.LocalModel.afterExit(app, verdict)
+                // GOLOS K51/K52: after a native crash of the phone's model on the GPU, its next load drops vision (never
+                // the CPU); K72: after one on the GPU without vision, the next task runs once in the safe mode.
+                com.phoneuse.model.local.LocalModel.afterExit(app, verdict, safe)
             }
         }
         // Routines: alarms, geofences and deferred runs; needs the runner.

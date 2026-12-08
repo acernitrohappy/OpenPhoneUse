@@ -28,6 +28,12 @@ object AppExits {
     private const val MAX_READ = 16
     private const val MAX_TRACE_BYTES = 256 * 1024
 
+    /**
+     * K72: how much of a trace is read for its digest ([CrashDigest]): a protobuf tombstone keeps its threads before its
+     * memory maps and logs, an ANR dump its main thread first; the head ([ExitReasons.traceHead]) stays [MAX_TRACE_BYTES].
+     */
+    private const val MAX_DIGEST_BYTES = 2 * 1024 * 1024
+
     private fun dir(context: Context): File = File(context.filesDir, CrashJournal.DIR_NAME)
 
     /**
@@ -106,7 +112,14 @@ object AppExits {
      * request the previous process never answered (ConversationStart.markInterrupted). Returns what the newest end
      * that cut a task means for the phone's model (K51, [ExitReasons.engineVerdict]).
      */
-    fun collect(context: Context, journal: CrashJournal, processStartedAt: Long, interrupted: Boolean): EngineVerdict {
+    fun collect(
+        context: Context,
+        journal: CrashJournal,
+        processStartedAt: Long,
+        interrupted: Boolean,
+        /** K72: told when the newest end that cut a task was a native crash of the phone's model on the GPU without vision. */
+        onSafeMode: () -> Unit = {},
+    ): EngineVerdict {
         val am = context.getSystemService(ActivityManager::class.java) ?: return EngineVerdict.NONE
         val d = dir(context)
         val seenFile = File(d, SEEN_FILE)
@@ -121,7 +134,7 @@ object AppExits {
         val byRecord = java.util.IdentityHashMap<ExitRecord, ApplicationExitInfo>().apply { records.zip(infos).forEach { (r, i) -> put(r, i) } }
         val plan = ExitReasons.plan(records, lastSeen, marks, interrupted)
         for ((r, task) in plan) {
-            val withTrace = if (ExitReasons.keepsTrace(r.reason)) r.copy(trace = byRecord[r]?.let(::traceOf)) else r
+            val withTrace = if (ExitReasons.keepsTrace(r.reason)) byRecord[r]?.let { withTrace(r, it) } ?: r else r
             journal.add(ExitReasons.entry(withTrace, journal.app, journal.device, task))
         }
         d.mkdirs()
@@ -130,6 +143,7 @@ object AppExits {
         val left = ExitReasons.unused(plan, marks).maxByOrNull { it.startedAt }
         if (left != null) pendingFile.writeText(format(left)) else pendingFile.delete()
         if (mark != null) synchronized(this) { readMark(markFile)?.takeIf { it.startedAt == mark.startedAt }?.let { markFile.delete() } }
+        if (ExitReasons.safeModeDue(plan)) runCatching(onSafeMode)
         return ExitReasons.engineVerdict(plan)
     }
 
@@ -138,12 +152,20 @@ object AppExits {
         pssKb = i.pss, rssKb = i.rss, description = i.description, process = i.processName.orEmpty(), trace = trace,
     )
 
-    /** The head of the trace (a tombstone, binary on Android 12+, or the ANR dump), never the whole of it. */
-    private fun traceOf(i: ApplicationExitInfo): String? = try {
-        i.traceInputStream?.use { s -> ExitReasons.traceHead(String(readAtMost(s, MAX_TRACE_BYTES), Charsets.ISO_8859_1)) }
-            ?.ifEmpty { null }
-    } catch (_: Exception) {
-        null
+    /**
+     * [r] with the head of its trace (a tombstone, binary on Android 12+, or the ANR dump), never the whole of it, and
+     * K72: its digest ([CrashDigest]: signal, thread, top frames; for an ANR the main thread). Read once, at most
+     * [MAX_DIGEST_BYTES]; nothing of it is kept but these two.
+     */
+    private fun withTrace(r: ExitRecord, i: ApplicationExitInfo): ExitRecord {
+        val bytes = try {
+            i.traceInputStream?.use { s -> readAtMost(s, MAX_DIGEST_BYTES) }
+        } catch (_: Exception) {
+            null
+        } ?: return r
+        val head = runCatching { ExitReasons.traceHead(String(bytes, 0, minOf(bytes.size, MAX_TRACE_BYTES), Charsets.ISO_8859_1)) }
+            .getOrNull()?.ifEmpty { null }
+        return r.copy(trace = head, digest = CrashDigest.read(r.reason, bytes))
     }
 
     private fun readAtMost(s: InputStream, max: Int): ByteArray {

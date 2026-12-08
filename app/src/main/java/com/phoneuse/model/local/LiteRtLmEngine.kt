@@ -56,7 +56,12 @@ class LiteRtLmEngine private constructor(
     val backendName: String,
     /** Loaded by [loadToMeasure]: sessions report the engine's benchmark figures ([LocalSession.stats]). */
     private val measured: Boolean = false,
+    /** K72: this engine's hold on [EngineSlot.PROCESS], given back once the engine is closed natively. */
+    private val slot: Any = Any(),
 ) : LocalEngine {
+
+    /** K72: [close] is safe under a decode (K52: conversations close after their decode, the engine after them). */
+    override val deferredClose: Boolean get() = true
 
     /** K52: the conversations opened on this engine and not closed natively yet. */
     private val live = HashSet<Session>()
@@ -68,7 +73,11 @@ class LiteRtLmEngine private constructor(
     override fun open(system: String, tools: List<LocalToolSpec>, history: List<LocalMessage>): LocalSession {
         // K52: one conversation decodes at a time; a stopped decode of another one is waited for first.
         // A conversation being closed is waited for until it is freed (as before K52, one conversation lives at a time).
-        synchronized(live) { live.toList() }.forEach { it.blockUntilIdle(IDLE_WAIT_MS); it.blockUntilFreed(CALLBACK_GRACE_MS * 10) }
+        val before = synchronized(live) { live.toList() }
+        before.forEach { it.blockUntilIdle(IDLE_WAIT_MS); it.blockUntilFreed(CALLBACK_GRACE_MS * 10) }
+        // K72: a decode that is still running after the wait is never joined by a second conversation (two decodes on
+        // one engine at once); the caller tries again later.
+        if (before.any { it.decoding }) throw LocalEngineException("The local model is still finishing the previous answer", retryable = true)
         synchronized(live) { if (closeWanted) throw LocalEngineException("The local model is being unloaded", retryable = true) }
         val conversation = engine.createConversation(
             ConversationConfig(
@@ -100,7 +109,10 @@ class LiteRtLmEngine private constructor(
         val now = synchronized(live) {
             if (!closeWanted || closed || live.isNotEmpty()) false else true.also { closed = true }
         }
-        if (now) runCatching { engine.close() }
+        if (now) {
+            runCatching { engine.close() }
+            EngineSlot.PROCESS.release(slot)
+        }
     }
 
     private fun closedNatively(s: Session) {
@@ -128,6 +140,9 @@ class LiteRtLmEngine private constructor(
         private val nativeClosed = AtomicBoolean(false)
 
         private val busy: Boolean get() = current?.done == false
+
+        /** K72: a decode of this conversation is running (also one stopped by a cancel, until its end). */
+        val decoding: Boolean get() = busy && !nativeClosed.get()
 
         @OptIn(ExperimentalApi::class)
         override fun stats(): LocalStats? = if (!measured || busy || nativeClosed.get()) null else runCatching {
@@ -166,7 +181,12 @@ class LiteRtLmEngine private constructor(
             if (closing.get()) throw LocalEngineException("The local model's conversation is closed", retryable = true)
             if (!awaitIdle(IDLE_WAIT_MS)) throw LocalEngineException("The local model is still finishing the previous answer", retryable = true)
             val generation = Generation()
-            current = generation
+            // K72: the start and [close] take turns: a close either sees this generation (and waits for its end) or comes
+            // first (and the send is refused), never a close between the check and the native send.
+            synchronized(this) {
+                if (closing.get()) throw LocalEngineException("The local model's conversation is closed", retryable = true)
+                current = generation
+            }
             val result = CompletableDeferred<LocalReply>()
             val text = StringBuilder()
             val thought = StringBuilder()
@@ -266,8 +286,10 @@ class LiteRtLmEngine private constructor(
          * waits for its end on [CLOSER], never on the engine's own thread, with a short grace for the callback to return.
          */
         override fun close() {
-            if (!closing.compareAndSet(false, true)) return
-            val g = current
+            val g = synchronized(this) {
+                if (!closing.compareAndSet(false, true)) return
+                current
+            }
             if (g == null || g.done) {
                 nativeClose()
             } else {
@@ -312,6 +334,9 @@ class LiteRtLmEngine private constructor(
 
         private const val IDLE_POLL_MS = 20L
 
+        /** K72: how long a load waits for the engine loaded before it to be freed ([takeSlot]). */
+        const val SLOT_WAIT_MS = 20_000L
+
         /** K52: one thread that closes conversations whose decode was still running at close (never the engine's thread). */
         private val CLOSER = Executors.newSingleThreadExecutor { r -> Thread(r, "litertlm-closer").apply { isDaemon = true } }
 
@@ -338,27 +363,34 @@ class LiteRtLmEngine private constructor(
             measure: Boolean = false,
         ): LiteRtLmEngine {
             if (!modelFile.isFile) throw LocalEngineException("No local model file. Choose a .litertlm file in Settings.")
-            var last: Throwable? = null
-            for (a in attempts) {
-                runCatching { onAttempt(a.label) }
-                val engine = Engine(
-                    EngineConfig(
-                        modelPath = modelFile.absolutePath,
-                        backend = if (a.gpu) Backend.GPU() else Backend.CPU(),
-                        visionBackend = if (a.vision) Backend.GPU() else null,
-                        maxNumTokens = config.contextTokens,
-                        cacheDir = cacheDir.absolutePath,
-                    ),
-                )
-                try {
-                    if (measure) initializeMeasured(engine) else engine.initialize()
-                    return LiteRtLmEngine(engine, a.vision, config, if (a.gpu) "GPU" else "CPU", measured = measure)
-                } catch (t: Throwable) {
-                    last = t
-                    runCatching { engine.close() }
+            val slot = takeSlot()
+            // K72: the slot goes back when no try loaded (also when a try throws before its own catch).
+            try {
+                var last: Throwable? = null
+                for (a in attempts) {
+                    runCatching { onAttempt(a.label) }
+                    val engine = Engine(
+                        EngineConfig(
+                            modelPath = modelFile.absolutePath,
+                            backend = if (a.gpu) Backend.GPU() else Backend.CPU(),
+                            visionBackend = if (a.vision) Backend.GPU() else null,
+                            maxNumTokens = config.contextTokens,
+                            cacheDir = cacheDir.absolutePath,
+                        ),
+                    )
+                    try {
+                        if (measure) initializeMeasured(engine) else engine.initialize()
+                        return LiteRtLmEngine(engine, a.vision, config, if (a.gpu) "GPU" else "CPU", measured = measure, slot = slot)
+                    } catch (t: Throwable) {
+                        last = t
+                        runCatching { engine.close() }
+                    }
                 }
+                throw LocalEngineException("The local model could not be loaded: ${last?.message}", last)
+            } catch (t: Throwable) {
+                EngineSlot.PROCESS.release(slot)
+                throw t
             }
-            throw LocalEngineException("The local model could not be loaded: ${last?.message}", last)
         }
 
         /**
@@ -369,22 +401,41 @@ class LiteRtLmEngine private constructor(
          */
         fun loadToMeasure(modelFile: File, cacheDir: File, config: LocalModelConfig = LocalModelConfig(), gpu: Boolean): LiteRtLmEngine {
             if (!modelFile.isFile) throw LocalEngineException("No local model file. Choose a .litertlm file in Settings.")
-            val engine = Engine(
-                EngineConfig(
-                    modelPath = modelFile.absolutePath,
-                    backend = if (gpu) Backend.GPU() else Backend.CPU(),
-                    visionBackend = null,
-                    maxNumTokens = config.contextTokens,
-                    cacheDir = cacheDir.absolutePath,
-                ),
-            )
+            val slot = takeSlot()
+            var engine: Engine? = null
             try {
+                engine = Engine(
+                    EngineConfig(
+                        modelPath = modelFile.absolutePath,
+                        backend = if (gpu) Backend.GPU() else Backend.CPU(),
+                        visionBackend = null,
+                        maxNumTokens = config.contextTokens,
+                        cacheDir = cacheDir.absolutePath,
+                    ),
+                )
                 initializeMeasured(engine)
             } catch (t: Throwable) {
-                runCatching { engine.close() }
+                engine?.let { e -> runCatching { e.close() } }
+                EngineSlot.PROCESS.release(slot)
                 throw LocalEngineException("The local model could not be loaded on the ${if (gpu) "GPU" else "CPU"}: ${t.message}", t)
             }
-            return LiteRtLmEngine(engine, false, config, if (gpu) "GPU" else "CPU", measured = true)
+            return LiteRtLmEngine(engine, false, config, if (gpu) "GPU" else "CPU", measured = true, slot = slot)
+        }
+
+        /**
+         * K72: one copy of the model in memory: a load waits (at most [SLOT_WAIT_MS]) until the engine loaded before is
+         * closed natively (a close under a decode ends with that decode), and is refused when it is not by then. The
+         * app's runtime, S5/S8's own engines and «Проверка модели и голоса» all load here.
+         */
+        private fun takeSlot(): Any {
+            val slot = Any()
+            if (!EngineSlot.PROCESS.acquire(slot, SLOT_WAIT_MS)) {
+                throw LocalEngineException(
+                    "Another copy of the local model is still in memory (an earlier answer is still ending). Try again in a minute or restart the app.",
+                    retryable = true,
+                )
+            }
+            return slot
         }
 
         private val BENCHMARK_FLAG = Any()

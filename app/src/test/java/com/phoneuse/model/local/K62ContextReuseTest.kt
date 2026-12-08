@@ -93,8 +93,10 @@ class K62ContextReuseTest {
 
     @Test fun aWindowWithoutRoomOpensAnewEvenWithTheSetting() {
         val (engine, runtime) = run(reuse = true, steps = 4, room = 500)
-        assertEquals(3, engine.opened)
+        // K72: step 2's exact match does not go on past the window either (before K72: 3 openings, step 2 went on).
+        assertEquals(4, engine.opened)
         assertEquals(0, runtime.reusedShrunk)
+        assertEquals(1, runtime.noRoomReopens)
     }
 
     @Test fun onlyAShorteningCounts() {

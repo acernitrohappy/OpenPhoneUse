@@ -933,6 +933,8 @@ class AgentRunner(
         com.phoneuse.crash.AppExits.markRun(context, markedAt, place.name, accel)
         // K51: the protection moved the phone's model to the CPU (or suggests the hybrid brain): told once, on this reply.
         if (place == RunPlace.PHONE) com.phoneuse.model.local.LocalModel.takeNotice(context)?.let { st.notice = PcBrain.join(st.notice, it) }
+        // K72: once after a native crash on the GPU without vision, this task runs in the safe mode, and says so.
+        if (place == RunPlace.PHONE) com.phoneuse.model.local.LocalModel.beginTask(context)?.let { st.notice = PcBrain.join(st.notice, it) }
         if (place == RunPlace.CLOUD) guarded("cloud count") { settings.addCloudTask() }
         val line = place.line(forced?.name ?: com.phoneuse.ui.home.Brain.cloudName(backend.mode))
         st.placeLine = line
@@ -1034,6 +1036,7 @@ class AgentRunner(
     /** The end of a run: touches back, the reply stored, usage and tips recorded, and the user told. */
     private suspend fun endRun(e: EndOfRun, runJob: Job) {
         com.phoneuse.crash.AppExits.clearRun(context) // K47: the task ended while the process lived
+        com.phoneuse.model.local.LocalModel.endTask() // K72: the safe mode lasts one task
         // K46: an instruction the model never took is told to the user, never dropped.
         val left = synchronized(carried) { (carried + steering?.closeAndTake().orEmpty()).also { carried.clear() } }
         _queuedInstructions.value = emptyList()

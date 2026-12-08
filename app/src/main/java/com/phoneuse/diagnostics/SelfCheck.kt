@@ -250,7 +250,10 @@ class SelfCheck(
             val crashes = entries.count { it.kind == "crash" }
             val exits = entries.count { it.kind == "exit" }
             val caught = entries.size - crashes - exits
-            val lines = sorted.take(MAX_JOURNAL).map { e ->
+            val shown = sorted.take(MAX_JOURNAL)
+            // K72: the newest native crash and the newest ANR shown also bring their digest (thread, top frames).
+            val digested = DIGESTED.mapNotNull { where -> shown.firstOrNull { it.where == where } }.toSet()
+            val lines = shown.flatMap { e ->
                 val mark = when (e.kind) {
                     "crash" -> CheckMark.FAIL
                     "exit" -> CheckMark.WARN
@@ -258,7 +261,9 @@ class SelfCheck(
                 }
                 // K51: a native crash shows its library and signal (or «трасса недоступна») and the task it cut.
                 val words = com.phoneuse.crash.ExitReasons.journalLine(e.where, e.error, e.stack)
-                CheckLine(SelfCheckReport.time(e.at) + " " + ReportPrivacy.scrub("${e.kind} ${e.where}: $words", MAX_LINE), mark)
+                val line = CheckLine(SelfCheckReport.time(e.at) + " " + ReportPrivacy.scrub("${e.kind} ${e.where}: $words", MAX_LINE), mark)
+                val digest = if (e in digested) digestLines(e.stack) else emptyList()
+                listOf(line) + digest
             }
             val summary = tr("Records: ${entries.size} (crashes: $crashes, process exits: $exits, caught errors: $caught)", "기록: ${entries.size} (충돌: $crashes, 프로세스 종료: $exits, 잡은 오류: $caught)")
             // The journal is a report of the past, not a failure of this check: the worst it says is a warning.
@@ -266,6 +271,16 @@ class SelfCheck(
         }
 
         const val MAX_JOURNAL = 6
+
+        /** K72: the records whose digest S6 shows (the newest of each). */
+        private val DIGESTED = listOf("exit.CRASH_NATIVE", "exit.ANR")
+
+        /** K72: at most this many lines of a digest in S6 and the report. */
+        const val MAX_DIGEST_LINES = 20
+
+        /** K72: a record's digest ([com.phoneuse.crash.CrashDigest]) as S6's lines under it, «↳ …», cleaned like the rest. */
+        fun digestLines(stack: String): List<CheckLine> =
+            com.phoneuse.crash.CrashDigest.linesOf(stack).take(MAX_DIGEST_LINES).map { CheckLine("↳ " + ReportPrivacy.scrub(it, MAX_LINE)) }
 
         // ---- S7 --------------------------------------------------------------------------------------------------
 

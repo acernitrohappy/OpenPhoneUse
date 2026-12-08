@@ -134,6 +134,16 @@ object LocalAccel {
         )
     }
 
+    /**
+     * K72: the reply's line when a task runs in the safe mode: the model's last run crashed on the GPU without vision, so
+     * this task goes on in no conversation (each step reads its input whole) and without «Короткие ответы»; never the CPU.
+     */
+    val safeModeText: String
+        get() = tr(
+            "The model's last run crashed — I turned on the safe mode: this task reads every step anew and without short replies. The model stays on the GPU without pictures; it never moves to the processor by itself.",
+            "지난번 모델 실행이 멈췄어요 — 안전 모드를 켰어요: 이번 작업은 단계마다 처음부터 읽고 짧은 답변 없이 진행해요. 모델은 그림 없는 GPU에 그대로 있고, 프로세서로 스스로 바꾸지 않아요.",
+        )
+
     fun choiceText(a: Accelerator): String = when (a) {
         Accelerator.AUTO -> tr("Auto", "자동")
         Accelerator.GPU -> "GPU"
