@@ -74,6 +74,8 @@ sealed interface PcPairResult {
     data object WrongCode : PcPairResult
     data object NotGolos : PcPairResult
     data class Unreachable(val why: String) : PcPairResult
+    /** GOLOS K79: the computer at the address showed another certificate than the QR code / link names. */
+    data object WrongCertificate : PcPairResult
 }
 
 /** Settings → "Check connection": what answered and how. */
@@ -102,8 +104,34 @@ object LanDns : Dns {
 class PcLink(private val http: OkHttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Pairs with the computer at [address] using the code as typed. */
-    suspend fun pair(address: PcAddress.Parsed.Ok, typedCode: String): PcPairResult = withContext(Dispatchers.IO) {
+    /**
+     * GOLOS K79: pairs from a QR code or a golos-pc:// link: each address in turn until one pairs, and only with the
+     * certificate the link names. The first [PcPairResult.Paired] wins; otherwise the most telling failure (another
+     * certificate, then a wrong code, then not GOLOS PC, then no answer).
+     */
+    suspend fun pair(link: PcPairLink.Link): PcPairResult {
+        var worst: PcPairResult? = null
+        for (address in link.addresses) {
+            val r = pair(address, link.code, expectedPin = link.pin)
+            if (r is PcPairResult.Paired) return r
+            if (worst == null || rank(r) > rank(worst)) worst = r
+        }
+        return worst ?: PcPairResult.Unreachable("no address")
+    }
+
+    private fun rank(r: PcPairResult): Int = when (r) {
+        PcPairResult.WrongCertificate -> 4
+        PcPairResult.WrongCode -> 3
+        PcPairResult.NotGolos -> 2
+        PcPairResult.BadCode -> 1
+        else -> 0
+    }
+
+    /**
+     * Pairs with the computer at [address] using the code as typed. With [expectedPin] (K79: from the QR code) the
+     * computer must also show exactly that certificate, checked before its answer counts.
+     */
+    suspend fun pair(address: PcAddress.Parsed.Ok, typedCode: String, expectedPin: String? = null): PcPairResult = withContext(Dispatchers.IO) {
         val code = PcAddress.code(typedCode) ?: return@withContext PcPairResult.BadCode
         val nonce = nonce()
         val seen = AtomicReference<String?>(null)
@@ -120,6 +148,9 @@ class PcLink(private val http: OkHttpClient) {
         val obj = runCatching { json.parseToJsonElement(reply).jsonObject }.getOrNull() ?: return@withContext PcPairResult.NotGolos
         val proof = obj.str("proof") ?: return@withContext PcPairResult.NotGolos
         val fp = seen.get() ?: return@withContext PcPairResult.NotGolos
+        if (expectedPin != null && !MessageDigest.isEqual(fp.toByteArray(), expectedPin.lowercase().toByteArray())) {
+            return@withContext PcPairResult.WrongCertificate
+        }
         if (!MessageDigest.isEqual(proof.lowercase().toByteArray(), proof(code, nonce, fp).toByteArray())) return@withContext PcPairResult.WrongCode
         val pairing = PcPairing(address.base, code, fp, obj.str("model").orEmpty())
         val health = health(pairing)

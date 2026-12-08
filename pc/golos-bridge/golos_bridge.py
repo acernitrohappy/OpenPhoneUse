@@ -19,6 +19,7 @@ Ollama has no sign-in: listening on the Wi-Fi it would answer anyone on that net
     python golos_bridge.py show                                      print the computer's address and the code
     python golos_bridge.py serve                                     run the bridge (the window stays open)
     python golos_bridge.py new-code                                  a new code: every paired phone must pair again
+    python golos_bridge.py qr [--no-open]                            K79: the pairing QR (console + pair.html in the browser)
 
 --config-dir DIR keeps the files elsewhere (tests, CI). Exit codes: 0 ok, 2 not set up, 3 bad arguments.
 """
@@ -298,6 +299,433 @@ def pair_proof(code, nonce, fp):
 
 
 # ----------------------------------------------------------------------------------------------------------------
+# GOLOS K79: a QR code in pure Python (ISO/IEC 18004: byte mode, error correction L or M, versions 1-40, the mask
+# with the lowest penalty), so the phone scans the pairing link instead of the owner typing 20 letters.
+
+_QR_ECL = {"L": 1, "M": 0}  # the two format bits of each level
+_QR_ECC_PER_BLOCK = {
+    "L": [-1, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30,
+          30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
+    "M": [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28,
+          28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28],
+}
+_QR_BLOCKS = {
+    "L": [-1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18,
+          19, 19, 20, 21, 22, 24, 25],
+    "M": [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31,
+          33, 35, 37, 38, 40, 43, 45, 47, 49],
+}
+
+
+def _qr_raw_modules(ver):
+    """Modules left for data and error correction once the function patterns are drawn."""
+    n = (16 * ver + 128) * ver + 64
+    if ver >= 2:
+        align = ver // 7 + 2
+        n -= (25 * align - 10) * align - 55
+        if ver >= 7:
+            n -= 36
+    return n
+
+
+def _qr_data_codewords(ver, ecl):
+    return _qr_raw_modules(ver) // 8 - _QR_ECC_PER_BLOCK[ecl][ver] * _QR_BLOCKS[ecl][ver]
+
+
+def _gf_mul(x, y):
+    """Multiplication in GF(2^8) modulo x^8 + x^4 + x^3 + x^2 + 1."""
+    z = 0
+    for i in reversed(range(8)):
+        z = (z << 1) ^ ((z >> 7) * 0x11D)
+        z ^= ((y >> i) & 1) * x
+    return z
+
+
+def _rs_divisor(degree):
+    out = [0] * (degree - 1) + [1]
+    root = 1
+    for _ in range(degree):
+        for j in range(degree):
+            out[j] = _gf_mul(out[j], root)
+            if j + 1 < degree:
+                out[j] ^= out[j + 1]
+        root = _gf_mul(root, 0x02)
+    return out
+
+
+def rs_remainder(data, degree):
+    """The [degree] Reed-Solomon error correction codewords of [data] (as QR codes use them)."""
+    div = _rs_divisor(degree)
+    out = [0] * degree
+    for b in data:
+        factor = b ^ out.pop(0)
+        out.append(0)
+        for i, coef in enumerate(div):
+            out[i] ^= _gf_mul(coef, factor)
+    return out
+
+
+def qr_alignment_positions(ver):
+    if ver == 1:
+        return []
+    size = ver * 4 + 17
+    align = ver // 7 + 2
+    step = (ver * 8 + align * 3 + 5) // (align * 4 - 4) * 2
+    return [6] + sorted(size - 7 - i * step for i in range(align - 1))
+
+
+def _qr_codewords(data, ver, ecl):
+    """Byte-mode segment, terminator, padding, then error correction and interleaving."""
+    bits = []
+
+    def put(value, n):
+        bits.extend((value >> i) & 1 for i in reversed(range(n)))
+
+    put(0b0100, 4)
+    put(len(data), 8 if ver <= 9 else 16)
+    for b in data:
+        put(b, 8)
+    capacity = _qr_data_codewords(ver, ecl) * 8
+    put(0, min(4, capacity - len(bits)))
+    put(0, -len(bits) % 8)
+    pad = 0xEC
+    while len(bits) < capacity:
+        put(pad, 8)
+        pad ^= 0xEC ^ 0x11
+    words = [int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8)]
+
+    nblocks, ecc_len = _QR_BLOCKS[ecl][ver], _QR_ECC_PER_BLOCK[ecl][ver]
+    raw = _qr_raw_modules(ver) // 8
+    nshort = nblocks - raw % nblocks
+    short_len = raw // nblocks
+    blocks, k = [], 0
+    for i in range(nblocks):
+        dat = words[k:k + short_len - ecc_len + (0 if i < nshort else 1)]
+        k += len(dat)
+        ecc = rs_remainder(dat, ecc_len)
+        if i < nshort:
+            dat = dat + [0]
+        blocks.append(dat + ecc)
+    out = []
+    for i in range(len(blocks[0])):
+        for j, blk in enumerate(blocks):
+            if i != short_len - ecc_len or j >= nshort:
+                out.append(blk[i])
+    return out
+
+
+_QR_MASKS = [
+    lambda x, y: (x + y) % 2 == 0,
+    lambda x, y: y % 2 == 0,
+    lambda x, y: x % 3 == 0,
+    lambda x, y: (x + y) % 3 == 0,
+    lambda x, y: (x // 3 + y // 2) % 2 == 0,
+    lambda x, y: x * y % 2 + x * y % 3 == 0,
+    lambda x, y: (x * y % 2 + x * y % 3) % 2 == 0,
+    lambda x, y: ((x + y) % 2 + x * y % 3) % 2 == 0,
+]
+
+
+class QrCode:
+    """modules[y][x] is True for a dark module. qr_encode() makes one."""
+
+    def __init__(self, ver, ecl):
+        self.version, self.ecl, self.size = ver, ecl, ver * 4 + 17
+        n = self.size
+        self.modules = [[False] * n for _ in range(n)]
+        self.function = [[False] * n for _ in range(n)]
+        self.mask = None
+
+    def _set(self, x, y, dark):
+        self.modules[y][x] = bool(dark)
+        self.function[y][x] = True
+
+    def _draw_function_patterns(self):
+        n = self.size
+        for i in range(n):
+            self._set(6, i, i % 2 == 0)
+            self._set(i, 6, i % 2 == 0)
+        for cx, cy in ((3, 3), (n - 4, 3), (3, n - 4)):
+            for dy in range(-4, 5):
+                for dx in range(-4, 5):
+                    x, y = cx + dx, cy + dy
+                    if 0 <= x < n and 0 <= y < n:
+                        dist = max(abs(dx), abs(dy))
+                        self._set(x, y, dist not in (2, 4))
+        pos = qr_alignment_positions(self.version)
+        last = len(pos) - 1
+        for i, ax in enumerate(pos):
+            for j, ay in enumerate(pos):
+                if (i, j) in ((0, 0), (0, last), (last, 0)):
+                    continue
+                for dy in range(-2, 3):
+                    for dx in range(-2, 3):
+                        self._set(ax + dx, ay + dy, max(abs(dx), abs(dy)) != 1)
+        self._draw_format(0)
+        if self.version >= 7:
+            rem = self.version
+            for _ in range(12):
+                rem = (rem << 1) ^ ((rem >> 11) * 0x1F25)
+            bits = self.version << 12 | rem
+            for i in range(18):
+                bit = (bits >> i) & 1
+                a, b = n - 11 + i % 3, i // 3
+                self._set(a, b, bit)
+                self._set(b, a, bit)
+
+    def _draw_format(self, mask):
+        data = _QR_ECL[self.ecl] << 3 | mask
+        rem = data
+        for _ in range(10):
+            rem = (rem << 1) ^ ((rem >> 9) * 0x537)
+        bits = (data << 10 | rem) ^ 0x5412
+        n = self.size
+        bit = lambda i: (bits >> i) & 1  # noqa: E731
+        for i in range(6):
+            self._set(8, i, bit(i))
+        self._set(8, 7, bit(6))
+        self._set(8, 8, bit(7))
+        self._set(7, 8, bit(8))
+        for i in range(9, 15):
+            self._set(14 - i, 8, bit(i))
+        for i in range(8):
+            self._set(n - 1 - i, 8, bit(i))
+        for i in range(8, 15):
+            self._set(8, n - 15 + i, bit(i))
+        self._set(8, n - 8, True)  # the dark module
+
+    def _draw_codewords(self, words):
+        n, i, total = self.size, 0, len(words) * 8
+        right = n - 1
+        while right >= 1:
+            if right == 6:
+                right = 5
+            for vert in range(n):
+                for j in range(2):
+                    x = right - j
+                    upward = ((right + 1) & 2) == 0
+                    y = n - 1 - vert if upward else vert
+                    if not self.function[y][x] and i < total:
+                        self.modules[y][x] = bool((words[i >> 3] >> (7 - (i & 7))) & 1)
+                        i += 1
+            right -= 2
+
+    def _apply_mask(self, mask):
+        f = _QR_MASKS[mask]
+        for y in range(self.size):
+            for x in range(self.size):
+                if not self.function[y][x] and f(x, y):
+                    self.modules[y][x] = not self.modules[y][x]
+
+    def penalty(self):
+        n, m, score = self.size, self.modules, 0
+
+        def runs(line):
+            s, color, length, history = 0, False, 0, [0] * 7
+
+            def add(run):
+                if history[0] == 0:
+                    run += n  # the light border before the first run
+                history.insert(0, run)
+                del history[7:]
+
+            def finder_like():
+                k = history[1]
+                core = k > 0 and history[2] == history[4] == history[5] == k and history[3] == k * 3
+                return (core and history[0] >= k * 4 and history[6] >= k) + (core and history[6] >= k * 4 and history[0] >= k)
+
+            for c in line:
+                if c == color:
+                    length += 1
+                    if length == 5:
+                        s += 3
+                    elif length > 5:
+                        s += 1
+                else:
+                    add(length)
+                    if not color:
+                        s += finder_like() * 40
+                    color, length = c, 1
+            if color:
+                add(length)
+                length = 0
+            add(length + n)
+            return s + finder_like() * 40
+
+        for y in range(n):
+            score += runs(m[y])
+        for x in range(n):
+            score += runs([m[y][x] for y in range(n)])
+        for y in range(n - 1):
+            for x in range(n - 1):
+                if m[y][x] == m[y][x + 1] == m[y + 1][x] == m[y + 1][x + 1]:
+                    score += 3
+        dark = sum(c for row in m for c in row)
+        total = n * n
+        score += ((abs(dark * 20 - total * 10) + total - 1) // total - 1) * 10
+        return score
+
+
+def qr_encode(text, ecl="M", version=None, mask=None):
+    """[text] (UTF-8 bytes) as a QR code: the smallest version that holds it, unless [version] is given."""
+    if ecl not in _QR_ECL:
+        raise ValueError("error correction: L or M")
+    data = text.encode("utf-8") if isinstance(text, str) else bytes(text)
+    fits = lambda v: 4 + (8 if v <= 9 else 16) + 8 * len(data) <= _qr_data_codewords(v, ecl) * 8  # noqa: E731
+    if version is None:
+        version = next((v for v in range(1, 41) if fits(v)), None)
+        if version is None:
+            raise ValueError("too long for a QR code")
+    elif not (1 <= version <= 40 and fits(version)):
+        raise ValueError(f"does not fit version {version}")
+    qr = QrCode(version, ecl)
+    qr._draw_function_patterns()
+    qr._draw_codewords(_qr_codewords(data, version, ecl))
+    if mask is None:
+        best = None
+        for k in range(8):
+            qr._apply_mask(k)
+            qr._draw_format(k)
+            p = qr.penalty()
+            if best is None or p < best[0]:
+                best = (p, k)
+            qr._apply_mask(k)  # XOR again: undone
+        mask = best[1]
+    qr._apply_mask(mask)
+    qr._draw_format(mask)
+    qr.mask = mask
+    return qr
+
+
+def qr_text(qr, border=4):
+    """The code for a console: two rows per line with ▀ ▄ █. Light modules are drawn (a console is dark), so the
+    dark modules are the console's own background; the phone also reads it inverted."""
+    n = qr.size
+    dark = lambda x, y: 0 <= x < n and 0 <= y < n and qr.modules[y][x]  # noqa: E731
+    lines = []
+    for y in range(-border, n + border, 2):
+        row = []
+        for x in range(-border, n + border):
+            top, bottom = not dark(x, y), not dark(x, y + 1) if y + 1 < n + border else False
+            row.append("█" if top and bottom else "▀" if top else "▄" if bottom else " ")
+        lines.append("".join(row))
+    return "\n".join(lines)
+
+
+def qr_svg(qr, border=4, scale=8):
+    n = qr.size + 2 * border
+    runs = []
+    for y, row in enumerate(qr.modules):
+        x = 0
+        while x < qr.size:
+            if row[x]:
+                start = x
+                while x < qr.size and row[x]:
+                    x += 1
+                runs.append(f"M{start + border},{y + border}h{x - start}v1h-{x - start}z")
+            else:
+                x += 1
+    path = "".join(runs)
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" width="{n * scale}" height="{n * scale}" '
+            f'shape-rendering="crispEdges"><rect width="{n}" height="{n}" fill="#fff"/><path d="{path}" fill="#000"/></svg>')
+
+
+# ----------------------------------------------------------------------------------------------------------------
+# GOLOS K79: the pairing link the QR code carries. The phone fills the address and the code from it and checks that
+# the computer shows the certificate named here (a stand-in on the Wi-Fi shows another one).
+
+PAIR_SCHEME = "golos-pc"
+PAIR_LINK_VERSION = "1"
+PAIR_PAGE = "pair.html"
+PAIR_PAGE_TTL = 10 * 60  # seconds: the page with the code is deleted after this, or once a phone has paired
+
+
+def pair_link(addresses, port, code, fp):
+    """golos-pc://pair?a=IP:PORT&a=...&c=<20 letters>&fp=<sha256 hex>&v=1 (only ASCII that needs no escaping)."""
+    c = canonical_code(code)
+    if not c:
+        raise ValueError("not a pairing code")
+    fp = (fp or "").lower()
+    if len(fp) != 64 or any(ch not in "0123456789abcdef" for ch in fp):
+        raise ValueError("not a certificate sha256")
+    parts = [f"a={ip}:{int(port)}" if ":" not in ip else f"a=[{ip}]:{int(port)}" for ip in addresses]
+    return f"{PAIR_SCHEME}://pair?" + "&".join(parts + [f"c={c}", f"fp={fp}", f"v={PAIR_LINK_VERSION}"])
+
+
+def pair_page_path(d):
+    return os.path.join(d, PAIR_PAGE)
+
+
+def _html(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def pair_page(link, addresses, port, made=None):
+    """The page with the QR code: no scripts from elsewhere, nothing loaded; it hides itself after PAIR_PAGE_TTL."""
+    made = time.time() if made is None else made
+    until = int((made + PAIR_PAGE_TTL) * 1000)
+    shown = ", ".join(f"{ip}:{port}" for ip in addresses) or "не найден — подключите компьютер к Wi-Fi"
+    return f"""<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
+<title>ГОЛОС ПК — спаривание</title>
+<style>
+body{{font-family:Segoe UI,Arial,sans-serif;background:#f4f4f4;color:#111;margin:0;padding:24px;text-align:center}}
+.card{{background:#fff;max-width:560px;margin:0 auto;padding:24px;border-radius:16px;box-shadow:0 2px 12px #0002}}
+.warn{{color:#a00;font-weight:600}} .qr svg{{width:100%;max-width:420px;height:auto}}
+code{{display:block;word-break:break-all;background:#eee;padding:10px;border-radius:8px;font-size:13px;text-align:left}}
+button{{font-size:16px;padding:10px 18px;margin:8px;border-radius:10px;border:1px solid #888;background:#fff;cursor:pointer}}
+</style></head><body><div class="card" id="card">
+<h1>ГОЛОС ПК</h1>
+<p>На телефоне: ГОЛОС → Настройки → AI → «Мой компьютер» → <b>Сканировать QR</b>.</p>
+<div class="qr">{qr_svg(qr_encode(link, "M"))}</div>
+<p>Адрес компьютера: {_html(shown)}</p>
+<p class="warn">Никому не показывайте этот QR-код и ссылку: в них код спаривания.<br>
+Страница удалится сама после спаривания или через 10 минут.</p>
+<details><summary>Без камеры: ссылка для телефона</summary>
+<p>Перешлите её себе (например, в «Избранное» Telegram) и нажмите на телефоне,
+или вставьте в ГОЛОС → «Мой компьютер» → «Вставить строку спаривания».</p>
+<code id="link">{_html(link)}</code>
+<button id="copy" type="button">Копировать ссылку</button></details>
+</div>
+<script>
+var until={until};
+function gone(){{document.getElementById("card").innerHTML="<h1>ГОЛОС ПК</h1><p>Срок QR-кода истёк. Новый: <b>golos-pc.bat qr</b></p>";}}
+if(Date.now()>until){{gone();}}else{{setTimeout(gone,until-Date.now());}}
+var b=document.getElementById("copy");
+if(b){{b.onclick=function(){{var t=document.getElementById("link").textContent;
+if(navigator.clipboard){{navigator.clipboard.writeText(t).then(function(){{b.textContent="Скопировано";}});}}}};}}
+</script></body></html>
+"""
+
+
+def write_pair_page(d, link, addresses, port):
+    path = pair_page_path(d)
+    _write_private(path, pair_page(link, addresses, port))
+    return path
+
+
+def remove_pair_page(d, older_than=None):
+    """Deletes pair.html (only if older than [older_than] seconds, when given). True if it was there and is gone."""
+    path = pair_page_path(d)
+    try:
+        if older_than is not None and time.time() - os.path.getmtime(path) < older_than:
+            return False
+        os.remove(path)
+        return True
+    except OSError:
+        return False
+
+
+def pair_page_made(d):
+    try:
+        return os.path.getmtime(pair_page_path(d))
+    except OSError:
+        return None
+
+
+# ----------------------------------------------------------------------------------------------------------------
 # addresses
 
 def allowed_client(ip):
@@ -354,7 +782,21 @@ class Bridge(ThreadingHTTPServer):
         self.fp = cert_fingerprint(d)
         self.fails = {}
         self.lock = threading.Lock()
+        self.paired = {}  # K79: caller -> when it last asked /golos/pair (the page with the code goes once it is in)
         super().__init__(addr, Handler)
+
+    def pairing_asked(self, ip):
+        with self.lock:
+            self.paired[ip] = time.time()
+
+    def came_in(self, ip):
+        """An authorized request: if this caller paired after pair.html was made, the page has done its job."""
+        made = pair_page_made(self.dir)
+        with self.lock:
+            asked = self.paired.pop(ip, None)
+        if made is not None and asked is not None and asked >= made and remove_pair_page(self.dir):
+            if not self.quiet:
+                print(f"{now()} Телефон спарился: страница с QR-кодом удалена.", flush=True)
 
     def finish_request(self, request, client_address):
         # The TLS handshake runs in the connection's own thread: a slow caller holds up nobody else.
@@ -470,6 +912,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self.authorized():
                 self.server.failed(ip)
                 return self.reply(401, {"error": "wrong or missing pairing code"}, {"WWW-Authenticate": "Bearer"})
+            self.server.came_in(ip)
             if method == "GET" and path == "/golos/health":
                 return self.health()
             if (method, path) in ROUTES:
@@ -485,6 +928,7 @@ class Handler(BaseHTTPRequestHandler):
             nonce = ""
         if not isinstance(nonce, str) or not (16 <= len(nonce) <= 128) or not nonce.isalnum():
             return self.reply(400, {"error": "nonce: 16-128 letters or digits"})
+        self.server.pairing_asked(self.client_address[0])
         return self.reply(200, {
             "golos": "pc", "bridge": VERSION, "proof": pair_proof(self.server.code, nonce, self.server.fp),
             "model": self.server.cfg.get("model", DEFAULT_MODEL),
@@ -562,6 +1006,7 @@ def cmd_init(d, args):
         print("GOLOS PC: already set up" + (" (settings updated)" if changed else ""))
         return 0
     os.makedirs(d, exist_ok=True)
+    remove_pair_page(d)
     cfg = {"code": new_code(), "port": args.port or DEFAULT_PORT, "model": args.model or DEFAULT_MODEL, "ollama": DEFAULT_OLLAMA}
     save_config(d, cfg)
     make_certificate(d)
@@ -575,6 +1020,7 @@ def cmd_new_code(d, _args):
         return not_set_up(d)
     cfg["code"] = new_code()
     save_config(d, cfg)
+    remove_pair_page(d)  # K79: the old page carries the old code
     print("GOLOS PC: new pairing code. Pair the phone again.")
     return cmd_show(d, _args)
 
@@ -594,7 +1040,8 @@ def pairing_text(cfg, addresses):
         lines.append("  Адрес компьютера:  не найден — подключите компьютер к Wi-Fi")
     lines += [f"  Код спаривания:    {shown_code(canonical_code(cfg['code']) or cfg['code'])}",
               f"  Модель:            {cfg.get('model', DEFAULT_MODEL)}", "=" * 58,
-              "  Код никому не показывайте. Новый код: golos-pc.bat new-code", ""]
+              "  Код никому не показывайте. Новый код: golos-pc.bat new-code",
+              "  Без переписывания: на телефоне «Сканировать QR»; QR в браузере: golos-pc.bat qr", ""]
     return "\n".join(lines)
 
 
@@ -603,11 +1050,59 @@ def cmd_show(d, args):
     if not cfg:
         return not_set_up(d)
     if getattr(args, "json", False):
-        print(json.dumps({"addresses": lan_addresses(), "port": cfg["port"], "code": shown_code(cfg["code"]),
-                          "model": cfg.get("model"), "fingerprint": cert_fingerprint(d)}, ensure_ascii=False))
+        addresses, fp = lan_addresses(), cert_fingerprint(d)
+        print(json.dumps({"addresses": addresses, "port": cfg["port"], "code": shown_code(cfg["code"]),
+                          "model": cfg.get("model"), "fingerprint": fp,
+                          "link": pair_link(addresses, cfg["port"], cfg["code"], fp)}, ensure_ascii=False))
     else:
         print(pairing_text(cfg, lan_addresses()))
     return 0
+
+
+def qr_block(cfg, d, addresses):
+    """The pairing QR for the console, with its warning."""
+    link = pair_link(addresses, cfg["port"], cfg["code"], cert_fingerprint(d))
+    return "\n".join(["", "  QR-код для телефона (ГОЛОС → «Мой компьютер» → «Сканировать QR»):", "",
+                      qr_text(qr_encode(link, "M")), "",
+                      "  Никому не показывайте этот QR-код: в нём код спаривания.",
+                      "  Не читается с экрана? golos-pc.bat qr — тот же QR в браузере.", ""])
+
+
+def open_page(path):
+    try:
+        if os.name == "nt":
+            os.startfile(path)  # the default browser
+        else:
+            import webbrowser
+            webbrowser.open("file://" + os.path.abspath(path))
+        return True
+    except (OSError, AttributeError):
+        return False
+
+
+def cmd_qr(d, args):
+    """K79: the pairing QR in the console and as %APPDATA%\\GOLOS-PC\\pair.html (opened in the browser)."""
+    cfg = load_config(d)
+    if not cfg:
+        return not_set_up(d)
+    addresses = lan_addresses()
+    if not addresses:
+        print("GOLOS PC: адрес компьютера не найден — подключите компьютер к Wi-Fi.", file=sys.stderr)
+    link = pair_link(addresses, cfg["port"], cfg["code"], cert_fingerprint(d))
+    if not args.no_console:
+        print(qr_block(cfg, d, addresses))
+    path = write_pair_page(d, link, addresses, cfg["port"])
+    print(f"  Страница с QR-кодом: {path}")
+    print("  Она удалится сама после спаривания или через 10 минут (пока открыто окно ГОЛОС ПК).", flush=True)
+    if not args.no_open and not open_page(path):
+        print("  Откройте её в браузере вручную.")
+    return 0
+
+
+def sweep_pair_page(d, stop, every=30.0):
+    """The page with the code lives at most PAIR_PAGE_TTL, whether or not a phone paired."""
+    while not stop.wait(every):
+        remove_pair_page(d, older_than=PAIR_PAGE_TTL)
 
 
 def cmd_serve(d, args):
@@ -619,8 +1114,13 @@ def cmd_serve(d, args):
     bind = args.bind or "0.0.0.0"
     port = args.port or cfg["port"]
     srv = Bridge((bind, port), cfg, d, quiet=args.quiet)
+    remove_pair_page(d, older_than=PAIR_PAGE_TTL)
+    stop = threading.Event()
+    threading.Thread(target=sweep_pair_page, args=(d, stop), daemon=True).start()
     if not args.quiet:
-        print(pairing_text(cfg, lan_addresses()))
+        addresses = lan_addresses()
+        print(pairing_text(cfg, addresses))
+        print(qr_block(cfg, d, addresses))
         try:
             host, oport = srv.upstream
             c = http.client.HTTPConnection(host, oport, timeout=3)
@@ -634,6 +1134,7 @@ def cmd_serve(d, args):
     except KeyboardInterrupt:
         pass
     finally:
+        stop.set()
         srv.server_close()
     return 0
 
@@ -653,13 +1154,16 @@ def main(argv=None):
     sv.add_argument("--port", type=int, default=None)
     sv.add_argument("--quiet", action="store_true")
     sub.add_parser("new-code")
+    q = sub.add_parser("qr", help="the pairing QR code (console and pair.html in the browser)")
+    q.add_argument("--no-open", action="store_true", help="do not open the browser")
+    q.add_argument("--no-console", action="store_true", help="no QR in the console")
     args = p.parse_args(argv)
     d = config_dir(args.config_dir)
     cmd = args.cmd or "serve"
     if cmd == "serve" and not hasattr(args, "bind"):
         args.bind, args.port, args.quiet = None, None, False
     try:
-        return {"init": cmd_init, "show": cmd_show, "serve": cmd_serve, "new-code": cmd_new_code}[cmd](d, args)
+        return {"init": cmd_init, "show": cmd_show, "serve": cmd_serve, "new-code": cmd_new_code, "qr": cmd_qr}[cmd](d, args)
     except ValueError as e:
         print(f"GOLOS PC: {e}", file=sys.stderr)
         return 3
