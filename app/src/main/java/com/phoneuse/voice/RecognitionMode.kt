@@ -52,8 +52,16 @@ class RecognitionModeStore(context: Context) {
             prefs.edit().putString(KEY, value.name).apply()
         }
 
+    /** GOLOS K73: Settings → Voice → "Pause at the end of a phrase" ([EndPause.NORMAL] until the owner picks one). */
+    var endPause: EndPause
+        get() = ListenTuning.parsePause(prefs.getString(PAUSE_KEY, null))
+        set(value) {
+            prefs.edit().putString(PAUSE_KEY, value.name).apply()
+        }
+
     companion object {
         const val FILE = "golos_voice"
         private const val KEY = "recognition"
+        private const val PAUSE_KEY = "end_pause"
     }
 }

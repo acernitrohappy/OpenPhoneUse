@@ -12,6 +12,12 @@ interface SpeechToText {
      */
     fun start(languageTag: String, listener: Listener): Boolean
 
+    /**
+     * As [start], with GOLOS K73's [options] (the pause that ends a phrase, push to talk, biasing words). A recognizer
+     * that has no use for them listens as [start] does.
+     */
+    fun start(languageTag: String, listener: Listener, options: ListenOptions): Boolean = start(languageTag, listener)
+
     /** Done: stop listening and keep what was heard; the final text follows. */
     fun stop()
 

@@ -179,7 +179,15 @@ private fun VoiceErrorText(state: VoiceState, fontSize: Float, align: TextAlign 
  * with the voice. Shows 🎤 when idle and the live waveform while listening. Tapping it starts or stops.
  */
 @Composable
-fun VoiceOrb(state: VoiceState, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 96.dp) {
+fun VoiceOrb(
+    state: VoiceState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 96.dp,
+    /** GOLOS K73, push to talk: pressed and held → listens; let go → done. Null: tap only. */
+    onHoldStart: (() -> Unit)? = null,
+    onHoldEnd: () -> Unit = {},
+) {
     val c = pu
     val listening = state.phase == VoicePhase.LISTENING
     val halo by animateFloatAsState(
@@ -195,7 +203,13 @@ fun VoiceOrb(state: VoiceState, onClick: () -> Unit, modifier: Modifier = Modifi
                 .size(size)
                 .clip(CircleShape)
                 .background(c.primary)
-                .clickable(enabled = state.phase != VoicePhase.PROCESSING, role = Role.Button, onClick = onClick)
+                .then(
+                    if (onHoldStart != null) {
+                        Modifier.tapOrHold(state.phase != VoicePhase.PROCESSING, null, onClick, onHoldStart, onHoldEnd)
+                    } else {
+                        Modifier.clickable(enabled = state.phase != VoicePhase.PROCESSING, role = Role.Button, onClick = onClick)
+                    },
+                )
                 .semantics { contentDescription = if (state.listening) tr("Stop listening", "듣기 끝내기") else tr("Speak by voice", "음성으로 말하기") },
             contentAlignment = Alignment.Center,
         ) {
@@ -237,7 +251,8 @@ fun VoiceCaption(state: VoiceState, idleTitle: String, idleHint: String, modifie
             VoicePhase.ERROR -> VoiceErrorText(state, fontSize = 14.5f, align = align)
             else -> {
                 Text(
-                    state.partial.ifEmpty { tr("Listening…", "듣고 있어요…") },
+                    // GOLOS K73: until the microphone is really open, "one moment", so the first word is not said too early.
+                    state.partial.ifEmpty { if (state.phase == VoicePhase.STARTING) tr("One moment…", "잠시만요…") else tr("Listening…", "듣고 있어요…") },
                     Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
                     fontSize = 15.sp,
                     lineHeight = 21.sp,

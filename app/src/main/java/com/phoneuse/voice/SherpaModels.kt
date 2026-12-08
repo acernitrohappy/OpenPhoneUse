@@ -1,6 +1,7 @@
 package com.phoneuse.voice
 
 import com.k2fsa.sherpa.onnx.EndpointConfig
+import com.k2fsa.sherpa.onnx.EndpointRule
 import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
@@ -57,6 +58,16 @@ object SherpaModels {
 
     private fun key(model: LocalVoiceModel) = "${model.dir.absolutePath}#${model.fingerprint}"
 
+    /**
+     * GOLOS K73: rule 2 (silence after words) at the shortest pause and rule 3 at the session's own cap; the pause
+     * the user chose is waited for on top of rule 2 ([ListenTuning.sherpaEnded]), so no reload is needed to change it.
+     */
+    private fun endpoint() = EndpointConfig(
+        EndpointRule(false, ListenTuning.SHERPA_RULE1_SILENCE_S, 0f),
+        EndpointRule(true, ListenTuning.SHERPA_RULE2_SILENCE_S, 0f),
+        EndpointRule(false, 0f, ListenTuning.SHERPA_RULE3_MAX_S),
+    )
+
     private fun recognizerConfig(model: SttModel): OnlineRecognizerConfig = when (val kind = model.kind) {
         is SttModel.Kind.Transducer -> OnlineRecognizerConfig(
             featConfig = FeatureConfig(sampleRate = 16_000, featureDim = 80),
@@ -72,7 +83,7 @@ object SherpaModels {
                 // Empty: read from the model's metadata (zipformer2 for the Vosk models).
                 modelType = "",
             ),
-            endpointConfig = EndpointConfig(),
+            endpointConfig = endpoint(),
             enableEndpoint = true,
             decodingMethod = "greedy_search",
         )
@@ -85,7 +96,7 @@ object SherpaModels {
                 numThreads = THREADS,
                 provider = "cpu",
             ),
-            endpointConfig = EndpointConfig(),
+            endpointConfig = endpoint(),
             enableEndpoint = true,
             decodingMethod = "greedy_search",
         )

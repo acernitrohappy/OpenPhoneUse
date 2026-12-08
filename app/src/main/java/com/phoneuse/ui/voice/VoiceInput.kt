@@ -65,7 +65,8 @@ internal fun errorShowMs(error: VoiceError): Long = if (error == VoiceError.NEED
 class VoiceInput internal constructor(
     private val recognizer: VoiceRecognizer,
     stateHolder: State<VoiceState>,
-    private val begin: () -> Unit,
+    /** Starts a session; true: push to talk (GOLOS K73). */
+    private val begin: (Boolean) -> Unit,
     private val ended: () -> Unit,
     /** Drops a start still waiting for the dictation language; true when there was one. */
     private val cancelPending: () -> Boolean = { false },
@@ -75,10 +76,26 @@ class VoiceInput internal constructor(
     /** The mic: starts listening, or finishes when already listening (tap the mic again to stop). */
     fun toggle() {
         when (state.phase) {
-            VoicePhase.IDLE, VoicePhase.ERROR -> if (cancelPending()) ended() else begin()
+            VoicePhase.IDLE, VoicePhase.ERROR -> if (cancelPending()) ended() else begin(false)
             VoicePhase.STARTING, VoicePhase.LISTENING -> recognizer.stop()
             VoicePhase.PROCESSING -> Unit
         }
+    }
+
+    /**
+     * GOLOS K73, push to talk: the mic is pressed and held. It listens while held, whatever the pause between words;
+     * [holdEnd] (let go) ends the phrase. A hold while already listening keeps that session.
+     */
+    fun holdStart() {
+        when (state.phase) {
+            VoicePhase.IDLE, VoicePhase.ERROR -> if (!cancelPending()) begin(true)
+            else -> Unit
+        }
+    }
+
+    /** The held mic is let go: the phrase is done (as [done]). */
+    fun holdEnd() {
+        if (state.listening || state.phase == VoicePhase.IDLE) done()
     }
 
     /** Done: keep what was said. */
@@ -159,7 +176,7 @@ fun rememberVoiceInput(
         job != null
     }
     DisposableEffect(recognizer) { onDispose { pending[0]?.cancel(); pending[0] = null } }
-    val listen = {
+    val listen = { hold: Boolean ->
         pending[0]?.cancel()
         pending[0] = scope.launch {
             val language = speechLanguageTag(AppGraph.voiceLanguageNow(), Locale.getDefault())
@@ -175,7 +192,7 @@ fun rememberVoiceInput(
                     recognizer.fail(VoiceError.UNAVAILABLE)
                 }
             } else {
-                recognizer.start(language)
+                recognizer.start(language, hold)
             }
         }
     }
@@ -183,17 +200,17 @@ fun rememberVoiceInput(
         latestExternalUi(false)
         // A confirmation can hide the mic while Android is showing the permission prompt.
         if (latestCanStart()) {
-            if (granted) listen() else recognizer.fail(VoiceError.PERMISSION)
+            if (granted) listen(false) else recognizer.fail(VoiceError.PERMISSION)
         }
     }
-    val begin = {
+    val begin = { hold: Boolean ->
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (recognizer.needsModel) {
             // "Only local voice" without any model: say so before asking for a microphone nothing would use.
             recognizer.fail(VoiceError.NEEDS_MODEL)
         } else if (granted || opensSystemDialog(recognizer.engine, VoiceEngines.of(context).onlyLocal)) {
             // The system dialog records in its own app; only the in-app recognizer needs our microphone permission.
-            listen()
+            listen(hold)
         } else {
             latestExternalUi(true)
             try {
@@ -205,8 +222,9 @@ fun rememberVoiceInput(
         }
     }
 
-    // A tick when the mic opens and when it closes, however it closed.
-    val listening = state.value.listening
+    // A tick when the mic opens and when it closes, however it closed. GOLOS K73: "opens" is when the microphone is
+    // really open (LISTENING), not when it was asked to start: a word said at the tick is heard.
+    val listening = state.value.phase == VoicePhase.LISTENING
     val seen = remember { booleanArrayOf(false) }
     LaunchedEffect(listening) {
         if (seen[0]) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)

@@ -62,6 +62,7 @@ import com.phoneuse.ui.voice.VoiceCaption
 import com.phoneuse.ui.voice.VoiceInput
 import com.phoneuse.ui.voice.VoiceWave
 import com.phoneuse.ui.voice.rememberVoiceInput
+import com.phoneuse.ui.voice.tapOrHold
 import com.phoneuse.voice.VoicePhase
 import kotlinx.coroutines.delay
 import java.time.ZoneId
@@ -197,7 +198,8 @@ fun BigMic(voice: VoiceInput, modifier: Modifier = Modifier, size: Int = GolosSi
             .padding(10.dp)
             .clip(CircleShape)
             .background(c.primary)
-            .clickable(enabled = state.phase != VoicePhase.PROCESSING, role = Role.Button, onClickLabel = name, onClick = voice::toggle)
+            // GOLOS K73: a tap starts and finishes as before; pressed and held, it listens until let go («держи и говори»).
+            .tapOrHold(state.phase != VoicePhase.PROCESSING, name, voice::toggle, voice::holdStart, voice::holdEnd)
             .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {

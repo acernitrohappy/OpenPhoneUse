@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
@@ -13,12 +14,15 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
+import android.os.UserHandle
 import android.view.Display
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import com.phoneuse.agent.QuickSettle
+import com.phoneuse.agent.AppCopy
 import com.phoneuse.agent.AppInfo
 import com.phoneuse.agent.DeviceController
 import com.phoneuse.agent.GlobalAction
@@ -541,6 +545,52 @@ class AccessibilityDeviceController(
         // Clears the app's back stack, so a finished booking or an old search from last time is not the first screen.
         if (fresh) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
         return start(s, intent)
+    }
+
+    /**
+     * GOLOS K73: a copy in another profile (a ColorOS / MIUI clone, a work profile) through LauncherApps, the way the
+     * launcher opens its icon. LauncherApps needs no extra permission for the profiles of this user that the launcher
+     * shows (not INTERACT_ACROSS_USERS); the package is visible through the manifest's LAUNCHER <queries>. [fresh]
+     * cannot be asked of another profile's copy: it opens where it was left.
+     */
+    override suspend fun launchApp(packageName: String, fresh: Boolean, copy: Int): Boolean {
+        if (copy == AppCopy.MAIN) return launchApp(packageName, fresh)
+        val launcher = service().getSystemService(LauncherApps::class.java) ?: return false
+        return withContext(Dispatchers.Default) {
+            try {
+                val user = otherProfiles(launcher).getOrNull(copy - 1) ?: return@withContext false
+                val activity = launcher.getActivityList(packageName, user).firstOrNull() ?: return@withContext false
+                launcher.startMainActivity(activity.componentName, user, null, null)
+                true
+            } catch (_: SecurityException) {
+                false
+            } catch (_: ActivityNotFoundException) {
+                false
+            } catch (_: IllegalStateException) {
+                false
+            } catch (_: IllegalArgumentException) {
+                false
+            }
+        }
+    }
+
+    /** GOLOS K73: the copies of [packageName] the launcher shows, numbered as [launchApp] opens them. */
+    override suspend fun appCopies(packageName: String): List<Int> {
+        val launcher = service().getSystemService(LauncherApps::class.java) ?: return listOf(AppCopy.MAIN)
+        return withContext(Dispatchers.Default) {
+            runCatching {
+                val own = if (launcher.getActivityList(packageName, Process.myUserHandle()).isNotEmpty()) listOf(AppCopy.MAIN) else emptyList()
+                own + otherProfiles(launcher).mapIndexedNotNull { i, user ->
+                    (i + 1).takeIf { runCatching { launcher.getActivityList(packageName, user).isNotEmpty() }.getOrDefault(false) }
+                }
+            }.getOrDefault(listOf(AppCopy.MAIN))
+        }
+    }
+
+    /** The launcher's profiles other than this user's own, in its order (a clone profile, a work profile). */
+    private fun otherProfiles(launcher: LauncherApps): List<UserHandle> {
+        val me = Process.myUserHandle()
+        return launcher.profiles.filter { it != me }
     }
 
     /**

@@ -9,10 +9,11 @@ import com.phoneuse.app.QuietHours
 import com.phoneuse.app.ScreenContent
 import com.phoneuse.app.UnfoldedLayout
 import com.phoneuse.app.VoiceLanguage
+import com.phoneuse.voice.EndPause
 import com.phoneuse.voice.RecognitionMode
 
 /** The settings that open a choice dialog. */
-enum class Choice { RETENTION, JOURNAL, ASSIST, SPEED, SUMMARY, QUIET, FONT, UNFOLDED, VOICE, SCREEN, LANGUAGE, INSTRUCTION, RECOGNITION }
+enum class Choice { RETENTION, JOURNAL, ASSIST, SPEED, SUMMARY, QUIET, FONT, UNFOLDED, VOICE, SCREEN, LANGUAGE, INSTRUCTION, RECOGNITION, END_PAUSE }
 
 val RETENTION_LABELS get() = listOf(30 to tr("30 days", "30일"), 90 to tr("90 days", "90일"), 365 to tr("1 year", "1년"), 0 to tr("Forever", "무기한"))
 /** GOLOS K57: how long the message journal keeps a message. */
@@ -33,6 +34,12 @@ val RECOGNITION_LABELS get() = listOf(
     RecognitionMode.AUTO to tr("Auto", "자동"),
     RecognitionMode.FAST to tr("Fast (Vosk)", "빠르게 (Vosk)"),
     RecognitionMode.ACCURATE to tr("Accurate (GigaAM)", "정확하게 (GigaAM)"),
+)
+/** GOLOS K73: Settings → Voice → "Pause at the end of a phrase" (voice/EndPause). */
+val END_PAUSE_LABELS get() = listOf(
+    EndPause.SHORT to tr("Short (1 s)", "짧게 (1초)"),
+    EndPause.NORMAL to tr("Normal (1.8 s)", "보통 (1.8초)"),
+    EndPause.LONG to tr("Long (2.8 s)", "길게 (2.8초)"),
 )
 val SCREEN_LABELS get() = listOf(ScreenContent.ALL to tr("Everything", "전부"), ScreenContent.TEXT_ONLY to tr("Text only", "글자만"))
 

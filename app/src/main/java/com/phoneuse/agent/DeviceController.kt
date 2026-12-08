@@ -58,6 +58,20 @@ interface DeviceController {
     suspend fun globalAction(action: GlobalAction): Boolean
     /** [fresh] starts the app over at its start screen instead of resuming wherever it was last left. */
     suspend fun launchApp(packageName: String, fresh: Boolean = false): Boolean
+
+    /**
+     * GOLOS K73: opens copy [copy] of [packageName] ([AppCopy]: 0 the phone's own, 1… a clone or other profile, as
+     * [appCopies] numbers them). A controller without profiles opens only copy 0.
+     */
+    suspend fun launchApp(packageName: String, fresh: Boolean, copy: Int): Boolean =
+        if (copy == AppCopy.MAIN) launchApp(packageName, fresh) else false
+
+    /**
+     * GOLOS K73: the copies of [packageName] the launcher shows: [AppCopy.MAIN] for the phone's own, 1… for each other
+     * profile it is in (ColorOS / MIUI app clones, a work profile), in the launcher's order. A controller without
+     * profiles knows only the phone's own.
+     */
+    suspend fun appCopies(packageName: String): List<Int> = listOf(AppCopy.MAIN)
     suspend fun openUri(uri: String): Boolean
     suspend fun installedApps(): List<AppInfo>
     suspend fun waitForIdle(timeoutMs: Long = 3000)

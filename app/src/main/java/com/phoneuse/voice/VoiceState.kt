@@ -98,7 +98,8 @@ fun VoiceState.reduce(event: VoiceEvent): VoiceState = when (event) {
  * nothing (some do after a manual stop). Null when there is nothing to use.
  */
 fun finalText(state: VoiceState, results: List<String>): String? =
-    results.firstOrNull { it.isNotBlank() }?.trim() ?: state.partial.takeIf { it.isNotBlank() }
+    // K73: a final that is only a piece of what was heard («ответь» of «ответь на сообщение») keeps the whole phrase.
+    results.firstOrNull { it.isNotBlank() }?.trim()?.let { PhraseJoin.best(it, state.partial) } ?: state.partial.takeIf { it.isNotBlank() }
 
 /** SpeechRecognizer's onRmsChanged gives roughly -2..10 dB; mapped to 0..1 for drawing. */
 fun rmsLevel(db: Float): Float = ((db + 2f) / 12f).coerceIn(0f, 1f)
