@@ -148,17 +148,32 @@ internal class QuickPath(
         } catch (e: Exception) {
             return null
         }
-        val app = when (val r = QuickApps.resolve(intent, apps)) {
+        // GOLOS K73: «второй инстаграм», «инстаграм копию»: the copy words are not part of the app's name.
+        val named = AppCopy.parse(intent.name)
+        val stripped = QuickApps.resolve(intent.copy(name = named.name), apps)
+        // A name that is only found with those words («Первый канал») is the app's own name.
+        val (found, want) = if (stripped == QuickApps.Found.None && named.want != AppCopy.Want.ANY) {
+            QuickApps.resolve(intent, apps) to AppCopy.Want.ANY
+        } else {
+            stripped to named.want
+        }
+        val app = when (val r = found) {
             is QuickApps.Found.One -> r.app
             is QuickApps.Found.Many -> {
                 val names = r.apps.joinToString(", ") { it.label }
-                return done(tr("Found several apps: $names. Which one should I open?", "앱이 여러 개 있어요: $names. 어느 것을 열까요?"))
+                val several = tr("Found several apps: $names. Which one should I open?", "앱이 여러 개 있어요: $names. 어느 것을 열까요?")
+                // K73: asked and answered in this run («Обычный WhatsApp или Business?»), not a new request.
+                if (!has("ask_user")) return done(several)
+                val answer = ask(AppPick.question(r.apps), AppPick.options(r.apps)) ?: return done(several)
+                AppPick.pick(answer, r.apps) ?: return done(several)
             }
             QuickApps.Found.None -> return null
         }
-        // K26: a bank or payment app is the model's (and its policy's) to handle, never a quick command.
+        // K26: a bank or payment app is the model's (and its policy's) to handle, never a quick command; its copy too
+        // (the same package in another profile, K73).
         if (BankAppPolicy.isBlocked(app.packageName, app.label)) return null
-        val args = buildJsonObject { put("package", app.packageName); put("name", app.label) }
+        val copy = copyOf(app, want)
+        val args = buildJsonObject { put("package", app.packageName); put("name", app.label); put("copy", copy) }
         val r = tool("open_app", args, tr("Open app: ${app.label}", "앱 열기: ${app.label}"))
         ending(r.output, tr("Opening «${app.label}»", "«${app.label}» 열기"))?.let { return it }
         evidence.action(tr("Open app: ${app.label}", "앱 열기: ${app.label}"), !r.output.startsWith("ERROR"))
@@ -173,6 +188,35 @@ internal class QuickPath(
         } else {
             partial("", tr("Asked the phone to open «${app.label}», but its screen did not appear.", "«${app.label}»을(를) 열라고 했지만 화면이 보이지 않았어요."))
         }
+    }
+
+    /** The user's answer to a short question of this run ([UserGate.ask] through ask_user), or null. */
+    private suspend fun FlowCollector<AgentEvent>.ask(question: String, options: List<String>): String? {
+        val args = buildJsonObject {
+            put("question", question)
+            put("options", kotlinx.serialization.json.JsonArray(options.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+        val out = tool("ask_user", args, null).output
+        return out.removePrefix("User answered:").trim().takeIf { !out.startsWith("ERROR") && it.isNotEmpty() }
+    }
+
+    /**
+     * GOLOS K73: which copy of [app] to open ([AppCopy.choose]): the one asked for, the one chosen earlier in this
+     * task, the only one, or the user's answer to «Какой Instagram: основной или копию?». Kept for the rest of the task.
+     */
+    private suspend fun FlowCollector<AgentEvent>.copyOf(app: AppInfo, want: AppCopy.Want): Int {
+        val copies = executor.appCopies(app.packageName)
+        val copy = when (val c = AppCopy.choose(copies, want, executor.appCopyChoice[app.packageName])) {
+            is AppCopy.Choice.Open -> c.copy
+            AppCopy.Choice.Ask -> if (has("ask_user")) {
+                ask(AppCopy.question(app.label), AppCopy.options)?.let { AppCopy.answer(it) }
+                    ?.let { (AppCopy.choose(copies, it, null) as? AppCopy.Choice.Open)?.copy } ?: AppCopy.MAIN
+            } else {
+                AppCopy.MAIN
+            }
+        }
+        executor.appCopyChoice[app.packageName] = copy
+        return copy
     }
 
     // ---- K54: open the app, the model does the rest -------------------------------------------------------------------
@@ -197,9 +241,12 @@ internal class QuickPath(
         } catch (e: Exception) {
             return null
         }
-        val app = (QuickApps.resolve(compound.app, apps) as? QuickApps.Found.One)?.app ?: return null
+        val named = AppCopy.parse(compound.app.name)
+        val stripped = (QuickApps.resolve(compound.app.copy(name = named.name), apps) as? QuickApps.Found.One)?.app
+        val app = stripped ?: (QuickApps.resolve(compound.app, apps) as? QuickApps.Found.One)?.app ?: return null
         if (BankAppPolicy.isBlocked(app.packageName, app.label)) return null
-        val args = buildJsonObject { put("package", app.packageName); put("name", app.label) }
+        val copy = copyOf(app, if (stripped != null) named.want else AppCopy.Want.ANY)
+        val args = buildJsonObject { put("package", app.packageName); put("name", app.label); put("copy", copy) }
         val shown = tr("Open app: ${app.label}", "앱 열기: ${app.label}")
         val r = tool("open_app", args, shown)
         val ok = !RepeatGuard.failed("open_app", r.output, null, r.screen)
@@ -622,6 +669,11 @@ internal object QuickApps {
         "файлы" to listOf("files", "documentsui"), "проводник" to listOf("files", "documentsui"),
         "диктофон" to listOf("recorder"), "заметки" to listOf("notes", "keep"), "погода" to listOf("weather"), "погоду" to listOf("weather"),
         "тикток" to listOf("tiktok", "musically"), "спотифай" to listOf("spotify"), "яндекс" to listOf("yandex"), "макс" to listOf("oneme"),
+        // GOLOS K73: WhatsApp Business (com.whatsapp.w4b) by its spoken names; plain «вотсап» matches both WhatsApps.
+        "бизнес" to listOf("w4b"), "ватсап бизнес" to listOf("w4b"), "вотсап бизнес" to listOf("w4b"), "вацап бизнес" to listOf("w4b"),
+        "ватсапп бизнес" to listOf("w4b"), "вотсапп бизнес" to listOf("w4b"), "whatsapp бизнес" to listOf("w4b"),
+        "бизнес ватсап" to listOf("w4b"), "бизнес вотсап" to listOf("w4b"), "ватсап business" to listOf("w4b"), "вотсап business" to listOf("w4b"),
+        "инста" to listOf("instagram"), "инстаграмм" to listOf("instagram"),
     )
 
     /** GOLOS K71: the spoken names above and what they point at, for the fuzzy layer's app names (read only). */
@@ -640,11 +692,14 @@ internal object QuickApps {
         }
         val forms = forms(intent.name)
         val aliases = forms.flatMap { ALIASES[it].orEmpty() }.distinct()
+        // K73: an alias of the whole phrase («вотсап бизнес», «WhatsApp бизнес») outranks a label it only starts with.
+        val phrase = forms.filter { ' ' in it }.flatMap { ALIASES[it].orEmpty() }.distinct()
         val scored = apps.map { app ->
             val label = norm(app.label)
             val pkg = app.packageName.lowercase()
             val score = when {
                 forms.any { it == label } -> 4
+                phrase.any { a -> label.split(' ', '.', '-').any { it == a } || pkg.split('.').any { it == a } } -> 4
                 forms.any { it.length >= 4 && (label.startsWith(it) || it.startsWith(label) && label.length >= 4) } -> 3
                 aliases.any { a -> label.split(' ', '.', '-').any { it == a } || pkg.split('.').any { it == a } } -> 3
                 aliases.any { a -> a.length >= 4 && (a in label || a in pkg) } -> 2

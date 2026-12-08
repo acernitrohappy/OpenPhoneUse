@@ -248,6 +248,7 @@ fun SettingsScreen(
     // GOLOS K41: Voice → Recognition, kept in its own small preferences file (voice/RecognitionModeStore).
     val recognitionStore = remember { RecognitionModeStore(context) }
     var recognition by remember { mutableStateOf(recognitionStore.mode) }
+    var endPause by remember { mutableStateOf(recognitionStore.endPause) } // GOLOS K73
     val screenContent by settings.screenContent.collectAsState(ScreenContent.ALL)
     val instructionMode by settings.instructionMode.collectAsState(InstructionMode.AUTO)
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
@@ -394,6 +395,7 @@ fun SettingsScreen(
                     localVoiceOnly,
                 ) { v -> scope.launch { settings.setLocalVoiceOnly(v) } }
                 ValueRow(tr("Recognition", "음성 인식"), label(RECOGNITION_LABELS, recognition), onClick = { choice = Choice.RECOGNITION })
+                ValueRow(tr("Pause at the end of a phrase", "말 끝의 멈춤"), label(END_PAUSE_LABELS, endPause), onClick = { choice = Choice.END_PAUSE })
                 // GOLOS K36: the voice models (Vosk, T-one, GigaAM, Supertonic) in the same model manager.
                 SubRow(tr("Voice models", "음성 모델"), tr("Vosk, T-one, GigaAM, Supertonic: on this phone", "Vosk, T-one, GigaAM, Supertonic: 이 휴대폰에서"), onClick = { modelManagerOpen = true })
                 // GOLOS K40: the headset's microphone and button.
@@ -622,6 +624,16 @@ fun SettingsScreen(
             ) { v ->
                 recognition = v
                 recognitionStore.mode = v
+            }
+            Choice.END_PAUSE -> ChoiceDialog(
+                tr("Pause at the end of a phrase", "말 끝의 멈춤"), END_PAUSE_LABELS, endPause, close,
+                note = tr(
+                    "How long a silence ends what you say. Longer: a pause between words does not cut the phrase. You can also press and hold the mic and let go when you are done. Some system recognizers decide this themselves.",
+                    "얼마나 조용하면 말이 끝난 것으로 볼지예요. 길게 하면 단어 사이에 쉬어도 끊기지 않아요. 마이크를 길게 누른 채 말하고 다 말하면 손을 떼도 돼요. 일부 시스템 음성 인식은 스스로 정해요.",
+                ),
+            ) { v ->
+                endPause = v
+                recognitionStore.endPause = v
             }
             Choice.LANGUAGE -> ChoiceDialog(tr("App language", "앱 언어"), AppLanguageChoice.OPTIONS, appLanguage, close) { v ->
                 appLanguage = v

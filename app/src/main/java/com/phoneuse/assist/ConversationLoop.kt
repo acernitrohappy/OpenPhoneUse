@@ -90,8 +90,10 @@ object ConversationLoop {
     /** How long an answer may take to start being read once the task ended. */
     private const val READ_START_MS = 5_000L
     private const val MAX_READ_MS = 120_000L
-    private const val BEEP_MS = 120
-    private const val BEEP_GAP_MS = 220L
+    // GOLOS K73: the «слушаю» beep shorter and the microphone sooner after it, so the first word is not spoken before
+    // the microphone is open (the on-phone recognizer also keeps what it hears while its model loads).
+    private const val BEEP_MS = 90
+    private const val BEEP_GAP_MS = 110L
     private const val TICK_MS = 500L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

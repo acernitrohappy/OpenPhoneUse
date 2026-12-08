@@ -1,5 +1,6 @@
 package com.phoneuse.voice.headset
 
+import com.phoneuse.voice.ListenOptions
 import com.phoneuse.voice.SpeechToText
 import com.phoneuse.voice.VoiceError
 
@@ -41,6 +42,12 @@ class RoutedSpeechToText(
     private val router: MicRouter,
     private val mode: () -> MicMode,
     private val schedule: Scheduler,
+    /**
+     * GOLOS K73: how long after the call-audio link reports up the session still waits before the recognizer opens
+     * the microphone: the headset's sound starts flowing a moment after the link is up, and the first word would be
+     * spoken into silence. 0 starts at once.
+     */
+    private val settleMs: Long = 0,
     private val onEvent: (MicEvent) -> Unit = {},
 ) : SpeechToText {
     /** Bumped by every start, cancel and release: older timers and callbacks stay quiet. */
@@ -48,7 +55,13 @@ class RoutedSpeechToText(
     private var timer: (() -> Unit)? = null
     private var routed = false
 
-    override fun start(languageTag: String, listener: SpeechToText.Listener): Boolean {
+    /** The options of the current session, passed on to [inner] (K73). */
+    private var options = ListenOptions()
+
+    override fun start(languageTag: String, listener: SpeechToText.Listener): Boolean = start(languageTag, listener, ListenOptions())
+
+    override fun start(languageTag: String, listener: SpeechToText.Listener, options: ListenOptions): Boolean {
+        this.options = options
         val id = ++session
         cancelTimer()
         val m = mode()
@@ -73,7 +86,10 @@ class RoutedSpeechToText(
                 cancelTimer()
                 router.prefer(plan.device)
                 onEvent(MicEvent.HEADSET)
-                if (!startInner(id, languageTag, listener, plan, m, inputs)) listener.onError(VoiceError.UNAVAILABLE)
+                val open = {
+                    if (id == session && !startInner(id, languageTag, listener, plan, m, inputs)) listener.onError(VoiceError.UNAVAILABLE)
+                }
+                if (settleMs > 0) timer = schedule.after(settleMs) { timer = null; open() } else open()
             }
         }.getOrDefault(false)
         if (!asked) {
@@ -124,7 +140,7 @@ class RoutedSpeechToText(
         inputs: List<MicDevice>,
     ): Boolean {
         val watch = Watch(id, listener)
-        if (!inner.start(languageTag, watch)) {
+        if (!inner.start(languageTag, watch, options)) {
             dropRoute()
             return false
         }

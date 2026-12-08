@@ -57,6 +57,8 @@ class VoiceRecognizer(
 
     init {
         HandsFree.install(context)
+        // GOLOS K73: the app names the system recognizer is told to expect, read once off the main thread.
+        BiasingWords.warm(context)
     }
 
     /** [r] through the chosen microphone; one wrapper per recognizer the slot made. */
@@ -71,6 +73,7 @@ class VoiceRecognizer(
                 routeTimers.postDelayed(run, ms)
                 ({ routeTimers.removeCallbacks(run) })
             },
+            settleMs = SCO_SETTLE_MS,
         ).also {
             routed?.end()
             routed = it
@@ -91,7 +94,14 @@ class VoiceRecognizer(
     /** "Only local voice" is on and no language has a usable model: nothing can listen. */
     val needsModel: Boolean get() = engines.onlyLocal && !engines.canListenLocally() && !engines.onDeviceListening
 
-    fun start(languageTag: String) {
+    /** GOLOS K73: Settings → Voice → "Pause at the end of a phrase", read when a session starts. */
+    private val tuning = RecognitionModeStore(context)
+
+    /**
+     * Starts a session in [languageTag]. [hold]: push to talk (GOLOS K73), it listens until [stop] (the mic let go),
+     * whatever the pause.
+     */
+    fun start(languageTag: String, hold: Boolean = false) {
         val id = ++session
         main.removeCallbacksAndMessages(null)
         val r = when (val opened = slot.open(languageTag)) {
@@ -104,7 +114,12 @@ class VoiceRecognizer(
             }
         }
         emit(VoiceEvent.Start)
-        if (!r.start(languageTag, Listener(id))) emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
+        val options = ListenOptions(
+            endPause = runCatching { tuning.endPause }.getOrDefault(EndPause.NORMAL),
+            hold = hold,
+            biasing = BiasingWords.now(context, languageTag),
+        )
+        if (!r.start(languageTag, Listener(id), options)) emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
     }
 
     /** Done: stop listening and keep what was said (the final text follows shortly). */
@@ -258,6 +273,9 @@ class VoiceRecognizer(
          */
         fun engineFor(localModel: Boolean, onlyLocal: Boolean, system: () -> VoiceEngine): VoiceEngine =
             if (localModel || onlyLocal) VoiceEngine.Local else system()
+
+        /** GOLOS K73: a Bluetooth headset's sound flows a moment after its call-audio link is up. */
+        const val SCO_SETTLE_MS = 300L
 
         /** How long to wait after speech ends before using the latest partial. */
         const val FINAL_WAIT_MS = 4_000L

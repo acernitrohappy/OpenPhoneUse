@@ -20,7 +20,9 @@ class SystemSpeechToText(private val context: Context, private val engine: Voice
     private var recognizer: SpeechRecognizer? = null
     private var recognizerEngine: VoiceEngine? = null
 
-    override fun start(languageTag: String, listener: SpeechToText.Listener): Boolean {
+    override fun start(languageTag: String, listener: SpeechToText.Listener): Boolean = start(languageTag, listener, ListenOptions())
+
+    override fun start(languageTag: String, listener: SpeechToText.Listener, options: ListenOptions): Boolean {
         val r = recognizerFor(engine) ?: return false
         r.setRecognitionListener(Bridge(listener))
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -32,6 +34,13 @@ class SystemSpeechToText(private val context: Context, private val engine: Voice
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             // K20 (audit finding 5): ask the recognizer to stay on the phone where it can.
             .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, PREFER_OFFLINE)
+        // K73: a pause between words must not end the phrase; app names and frequent commands are expected (API 33+).
+        for ((key, value) in ListenTuning.systemExtras(options, Build.VERSION.SDK_INT)) {
+            when (value) {
+                is Long -> intent.putExtra(key, value)
+                is ArrayList<*> -> intent.putStringArrayListExtra(key, ArrayList(value.filterIsInstance<String>()))
+            }
+        }
         return try {
             r.startListening(intent)
             true
@@ -79,7 +88,10 @@ class SystemSpeechToText(private val context: Context, private val engine: Voice
         override fun onBufferReceived(buffer: ByteArray?) = Unit
         override fun onEndOfSpeech() = listener.onEndOfSpeech()
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
-        override fun onPartialResults(partialResults: Bundle?) = listener.onPartial(texts(partialResults).firstOrNull())
+        // K73: the stable words and the tail still being decided (Google's UNSTABLE_TEXT), so the phrase's end is kept.
+        override fun onPartialResults(partialResults: Bundle?) = listener.onPartial(
+            PhraseJoin.partial(texts(partialResults).firstOrNull(), partialResults?.getStringArrayList(PhraseJoin.UNSTABLE_TEXT)?.firstOrNull()),
+        )
         override fun onResults(results: Bundle?) = listener.onResults(texts(results))
         override fun onError(error: Int) = listener.onError(voiceErrorOf(error))
 

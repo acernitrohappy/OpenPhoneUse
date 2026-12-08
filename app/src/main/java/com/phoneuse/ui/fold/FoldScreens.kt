@@ -210,7 +210,7 @@ fun FlexScreen(
                 } else {
                     // The same in-app voice input as the chat composer: the circle listens in place.
                     val voice = rememberVoiceInput(onVoice)
-                    VoiceOrb(voice.state, voice::toggle)
+                    VoiceOrb(voice.state, voice::toggle, onHoldStart = voice::holdStart, onHoldEnd = voice::holdEnd)
                     VoiceCaption(
                         voice.state,
                         idleTitle = tr("Tap to speak", "눌러서 말하기"),

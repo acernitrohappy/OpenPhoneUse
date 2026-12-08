@@ -13,6 +13,9 @@ import android.os.SystemClock
 import android.util.Log
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineStream
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 
 /**
  * [SpeechToText] on the phone: the microphone is read into memory and fed to a sherpa-onnx streaming model
@@ -65,14 +68,16 @@ class SherpaSpeechToText internal constructor(
     /** Used instead once the model failed to load. */
     private var delegate: SpeechToText? = null
 
-    override fun start(languageTag: String, listener: SpeechToText.Listener): Boolean {
-        delegate?.let { return it.start(languageTag, listener) }
+    override fun start(languageTag: String, listener: SpeechToText.Listener): Boolean = start(languageTag, listener, ListenOptions())
+
+    override fun start(languageTag: String, listener: SpeechToText.Listener, options: ListenOptions): Boolean {
+        delegate?.let { return it.start(languageTag, listener, options) }
         val id = ++session
         if (!micAllowed()) {
             onMain { if (id == session) listener.onError(VoiceError.PERMISSION) }
             return true
         }
-        Thread({ listen(id, languageTag, listener) }, "sherpa-stt").apply { isDaemon = true }.start()
+        Thread({ listen(id, languageTag, listener, options) }, "sherpa-stt").apply { isDaemon = true }.start()
         return true
     }
 
@@ -96,31 +101,98 @@ class SherpaSpeechToText internal constructor(
         onMain { if (id == session) block() }
     }
 
-    private fun listen(id: Int, languageTag: String, listener: SpeechToText.Listener) {
-        val recognizer = try {
-            load(model)
-        } catch (t: Throwable) {
-            warn("local speech model did not load", t)
-            onMain { useFallback(id, languageTag, listener) }
+    private fun listen(id: Int, languageTag: String, listener: SpeechToText.Listener, options: ListenOptions) {
+        // GOLOS K73: the model loads on its own thread while the microphone is already open and kept ([PreRoll]),
+        // so the first word, spoken right after the tick, reaches the recognizer even when the model is slow to load.
+        val loading = FutureTask<OnlineRecognizer>(Callable { load(model) })
+        Thread(loading, "sherpa-load").apply { isDaemon = true }.start()
+        val record = runCatching { openMicrophone() }.getOrNull()
+        if (record == null) {
+            // No microphone; a model that does not load is still the fallback's case.
+            if (loaded(loading) == null) {
+                onMain { useFallback(id, languageTag, listener, options) }
+            } else {
+                post(id) { listener.onError(VoiceError.AUDIO) }
+            }
             return
         }
-        // GOLOS K41: the second pass starts loading now, so it is ready when the phrase ends.
-        val pass = runCatching { secondPass(languageTag) }.getOrNull()?.also { it.prepare() }
-        val audio = pass?.let { PhraseAudio() }
-        val record = openMicrophone() ?: run {
-            post(id) { listener.onError(VoiceError.AUDIO) }
-            return
-        }
-        val stream = recognizer.createStream()
         try {
-            record.startRecording()
-            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            val preRoll = PreRoll()
+            val ready = try {
+                record.startRecording()
+                if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    post(id) { listener.onError(VoiceError.AUDIO) }
+                    return
+                }
+                post(id) { listener.onReady() }
+                keepUntilLoaded(id, record, loading, preRoll, listener)
+            } catch (t: Throwable) {
+                warn("microphone failed", t)
                 post(id) { listener.onError(VoiceError.AUDIO) }
                 return
             }
-            post(id) { listener.onReady() }
-            val outcome = hear(id, recognizer, stream, record, listener, audio)
-            record.stop()
+            if (!ready) return
+            val recognizer = loaded(loading) ?: run {
+                runCatching { record.stop() }
+                runCatching { record.release() }
+                onMain { useFallback(id, languageTag, listener, options) }
+                return
+            }
+            recognize(id, languageTag, recognizer, record, listener, options, preRoll.drain())
+        } finally {
+            runCatching { record.release() }
+        }
+    }
+
+    /**
+     * Keeps the microphone's audio in [preRoll] until [loading] is done (or a stop: what was said is decoded after).
+     * False when the session ended meanwhile (a cancel: quiet; a read error: told).
+     */
+    private fun keepUntilLoaded(id: Int, record: AudioRecord, loading: FutureTask<OnlineRecognizer>, preRoll: PreRoll, listener: SpeechToText.Listener): Boolean {
+        val pcm = ShortArray(SherpaAudio.CHUNK)
+        while (!loading.isDone) {
+            if (id != session) return false
+            if (stopping == id) break
+            val n = record.read(pcm, 0, pcm.size)
+            if (n < 0) {
+                post(id) { listener.onError(VoiceError.AUDIO) }
+                return false
+            }
+            if (n == 0) continue
+            val samples = SherpaAudio.toFloat(pcm, n)
+            val level = SherpaAudio.levelDb(samples)
+            post(id) { listener.onLevel(level) }
+            preRoll.write(samples)
+        }
+        if (preRoll.dropped > 0) runCatching { Log.i(TAG, "pre-roll dropped ${preRoll.dropped / 16} ms") }
+        return id == session
+    }
+
+    /** The loaded model, or null (logged) when it did not load. Waits for [loading]. */
+    private fun loaded(loading: FutureTask<OnlineRecognizer>): OnlineRecognizer? = try {
+        loading.get()
+    } catch (t: Throwable) {
+        warn("local speech model did not load", (t as? ExecutionException)?.cause ?: t)
+        null
+    }
+
+    /** The phrase: [early] audio and then the microphone through the model (and the second pass), then the result. */
+    private fun recognize(
+        id: Int,
+        languageTag: String,
+        recognizer: OnlineRecognizer,
+        record: AudioRecord,
+        listener: SpeechToText.Listener,
+        options: ListenOptions,
+        early: FloatArray,
+    ) {
+        // GOLOS K41: the second pass starts loading now, so it is ready when the phrase ends.
+        val pass = runCatching { secondPass(languageTag) }.getOrNull()?.also { it.prepare() }
+        val audio = pass?.let { PhraseAudio() }
+        val stream = recognizer.createStream()
+        try {
+            val outcome = hear(id, recognizer, stream, record, listener, audio, options, early)
+            runCatching { record.stop() }
             if (outcome == Outcome.CANCELLED || id != session) return
             if (outcome == Outcome.FAILED) {
                 post(id) { listener.onError(VoiceError.AUDIO) }
@@ -147,14 +219,16 @@ class SherpaSpeechToText internal constructor(
             warn("local speech recognition failed", t)
             post(id) { listener.onError(VoiceError.UNAVAILABLE) }
         } finally {
-            runCatching { record.release() }
             stream.release()
         }
     }
 
     private enum class Outcome { ENDED, CANCELLED, FAILED }
 
-    /** Feeds the microphone to the model until a pause, a stop or a cancel. */
+    /**
+     * Feeds [early] (the pre-roll) and then the microphone to the model until the phrase ends
+     * ([ListenTuning.sherpaEnded]: the model's endpoint and the chosen pause), a stop or a cancel.
+     */
     private fun hear(
         id: Int,
         recognizer: OnlineRecognizer,
@@ -162,34 +236,44 @@ class SherpaSpeechToText internal constructor(
         record: AudioRecord,
         listener: SpeechToText.Listener,
         audio: PhraseAudio?,
+        options: ListenOptions,
+        early: FloatArray,
     ): Outcome {
         val pcm = ShortArray(SherpaAudio.CHUNK)
         val started = SystemClock.elapsedRealtime()
         var shown = ""
+        var changed = started
         var speech = false
+        var pending: FloatArray? = early.takeIf { it.isNotEmpty() }
         while (true) {
             if (id != session) return Outcome.CANCELLED
-            if (stopping == id) return Outcome.ENDED
-            val n = record.read(pcm, 0, pcm.size)
-            if (n < 0) return Outcome.FAILED
-            if (n == 0) continue
-            val samples = SherpaAudio.toFloat(pcm, n)
-            val level = SherpaAudio.levelDb(samples)
-            post(id) { listener.onLevel(level) }
+            val samples = pending ?: run {
+                if (stopping == id) return Outcome.ENDED
+                val n = record.read(pcm, 0, pcm.size)
+                if (n < 0) return Outcome.FAILED
+                if (n == 0) return@run null
+                SherpaAudio.toFloat(pcm, n).also { s ->
+                    val level = SherpaAudio.levelDb(s)
+                    post(id) { listener.onLevel(level) }
+                }
+            } ?: continue
+            pending = null
             stream.acceptWaveform(samples, SherpaAudio.SAMPLE_RATE)
             audio?.append(samples)
             while (recognizer.isReady(stream)) recognizer.decode(stream)
             val text = recognizer.getResult(stream).text.trim()
+            val now = SystemClock.elapsedRealtime()
             if (text != shown && text.isNotEmpty()) {
                 shown = text
+                changed = now
                 if (!speech) {
                     speech = true
                     post(id) { listener.onBeginningOfSpeech() }
                 }
                 post(id) { listener.onPartial(text) }
             }
-            if (recognizer.isEndpoint(stream)) return Outcome.ENDED
-            if (SystemClock.elapsedRealtime() - started > SherpaAudio.MAX_SESSION_MS) return Outcome.ENDED
+            if (ListenTuning.sherpaEnded(recognizer.isEndpoint(stream), now - started, now - changed, speech, options)) return Outcome.ENDED
+            if (now - started > SherpaAudio.MAX_SESSION_MS) return Outcome.ENDED
         }
     }
 
@@ -218,14 +302,14 @@ class SherpaSpeechToText internal constructor(
         return null
     }
 
-    private fun useFallback(id: Int, languageTag: String, listener: SpeechToText.Listener) {
+    private fun useFallback(id: Int, languageTag: String, listener: SpeechToText.Listener, options: ListenOptions) {
         onBroken(model)
         val other = delegate ?: fallback?.invoke()?.also { delegate = it }
         if (id != session) return
         when {
             // "Only local voice": no system recognizer, the user is told to (re)install a model.
             other == null -> listener.onError(VoiceError.NEEDS_MODEL)
-            !other.start(languageTag, listener) -> listener.onError(VoiceError.UNAVAILABLE)
+            !other.start(languageTag, listener, options) -> listener.onError(VoiceError.UNAVAILABLE)
         }
     }
 

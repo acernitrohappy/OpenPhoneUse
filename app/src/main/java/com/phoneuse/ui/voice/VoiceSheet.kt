@@ -85,7 +85,7 @@ fun VoiceSheet(voice: VoiceInput, autoStart: Boolean, onDismiss: () -> Unit) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     IconBtn(PuIcons.Close, tr("Cancel voice input", "음성 입력 취소"), onDismiss, tint = pu.textSub, iconSize = 20.dp)
                 }
-                VoiceOrb(voice.state, voice::toggle, size = 76.dp)
+                VoiceOrb(voice.state, voice::toggle, size = 76.dp, onHoldStart = voice::holdStart, onHoldEnd = voice::holdEnd)
                 VoiceCaption(
                     voice.state,
                     idleTitle = tr("Tap to speak", "눌러서 말하기"),

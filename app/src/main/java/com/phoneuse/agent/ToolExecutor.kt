@@ -255,6 +255,20 @@ class ToolExecutor(
     /** The apps the launcher lists (GOLOS K43: the app a quick «открой …» names); not a tool, so nothing third-party. */
     suspend fun installedApps(): List<AppInfo> = device.installedApps()
 
+    /** GOLOS K73: the copies of [packageName] ([DeviceController.appCopies]); just the phone's own when they cannot be read. */
+    suspend fun appCopies(packageName: String): List<Int> = try {
+        device.appCopies(packageName)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: ServiceUnavailableException) {
+        throw e
+    } catch (e: Exception) {
+        listOf(AppCopy.MAIN)
+    }
+
+    /** GOLOS K73: the copy of an app chosen in this task (package → [AppCopy] number), so it is asked once. */
+    val appCopyChoice: MutableMap<String, Int> = HashMap()
+
     /** Settle and screen-read time of the calls since the loop last reset it (step timing log). */
     val clock = ToolClock()
 
@@ -522,9 +536,13 @@ class ToolExecutor(
                 if (!device.globalAction(action)) throw StepFail("$tool failed")
             }
             "open_app" -> {
-                val pkg = args.str("package") ?: findPackage(args.str("name") ?: throw ArgException("package or name required"))
+                // GOLOS K73: «Instagram копия» / "copy": 1 opens the app's second copy (a clone in another profile).
+                val named = args.str("name")?.let { AppCopy.parse(it) }
+                val pkg = args.str("package") ?: findPackage(named?.name ?: throw ArgException("package or name required"))
                 launchedPackage = pkg
-                if (!device.launchApp(pkg, fresh = args.bool("fresh") == true)) throw StepFail("$tool failed")
+                val copy = AppCopy.forCall(args.int("copy"), named?.want ?: AppCopy.Want.ANY, appCopyChoice[pkg])
+                if (copy != AppCopy.MAIN) appCopyChoice[pkg] = copy
+                if (!device.launchApp(pkg, args.bool("fresh") == true, copy)) throw StepFail("$tool failed")
             }
             "open_uri" -> {
                 val uri = args.requireStr("uri").trim()
