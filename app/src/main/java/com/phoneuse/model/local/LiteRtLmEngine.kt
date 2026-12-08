@@ -134,6 +134,9 @@ class LiteRtLmEngine private constructor(
             LocalStats(b.lastPrefillTokenCount, b.lastPrefillTokensPerSecond, b.lastDecodeTokenCount, b.lastDecodeTokensPerSecond, b.timeToFirstTokenInSecond)
         }.getOrNull()
 
+        /** K62: the window less the tokens the conversation holds; read only while no decode runs. */
+        override fun room(): Int? = if (busy || nativeClosed.get()) null else runCatching { window - conversation.getTokenCount() }.getOrNull()
+
         override suspend fun awaitIdle(timeoutMs: Long): Boolean {
             val g = current ?: return true
             if (g.done) return true

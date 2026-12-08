@@ -33,6 +33,13 @@ object SelfCheckText {
         )
 
     /** K53: S5 alone with the vision part on a synthetic picture of the whole screen, to reproduce a crash on a picture. */
+    /** GOLOS K62: «S8 Скорость», the sandbox task with the model and with code, and the model's first-token time. */
+    val speed: String get() = tr("S8 Speed", "S8 속도")
+    val speedSub: String
+        get() = tr(
+            "The sandbox task with the model at every step and with code without the model; the model's first token and tokens per second. Nothing on the phone is touched.",
+            "샌드박스 작업을 단계마다 모델로, 그리고 모델 없는 코드로 해 보고 모델의 첫 토큰과 초당 토큰을 재요. 휴대폰은 건드리지 않아요.",
+        )
     val visionModel: String get() = tr("S5 with vision", "S5 비전으로")
     val visionModelSub: String
         get() = tr(

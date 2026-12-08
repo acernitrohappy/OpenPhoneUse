@@ -75,6 +75,7 @@ class SystemTextToSpeech(context: Context, private val speaking: MutableStateFlo
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 speaking.value = true
+                com.phoneuse.speed.SpeedMarks.speaking() // K62
             }
 
             override fun onDone(utteranceId: String?) {

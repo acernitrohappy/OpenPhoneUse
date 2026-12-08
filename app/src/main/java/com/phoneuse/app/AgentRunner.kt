@@ -389,6 +389,7 @@ class AgentRunner(
         markedAt = System.currentTimeMillis()
         com.phoneuse.crash.AppExits.markRun(context, markedAt, null)
         val first = RunState()
+        first.speed = SpeedRun.begin(context) // K62: the task's time profile
         // GOLOS K42: the run whose result ends the task: [first], or the cloud run the owner said yes to.
         var st = first
         try {
@@ -401,6 +402,8 @@ class AgentRunner(
             withContext(NonCancellable) {
                 // K42: the tokens the cloud provider reported, for Settings › Cloud.
                 for (r in setOf(first, end)) if (r.place == RunPlace.CLOUD) guarded("cloud tokens") { settings.addCloudTokens(r.tokens.get()) }
+                // K62: the profile of the task (numbers only), whoever ran it.
+                SpeedRun.end(settings, first.speed, SpeedRun.route(end.loop?.quick == true, end.place), end.cancelled, text)
                 // The run slot is freed by the job's completion (RunSlot, see send()), never here.
                 endRun(
                     EndOfRun(
@@ -626,7 +629,9 @@ class AgentRunner(
                     // The switch never widens a routine run: nobody wrote this request just now.
                     confirmSend = settings.confirmSend.first() || source == Source.ROUTINE,
                     // K55: Gemini gets the screenshot only with its own switch on (Settings › Cloud).
-                    screenshots = SettingsStore.screenshotsFor(backend.mode, settings.screenContent.first(), settings.geminiScreenImage.first()),
+                    // K62: no screenshot for the phone's model that loads no vision part (it would only be dropped).
+                    screenshots = SettingsStore.screenshotsFor(backend.mode, settings.screenContent.first(), settings.geminiScreenImage.first()) &&
+                        !(onPhone && com.phoneuse.model.local.LocalModel.noVision(context)),
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
                     // K20 (audit finding 4): on a cloud model each app's screen asks first, and the most private
@@ -646,7 +651,10 @@ class AgentRunner(
                 },
                 queue,
                 instructions = instructions,
-                onTimings = { Log.i(TAG, "timing ${it.format()}") },
+                onTimings = {
+                    Log.i(TAG, "timing ${it.format()}")
+                    st.speed?.step(it) // K62
+                },
                 helperModel = helperModel,
                 // K34 (K31's note): the prompt style comes from the backend, not from a mark on its client.
                 promptStyle = backend.promptStyle,
@@ -663,6 +671,10 @@ class AgentRunner(
             steps = st.runSteps
             steering = queue
             st.loop = loop
+            // K62: routing ends here; the phone's model reuses its context only with the setting on.
+            if (onPhone) com.phoneuse.model.local.LocalModel.reuseContext = settings.speedReuse.first()
+            st.speed?.brain(if (onPhone) null else cloudLabel)
+            st.speed?.routed()
             loop.run(history, message.text, observeFirst = LocalAgentPath.observeFirst(source), images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {
@@ -704,6 +716,7 @@ class AgentRunner(
                     }
                     is AgentEvent.Usage -> {
                         st.tokens.addAndGet((event.inputTokens + event.outputTokens).toLong()) // K42: the cloud's count
+                        st.speed?.usage(event.inputTokens, event.outputTokens) // K62
                         Log.i(TAG, "step=${event.step} in=${event.inputTokens} cached=${event.cachedTokens} out=${event.outputTokens} ms=${event.millis}")
                     }
                     is AgentEvent.Finished -> {
@@ -712,10 +725,15 @@ class AgentRunner(
                         st.reply = TaskReply.text(event.status, WebSearch.stripMarks(event.summary), event.note)
                         st.outcome = if (event.status == TaskStatus.COMPLETED) RunOutcome.FINISHED else RunOutcome.FAILED
                         st.stayInApp = event.stayInApp
+                        st.speed?.finished(event.status) // K62
                     }
-                    is AgentEvent.Status -> Log.i(TAG, "status ${event.status}")
+                    is AgentEvent.Status -> {
+                        Log.i(TAG, "status ${event.status}")
+                        st.speed?.status(event.status) // K62
+                    }
                     is AgentEvent.Failed -> {
                         finishing = true
+                        st.speed?.failed() // K62
                         // K34 D6: an error of the engine reads as not done, with the status in front like a finish.
                         st.reply = TaskReply.failure(event.message)
                         st.failureCode = event.code
@@ -840,6 +858,8 @@ class AgentRunner(
         @Volatile var gate: com.phoneuse.agent.UserGate? = null
         @Volatile var loop: AgentLoop? = null
         val tokens = java.util.concurrent.atomic.AtomicLong(0)
+        // GOLOS K62: where this task's time goes (SpeedRun); null when measuring could not start.
+        @Volatile var speed: com.phoneuse.speed.TaskProfiler? = null
     }
 
     /**
@@ -908,7 +928,7 @@ class AgentRunner(
         keepLocalPart(st)
         // The cloud run posts its own running-task notification.
         endProgress(st.progress)
-        val cloud = RunState(st.serviceLost).also { it.watcher = st.watcher }
+        val cloud = RunState(st.serviceLost).also { it.watcher = st.watcher; it.speed = st.speed } // K62: one profile for the task
         finishing = false
         val task = HybridBrain.cloudTask(text)
         runBody(cloud, task.conversationId, task.text, source, overlay, task.attachments, null, false, offer)

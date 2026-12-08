@@ -13,6 +13,21 @@ object LocalModel {
     @Volatile var lastBackend: String? = null
         private set
 
+    /**
+     * GOLOS K62 «Ускорение: повторное использование контекста» (Settings, off by default): the runner sets it from
+     * the setting before each task on the phone's model; [LocalRuntime] reads it at each step.
+     */
+    @Volatile var reuseContext: Boolean = false
+
+    /**
+     * GOLOS K62: the phone's model will not see pictures: the engine is loaded without its vision part, or (not loaded
+     * yet) none of its tries loads one. Then a screen read needs no screenshot. False when unknown.
+     */
+    fun noVision(context: Context): Boolean = runCatching {
+        val loaded = lastBackend
+        if (loaded != null) !loaded.contains("vision") else LocalAccel.attempts(files(context).accel()).none { it.vision }
+    }.getOrDefault(false)
+
     fun files(context: Context): LocalModelFiles = LocalModelFiles(File(context.applicationContext.filesDir, "local_model"))
 
     fun isInstalled(context: Context): Boolean = files(context).installed() != null
@@ -43,7 +58,7 @@ object LocalModel {
     fun runtime(context: Context, config: LocalModelConfig = LocalModelConfig()): LocalRuntime =
         runtime ?: run {
             val app = context.applicationContext
-            LocalRuntime {
+            LocalRuntime(reuseShrunk = { reuseContext }) {
                 val f = files(app)
                 // K51: the tries follow «Ускоритель» and its protection; each is written on the running task's mark first.
                 LiteRtLmEngine.load(

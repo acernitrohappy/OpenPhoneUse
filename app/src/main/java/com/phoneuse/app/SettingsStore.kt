@@ -256,6 +256,15 @@ class SettingsStore internal constructor(
      */
     val quickCommands: Flow<Boolean> = store.data.map { it[QUICK_COMMANDS] ?: true }
 
+    /** GOLOS K62, Settings › Check and log › Speed: the shared report carries the first 30 characters of each task. Off by default. */
+    val speedPhrase: Flow<Boolean> = store.data.map { it[SPEED_PHRASE] ?: false }
+
+    /**
+     * GOLOS K62 «Ускорение: повторное использование контекста»: the phone's model goes on in its open conversation when
+     * only older screens were shortened (see LocalRuntime). Off by default until it is checked on the phone.
+     */
+    val speedReuse: Flow<Boolean> = store.data.map { it[SPEED_REUSE] ?: false }
+
     /**
      * GOLOS K55, Settings › Cloud › Gemini «Отправлять в облако картинку экрана»: off by default ([GEMINI_SCREEN_IMAGE_DEFAULT]).
      * Off, a task on Gemini works from the list of screen elements only (less traffic, faster answers on the free tier);
@@ -551,6 +560,14 @@ class SettingsStore internal constructor(
         store.edit { it[QUICK_COMMANDS] = v }
     }
 
+    suspend fun setSpeedPhrase(v: Boolean) {
+        store.edit { it[SPEED_PHRASE] = v }
+    }
+
+    suspend fun setSpeedReuse(v: Boolean) {
+        store.edit { it[SPEED_REUSE] = v }
+    }
+
     /** K42: [mode] must be a cloud provider; null = the first one configured. */
     suspend fun setHybridCloud(mode: AuthMode?) {
         store.edit { if (mode == null) it.remove(HYBRID_CLOUD) else it[HYBRID_CLOUD] = mode.name }
@@ -670,6 +687,8 @@ class SettingsStore internal constructor(
         private val CLOUD_ALLOWED = booleanPreferencesKey("cloud_allowed")
         private val BRAIN_HYBRID = booleanPreferencesKey("brain_hybrid")
         private val QUICK_COMMANDS = booleanPreferencesKey("quick_commands")
+        private val SPEED_PHRASE = booleanPreferencesKey("speed_phrase")
+        private val SPEED_REUSE = booleanPreferencesKey("speed_reuse")
         private val GEMINI_SCREEN_IMAGE = booleanPreferencesKey("gemini_screen_image")
 
         /** K55: the screenshot does not go to Gemini unless the owner turns it on. */

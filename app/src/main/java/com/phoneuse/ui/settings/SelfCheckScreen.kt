@@ -208,6 +208,9 @@ fun SelfCheckScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 // K53: S5 alone with vision on a synthetic screen picture, to reproduce a crash on a picture (may close the app).
                 PuButton(SelfCheckText.visionModel, { SelfCheckSession.start(context, visionModel = true) }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
                 Text(SelfCheckText.visionModelSub, fontSize = 12.sp, color = c.textSub)
+                // K62: S8, the sandbox task with the model and with code, and the model's first token.
+                PuButton(SelfCheckText.speed, { SelfCheckSession.startSpeed(context) }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
+                Text(SelfCheckText.speedSub, fontSize = 12.sp, color = c.textSub)
             }
             ui.note?.let {
                 Text(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp, color = c.text2)

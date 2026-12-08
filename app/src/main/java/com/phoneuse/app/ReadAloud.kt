@@ -31,6 +31,7 @@ object ReadAloud {
         val plain = plain(text)
         if (plain.isBlank()) return
         val locale = language?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()
+        com.phoneuse.speed.SpeedMarks.speakAsked() // K62: the voice reply's delay, until the engine starts speaking
         voicesOf(context).speak(VoiceEngines.of(context), plain, locale)
     }
 
