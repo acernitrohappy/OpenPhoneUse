@@ -60,6 +60,8 @@ object ModelSandbox {
         val prompt: Prompt? = null,
         val shape: String? = null,
         val sample: String? = null,
+        /** K69, S8: an estimate of the tokens the reply wrote (its text and its calls, [MeasuringModel.outTokens]). */
+        val outTokens: Int? = null,
     )
 
     /** K52: the kind of a system prompt: the local agent's compact one (CompactPrompt), the full agent one, another. */
@@ -346,6 +348,7 @@ class MeasuringModel(private val inner: ModelClient, private val clock: () -> Lo
                 clock() - started, tokens, empty, reply = kind,
                 tools = tools.size, prompt = ModelSandbox.prompt(instructions),
                 shape = words?.let { com.phoneuse.model.local.Gemma4ToolCalls.shape(it) }, sample = words?.let(ModelSandbox::sample),
+                outTokens = outTokens(turn),
             )
         }
         return turn
@@ -370,6 +373,17 @@ class MeasuringModel(private val inner: ModelClient, private val clock: () -> Lo
             return n
         }
 
+        /**
+         * K69: about how many tokens [turn] took to write: its text, and each call's name and arguments with the few
+         * tokens of Gemma 4's call marks around them ([CALL_MARK_TOKENS]).
+         */
+        fun outTokens(turn: ModelTurn): Int =
+            (turn.text?.takeIf { it.isNotBlank() }?.let(TokenEstimate::tokens) ?: 0) +
+                turn.calls.sumOf { TokenEstimate.tokens(it.name + it.argumentsJson) + CALL_MARK_TOKENS }
+
+        /** `<|tool_call>call:` … `<tool_call|>`: two special tokens and `call:`. */
+        const val CALL_MARK_TOKENS = 4
+
         /** What one screenshot costs a vision model, about. */
         const val IMAGE_TOKENS = 256
     }
@@ -387,6 +401,12 @@ class SandboxDevice(
      * app in the tree, only [ScreenSnapshot.ownAppInFront]. Only opening the sandbox app (open_app «Настройки») leaves it.
      */
     startsOnOwnApp: Boolean = false,
+    /**
+     * GOLOS K69: the package the sandbox app has: [PACKAGE] (S5), or for S8 [SETTINGS_PACKAGE], so that a skill or a
+     * model's run_plan that opens «Настройки» finds it as the settings app, as on a phone (SkillEngine opens the
+     * settings by their package). Still made-up screens in memory: nothing is launched on the phone.
+     */
+    val packageName: String = PACKAGE,
 ) : DeviceController {
     /** Every action the model made here (tap, click, text, key, swipe, app). */
     var actions = 0
@@ -485,7 +505,7 @@ class SandboxDevice(
 
     override suspend fun launchApp(packageName: String, fresh: Boolean): Boolean {
         actions++
-        if (packageName != PACKAGE) return false
+        if (packageName != this.packageName) return false
         if (onOwnApp) {
             onOwnApp = false
             openedFromOwnApp = true
@@ -502,7 +522,7 @@ class SandboxDevice(
         return false
     }
 
-    override suspend fun installedApps(): List<AppInfo> = listOf(AppInfo(PACKAGE, LABEL))
+    override suspend fun installedApps(): List<AppInfo> = listOf(AppInfo(packageName, LABEL))
 
     override suspend fun waitForIdle(timeoutMs: Long) = Unit
 
@@ -531,7 +551,7 @@ class SandboxDevice(
     private fun render(screen: Int): ScreenSnapshot {
         val (title, _) = SCREENS.getValue(screen)
         val nodes = ArrayList<UiNode>()
-        nodes += UiNode(1, listOf(0), "android.widget.TextView", title, null, null, "$PACKAGE:id/title", Bounds(180, 80, 900, 220))
+        nodes += UiNode(1, listOf(0), "android.widget.TextView", title, null, null, "$packageName:id/title", Bounds(180, 80, 900, 220))
         rows(screen).forEachIndexed { i, r ->
             val label = r.label.removePrefix("⏻").trim()
             nodes += UiNode(
@@ -541,11 +561,14 @@ class SandboxDevice(
             )
         }
         val root = UiNode(1, emptyList(), "android.widget.FrameLayout", null, null, null, null, Bounds(0, 0, WIDTH, HEIGHT), children = nodes)
-        return ScreenSnapshot(PACKAGE, WIDTH, HEIGHT, listOf(root))
+        return ScreenSnapshot(packageName, WIDTH, HEIGHT, listOf(root))
     }
 
     companion object {
         const val PACKAGE = "golos.sandbox.settings"
+
+        /** K69, S8: the sandbox app as the phone's settings app (see packageName). */
+        const val SETTINGS_PACKAGE = "com.android.settings"
 
         /** An 8×8 white PNG: the sandbox's «screenshot», made in code, nothing from the phone. */
         val BLANK: ByteArray = byteArrayOf(-119,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,8,0,0,0,8,8,2,0,0,0,75,109,41,-36,0,0,0,15,73,68,65,84,120,-100,99,-8,-113,3,48,12,45,9,0,-70,30,-65,65,48,-109,10,-4,0,0,0,0,73,69,78,68,-82,66,96,-126)

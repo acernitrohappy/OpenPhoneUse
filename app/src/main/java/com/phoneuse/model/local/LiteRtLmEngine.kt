@@ -12,6 +12,7 @@ import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.OpenApiTool
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.ai.edge.litertlm.ToolCall
 import com.google.ai.edge.litertlm.tool
 import kotlinx.coroutines.CancellationException
@@ -154,7 +155,14 @@ class LiteRtLmEngine private constructor(
             while (closing.get() && !nativeClosed.get() && System.currentTimeMillis() < until) Thread.sleep(IDLE_POLL_MS)
         }
 
-        override suspend fun send(message: LocalMessage, onText: (String) -> Unit): LocalReply {
+        override suspend fun send(message: LocalMessage, onText: (String) -> Unit): LocalReply = send(message, LocalLimits.NONE, onText)
+
+        /**
+         * K69: [limits] go to this one message only (sendMessageAsync's maxOutputToken and thinkingConfig, LiteRT-LM
+         * 0.20); the conversation's own settings stay. The reply's [LocalReply.firstMs] and [LocalReply.totalMs] are
+         * measured on the engine's thread from the send.
+         */
+        override suspend fun send(message: LocalMessage, limits: LocalLimits, onText: (String) -> Unit): LocalReply {
             if (closing.get()) throw LocalEngineException("The local model's conversation is closed", retryable = true)
             if (!awaitIdle(IDLE_WAIT_MS)) throw LocalEngineException("The local model is still finishing the previous answer", retryable = true)
             val generation = Generation()
@@ -163,12 +171,17 @@ class LiteRtLmEngine private constructor(
             val text = StringBuilder()
             val thought = StringBuilder()
             val calls = ArrayList<LocalCall>()
+            val sentAt = System.nanoTime()
+            // K69: the first piece of any kind (text, a call, a thought), in ns from the send; 0 = none yet.
+            val firstAt = java.util.concurrent.atomic.AtomicLong(0L)
+            fun since(t: Long): Long = (t - sentAt) / 1_000_000
             // K52: everything the engine's thread calls here only reads its message and fills these buffers; nothing
             // calls back into the conversation, and nothing may throw out into the native code.
             val callback = object : MessageCallback {
                 override fun onMessage(message: Message) {
                     if (generation.done) return
                     try {
+                        firstAt.compareAndSet(0L, System.nanoTime())
                         val piece = message.toString()
                         synchronized(text) {
                             if (piece.isNotEmpty()) text.append(piece)
@@ -184,7 +197,13 @@ class LiteRtLmEngine private constructor(
 
                 override fun onDone() {
                     try {
-                        result.complete(synchronized(text) { LocalReply(text.toString(), calls.toList(), null, thought.toString()) })
+                        val end = System.nanoTime()
+                        val first = firstAt.get().takeIf { it != 0L }?.let(::since)
+                        result.complete(
+                            synchronized(text) {
+                                LocalReply(text.toString(), calls.toList(), null, thought.toString(), firstMs = first, totalMs = since(end))
+                            },
+                        )
                     } finally {
                         generation.end()
                     }
@@ -212,7 +231,12 @@ class LiteRtLmEngine private constructor(
                 }
             }
             try {
-                conversation.sendMessageAsync(toMessage(message), callback)
+                val think = if (limits.noThinking) ThinkingConfig(enableThinking = false) else null
+                if (limits.maxTokens == null && think == null) {
+                    conversation.sendMessageAsync(toMessage(message), callback)
+                } else {
+                    conversation.sendMessageAsync(toMessage(message), callback, maxOutputToken = limits.maxTokens, thinkingConfig = think)
+                }
             } catch (t: Throwable) {
                 generation.end()
                 throw LocalEngineException("The local model failed: ${t.message}", t, retryable = true)
@@ -307,6 +331,11 @@ class LiteRtLmEngine private constructor(
             gpu: Boolean = true,
             attempts: List<LocalAccel.Attempt> = LocalAccel.attempts(LocalAccel.State(if (gpu) Accelerator.AUTO else Accelerator.CPU)),
             onAttempt: (String) -> Unit = {},
+            /**
+             * K69, S8: the engine's benchmark on (ExperimentalFlags.enableBenchmark, read by initialize() and set back at
+             * once), so that its sessions report [LocalSession.stats]: prefill and decode apart. Only S8's own engine.
+             */
+            measure: Boolean = false,
         ): LiteRtLmEngine {
             if (!modelFile.isFile) throw LocalEngineException("No local model file. Choose a .litertlm file in Settings.")
             var last: Throwable? = null
@@ -322,8 +351,8 @@ class LiteRtLmEngine private constructor(
                     ),
                 )
                 try {
-                    engine.initialize()
-                    return LiteRtLmEngine(engine, a.vision, config, if (a.gpu) "GPU" else "CPU")
+                    if (measure) initializeMeasured(engine) else engine.initialize()
+                    return LiteRtLmEngine(engine, a.vision, config, if (a.gpu) "GPU" else "CPU", measured = measure)
                 } catch (t: Throwable) {
                     last = t
                     runCatching { engine.close() }
@@ -338,7 +367,6 @@ class LiteRtLmEngine private constructor(
          * sessions report [LocalSession.stats]. Throws when that backend fails. Does not touch the app's own engine
          * ([LocalModel.runtime]) or its settings. Blocking, seconds: call off the main thread.
          */
-        @OptIn(ExperimentalApi::class)
         fun loadToMeasure(modelFile: File, cacheDir: File, config: LocalModelConfig = LocalModelConfig(), gpu: Boolean): LiteRtLmEngine {
             if (!modelFile.isFile) throw LocalEngineException("No local model file. Choose a .litertlm file in Settings.")
             val engine = Engine(
@@ -351,15 +379,7 @@ class LiteRtLmEngine private constructor(
                 ),
             )
             try {
-                synchronized(BENCHMARK_FLAG) {
-                    // The flag is read by initialize(); it is set back at once so the app's own engine is not measured.
-                    ExperimentalFlags.enableBenchmark = true
-                    try {
-                        engine.initialize()
-                    } finally {
-                        ExperimentalFlags.enableBenchmark = false
-                    }
-                }
+                initializeMeasured(engine)
             } catch (t: Throwable) {
                 runCatching { engine.close() }
                 throw LocalEngineException("The local model could not be loaded on the ${if (gpu) "GPU" else "CPU"}: ${t.message}", t)
@@ -368,6 +388,19 @@ class LiteRtLmEngine private constructor(
         }
 
         private val BENCHMARK_FLAG = Any()
+
+        /** [engine] initialized with the benchmark on; the flag is read by initialize() and set back at once. */
+        @OptIn(ExperimentalApi::class)
+        private fun initializeMeasured(engine: Engine) {
+            synchronized(BENCHMARK_FLAG) {
+                ExperimentalFlags.enableBenchmark = true
+                try {
+                    engine.initialize()
+                } finally {
+                    ExperimentalFlags.enableBenchmark = false
+                }
+            }
+        }
 
         internal fun toMessage(m: LocalMessage): Message = when (m) {
             is LocalMessage.User -> Message.user(

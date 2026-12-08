@@ -19,7 +19,14 @@ import java.util.Base64
  */
 internal object LocalPrompt {
     /** What one step sends: the conversation's [history] and the [last] message, which the model answers. */
-    data class Request(val system: String, val tools: List<LocalToolSpec>, val history: List<LocalMessage>, val last: LocalMessage) {
+    data class Request(
+        val system: String,
+        val tools: List<LocalToolSpec>,
+        val history: List<LocalMessage>,
+        val last: LocalMessage,
+        /** K69: the limits of this step's reply («Короткие ответы модели»); none by default. */
+        val limits: LocalLimits = LocalLimits.NONE,
+    ) {
         /** K53: the step gives the model a picture of the screen (in its last message or in the history it reopens). */
         val hasImages: Boolean get() = (history + last).any { it is LocalMessage.User && it.images.isNotEmpty() }
     }

@@ -102,6 +102,10 @@ object AppGraph {
         scope.launch {
             settings.controlSpeed.catch { emit(ControlSpeed.NORMAL) }.collect { SettleSpeed.scale = it.waitScale }
         }
+        // K69 «Короткие ответы модели»: every step of the phone's model reads it (off by default).
+        scope.launch {
+            settings.speedShort.catch { emit(false) }.collect { com.phoneuse.model.local.LocalModel.shortReplies = it }
+        }
         http = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)

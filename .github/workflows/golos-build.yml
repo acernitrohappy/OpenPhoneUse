@@ -91,7 +91,7 @@ jobs:
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
           "$tools/aapt2" dump badging out/GOLOS-debug.apk > "$RUNNER_TEMP/badging.txt"
           grep -E "^(package|application-label|application-label-ru|application-label-ko):" "$RUNNER_TEMP/badging.txt" | tee -a "$GITHUB_STEP_SUMMARY"
-          grep -q "^package: name='com.golosai.app' versionCode='78' versionName='0.6.18'" "$RUNNER_TEMP/badging.txt"
+          grep -q "^package: name='com.golosai.app' versionCode='79' versionName='0.6.19'" "$RUNNER_TEMP/badging.txt"
           # GOLOS K30: the debug APK is debuggable, so the release check's "no application-debuggable" means something.
           grep -q "^application-debuggable" "$RUNNER_TEMP/badging.txt"
 

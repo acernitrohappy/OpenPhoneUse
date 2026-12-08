@@ -48,21 +48,19 @@ class K62SpeedBenchTest {
         assertEquals("# Screen\nB", SandboxScript.latestScreen(listOf(InputItem.FunctionOutput("1", "# Screen\nA"), InputItem.UserText("# Screen\nB"))))
     }
 
-    @Test fun theReportComparesBothWays() {
+    @Test fun theReportComparesTheWays() {
+        // K69: S8's report is the table of every way (K69SpeedWaysTest); the code and the model's way, and the probe.
         val code = SpeedBench.Run(ms = 400, modelMs = 0, steps = 4, modelCalls = 0, ok = true)
         val model = SpeedBench.Run(ms = 60_000, modelMs = 54_000, steps = 6, modelCalls = 6, ok = true, prefills = 5, reused = 0)
         val probe = SpeedBench.Probe(ttftMs = 2_000, totalMs = 4_000, outChars = 60, outText = "Сегодня солнечно и тепло, ветра почти нет, дождя не будет.")
-        val text = SpeedBench.text(code, model, probe, reuse = false)
-        assertTrue(text, text.contains("(б) код без модели: 0,4 с, шагов 4, обращений к модели 0"))
-        assertTrue(text, text.contains("(а) модель на каждом шаге: 60,0 с, шагов 6, обращений к модели 6"))
-        assertTrue(text, text.contains("полных prefill: 5 из 6"))
-        assertTrue(text, text.contains("в 150,0 раза"))
-        assertTrue(text, text.contains("модель — 90%"))
-        assertTrue(text, text.contains("(в) готовые навыки: в этой версии нет"))
+        val entries = listOf(SpeedBench.Entry(SpeedBench.Way.MODEL, model), SpeedBench.Entry(SpeedBench.Way.CODE, code))
+        val text = SpeedBench.text(entries, probe, reuse = false, short = false)
+        assertTrue(text, text.contains("(б) код без модели: 0,4 с · шагов 4 · обращений к модели 0"))
+        assertTrue(text, text.contains("(а) модель на каждом шаге: 60,0 с · шагов 6 · обращений к модели 6 · полных prefill 5"))
         assertTrue(text, text.contains("первый токен 2,0 с"))
         assertTrue(text, text.contains("токенов/с"))
         assertTrue(probe.tokensPerSecond!! > 0)
-        val none = SpeedBench.text(code, null, null, reuse = false, modelNote = "на телефоне нет модели")
+        val none = SpeedBench.text(listOf(SpeedBench.Entry(SpeedBench.Way.MODEL, null, "на телефоне нет модели"), SpeedBench.Entry(SpeedBench.Way.CODE, code)), null, reuse = false, short = false)
         assertTrue(none.contains("пропущено — на телефоне нет модели"))
         assertFalse(none.contains("первый токен"))
         assertNull(SpeedBench.Probe(null, 1_000, 10).tokensPerSecond)

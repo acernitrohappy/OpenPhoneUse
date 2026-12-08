@@ -34,8 +34,8 @@ import com.phoneuse.diagnostics.SelfCheck
 import com.phoneuse.diagnostics.SelfCheckReport
 import com.phoneuse.diagnostics.SelfCheckText
 import com.phoneuse.diagnostics.WindowLine
-import com.phoneuse.diagnostics.CodeModel
 import com.phoneuse.diagnostics.SpeedBench
+import com.phoneuse.diagnostics.SpeedWays
 import com.phoneuse.i18n.tr
 import kotlinx.coroutines.flow.first
 import com.phoneuse.model.local.LocalAccel
@@ -207,50 +207,70 @@ object SelfCheckSession {
         }
     }
 
+    /**
+     * K69: every way of S8 on the sandbox ([SpeedWays]): code and the skill first (no model), then the phone's model on an
+     * engine of S8's own that measures prefill and decode apart (its benchmark on; the app's engine is freed first and
+     * loads again on the next task), each way with its own switches (context reuse, short replies) on that engine only:
+     * the owner's settings are not changed. If the measuring engine cannot be used, the app's own runtime is used.
+     */
     private suspend fun speedBench(app: Context): String {
         val setup = LocalAgentPath.typedTask(AppGraph.settings)
-        // (б) code in place of the model, in the same loop and executor on the sandbox.
-        val code = CodeModel()
-        val codeRun = benchRun(code, setup) { 0 }
-        val codeResult = codeRun.copy(steps = code.calls, modelCalls = 0, modelMs = 0)
-        if (!LocalModel.isInstalled(app)) {
-            return SpeedBench.text(codeResult, null, null, reuse = false, modelNote = tr("no model on the phone", "휴대폰에 모델 없음"))
-        }
-        val reuse = AppGraph.settings.speedReuse.first()
-        LocalModel.reuseContext = reuse
-        val runtime = LocalModel.runtime(app)
-        // The short prompt first: it also loads the engine, so (а) does not pay for the load.
-        val probe = runCatching { probe(LocalModel.client(app, screenshots = false)) }.getOrNull()
-        val opened = runtime.opened
-        val reused = runtime.reusedShrunk
-        val measuring = MeasuringModel(LocalModel.client(app, screenshots = false))
-        val modelRun = benchRun(measuring, setup) { measuring.steps.sumOf { it.ms } }
-        val result = modelRun.copy(
-            steps = measuring.steps.size, modelCalls = measuring.steps.size,
-            prefills = runtime.opened - opened, reused = runtime.reusedShrunk - reused,
+        val ways = SpeedWays(
+            executor = { device -> ToolExecutor(device, SandboxGate, null, trustUserAuthorized = false, screenshots = false, registry = { d -> LocalAgentPath.registry(d) }) },
+            instructions = setup.instructions, style = setup.style, observeFirst = setup.observeFirst,
+            clock = { SystemClock.elapsedRealtime() },
         )
-        return SpeedBench.text(codeResult, result, probe, reuse)
-    }
-
-    /** One run of the sandbox task with [model]; [modelMs] reads the time spent in the model at the end. */
-    private suspend fun benchRun(model: com.phoneuse.model.ModelClient, setup: LocalAgentPath.Setup, modelMs: () -> Long): SpeedBench.Run {
-        val started = SystemClock.elapsedRealtime()
-        val device = SandboxDevice()
-        val executor = ToolExecutor(device, SandboxGate, null, trustUserAuthorized = false, screenshots = false, registry = { d -> LocalAgentPath.registry(d) })
-        val loop = AgentLoop(model, executor, SteeringQueue(), maxSteps = ModelSandbox.MAX_STEPS, instructions = setup.instructions, checkResults = false, promptStyle = setup.style)
-        var answer: String? = null
-        var failure: String? = null
-        withTimeoutOrNull(ModelSandbox.LIMIT_MS) {
-            loop.run(emptyList(), ModelSandbox.GOAL, observeFirst = setup.observeFirst).collect { e ->
-                when (e) {
-                    is AgentEvent.Finished -> if (e.status == TaskStatus.FAILED) failure = e.note ?: e.summary else answer = e.summary
-                    is AgentEvent.Failed -> failure = e.message
-                    else -> Unit
+        val reuse = AppGraph.settings.speedReuse.first()
+        val short = AppGraph.settings.speedShort.first()
+        val code = ways.code()
+        val skill = ways.skill()
+        val modelWays = listOf(SpeedBench.Way.MODEL, SpeedBench.Way.MODEL_REUSE, SpeedBench.Way.MODEL_SHORT, SpeedBench.Way.PLAN, SpeedBench.Way.PLAN_REUSE)
+        fun table(model: Map<SpeedBench.Way, SpeedBench.Run>, note: String?): List<SpeedBench.Entry> =
+            modelWays.take(3).map { SpeedBench.Entry(it, model[it], note) } +
+                SpeedBench.Entry(SpeedBench.Way.SKILL, skill) +
+                modelWays.drop(3).map { SpeedBench.Entry(it, model[it], note) } +
+                SpeedBench.Entry(SpeedBench.Way.CODE, code)
+        if (!LocalModel.isInstalled(app)) {
+            val none = tr("no model on the phone", "휴대폰에 모델 없음")
+            return SpeedBench.text(table(emptyMap(), none), null, reuse, short)
+        }
+        val separate = runCatching { LocalModel.separate(app, LocalModel.attempts(app), measure = true) }.getOrNull()
+        try {
+            // The short prompt first: it also loads the engine, so the ways do not pay for the load.
+            var shortPrompt = separate?.let { h -> runCatching { probe(h.client()) }.getOrNull() }
+            // The measuring engine did not answer: S8 goes on with the app's own runtime (timing by the stream).
+            val holder = separate?.takeIf { shortPrompt != null }
+            if (separate != null && holder == null) withContext(NonCancellable) { separate.close() }
+            val model = LinkedHashMap<SpeedBench.Way, SpeedBench.Run>()
+            val engineNote: String
+            if (holder != null) {
+                engineNote = (holder.backend ?: "?") + tr(", measuring (S8's own engine)", ", 측정 중 (S8 전용 엔진)")
+                for (way in modelWays) {
+                    holder.reuse = way == SpeedBench.Way.MODEL_REUSE || way == SpeedBench.Way.PLAN_REUSE
+                    holder.short = way == SpeedBench.Way.MODEL_SHORT
+                    val plans = way == SpeedBench.Way.PLAN || way == SpeedBench.Way.PLAN_REUSE
+                    model[way] = ways.model(holder.client(), plans, holder.runtime)
+                }
+            } else {
+                val runtime = LocalModel.runtime(app)
+                shortPrompt = runCatching { probe(LocalModel.client(app, screenshots = false)) }.getOrNull()
+                engineNote = (LocalModel.lastBackend ?: "?") + tr(", the app's engine (timing by the stream)", ", 앱 엔진 (스트림 기준 시간)")
+                try {
+                    for (way in modelWays) {
+                        LocalModel.reuseContext = way == SpeedBench.Way.MODEL_REUSE || way == SpeedBench.Way.PLAN_REUSE
+                        LocalModel.shortReplies = way == SpeedBench.Way.MODEL_SHORT
+                        val plans = way == SpeedBench.Way.PLAN || way == SpeedBench.Way.PLAN_REUSE
+                        model[way] = ways.model(LocalModel.client(app, screenshots = false), plans, runtime)
+                    }
+                } finally {
+                    LocalModel.reuseContext = reuse
+                    LocalModel.shortReplies = short
                 }
             }
-        } ?: run { failure = failure ?: "timeout" }
-        val ms = SystemClock.elapsedRealtime() - started
-        return SpeedBench.Run(ms, modelMs(), 0, 0, ModelSandbox.rightAnswer(answer), failure = failure?.let { ModelSandbox.sample(it) })
+            return SpeedBench.text(table(model, null), shortPrompt, reuse, short, engineNote)
+        } finally {
+            withContext(NonCancellable) { separate?.close() }
+        }
     }
 
     /** The phone's model on [SpeedBench]'s short prompt: the first output's time, the whole reply's, its characters. */
