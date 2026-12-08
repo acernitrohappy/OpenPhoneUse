@@ -34,6 +34,10 @@ import com.phoneuse.diagnostics.SelfCheck
 import com.phoneuse.diagnostics.SelfCheckReport
 import com.phoneuse.diagnostics.SelfCheckText
 import com.phoneuse.diagnostics.WindowLine
+import com.phoneuse.diagnostics.CodeModel
+import com.phoneuse.diagnostics.SpeedBench
+import com.phoneuse.i18n.tr
+import kotlinx.coroutines.flow.first
 import com.phoneuse.model.local.LocalAccel
 import com.phoneuse.model.local.LocalModel
 import com.phoneuse.phone.PhoneUseNotificationListener
@@ -169,6 +173,94 @@ object SelfCheckSession {
                 }
             }
         }
+    }
+
+    /**
+     * GOLOS K62, «S8 Скорость»: the sandbox task (S5's) done by code without the model, then by the phone's model at
+     * every step, and the model on a short prompt ([SpeedBench]). Only the sandbox and the model: no overlay, no
+     * real screen, nothing sent. The report replaces the screen's last report (and is kept like it).
+     */
+    fun startSpeed(context: Context) {
+        val app = context.applicationContext
+        if (job?.isActive == true) return
+        if (AppGraph.runner.running.value) {
+            _state.update { it.copy(note = SelfCheckText.busy) }
+            return
+        }
+        _state.value = SelfCheckUi(running = true, report = null, note = SelfCheckText.speed + ": " + SelfCheckText.running)
+        job = scope.launch {
+            var text: String? = null
+            try {
+                text = speedBench(app)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                com.phoneuse.crash.CrashJournal.record("selfcheck-speed", t)
+                text = SelfCheckText.speed + ": " + t.javaClass.simpleName
+            } finally {
+                withContext(NonCancellable) {
+                    val t = text
+                    if (t != null) runCatching { File(app.filesDir, REPORT_FILE).writeText(t) }
+                    _state.update { it.copy(running = false, current = null, report = t ?: it.report, note = null) }
+                }
+            }
+        }
+    }
+
+    private suspend fun speedBench(app: Context): String {
+        val setup = LocalAgentPath.typedTask(AppGraph.settings)
+        // (б) code in place of the model, in the same loop and executor on the sandbox.
+        val code = CodeModel()
+        val codeRun = benchRun(code, setup) { 0 }
+        val codeResult = codeRun.copy(steps = code.calls, modelCalls = 0, modelMs = 0)
+        if (!LocalModel.isInstalled(app)) {
+            return SpeedBench.text(codeResult, null, null, reuse = false, modelNote = tr("no model on the phone", "휴대폰에 모델 없음"))
+        }
+        val reuse = AppGraph.settings.speedReuse.first()
+        LocalModel.reuseContext = reuse
+        val runtime = LocalModel.runtime(app)
+        // The short prompt first: it also loads the engine, so (а) does not pay for the load.
+        val probe = runCatching { probe(LocalModel.client(app, screenshots = false)) }.getOrNull()
+        val opened = runtime.opened
+        val reused = runtime.reusedShrunk
+        val measuring = MeasuringModel(LocalModel.client(app, screenshots = false))
+        val modelRun = benchRun(measuring, setup) { measuring.steps.sumOf { it.ms } }
+        val result = modelRun.copy(
+            steps = measuring.steps.size, modelCalls = measuring.steps.size,
+            prefills = runtime.opened - opened, reused = runtime.reusedShrunk - reused,
+        )
+        return SpeedBench.text(codeResult, result, probe, reuse)
+    }
+
+    /** One run of the sandbox task with [model]; [modelMs] reads the time spent in the model at the end. */
+    private suspend fun benchRun(model: com.phoneuse.model.ModelClient, setup: LocalAgentPath.Setup, modelMs: () -> Long): SpeedBench.Run {
+        val started = SystemClock.elapsedRealtime()
+        val device = SandboxDevice()
+        val executor = ToolExecutor(device, SandboxGate, null, trustUserAuthorized = false, screenshots = false, registry = { d -> LocalAgentPath.registry(d) })
+        val loop = AgentLoop(model, executor, SteeringQueue(), maxSteps = ModelSandbox.MAX_STEPS, instructions = setup.instructions, checkResults = false, promptStyle = setup.style)
+        var answer: String? = null
+        var failure: String? = null
+        withTimeoutOrNull(ModelSandbox.LIMIT_MS) {
+            loop.run(emptyList(), ModelSandbox.GOAL, observeFirst = setup.observeFirst).collect { e ->
+                when (e) {
+                    is AgentEvent.Finished -> if (e.status == TaskStatus.FAILED) failure = e.note ?: e.summary else answer = e.summary
+                    is AgentEvent.Failed -> failure = e.message
+                    else -> Unit
+                }
+            }
+        } ?: run { failure = failure ?: "timeout" }
+        val ms = SystemClock.elapsedRealtime() - started
+        return SpeedBench.Run(ms, modelMs(), 0, 0, ModelSandbox.rightAnswer(answer), failure = failure?.let { ModelSandbox.sample(it) })
+    }
+
+    /** The phone's model on [SpeedBench]'s short prompt: the first output's time, the whole reply's, its characters. */
+    private suspend fun probe(client: com.phoneuse.model.ModelClient): SpeedBench.Probe {
+        val out = StringBuilder()
+        val started = SystemClock.elapsedRealtime()
+        val turn = client.next(SpeedBench.PROBE_SYSTEM, listOf(com.phoneuse.model.InputItem.UserText(SpeedBench.PROBE_USER)), emptyList(), { out.append(it) })
+        val total = SystemClock.elapsedRealtime() - started
+        val text = turn.text ?: out.toString()
+        return SpeedBench.Probe(turn.firstOutputMs, total, text.length, text)
     }
 
     /** GOLOS in front again (Settings or Telegram was): the self-check screen is still open over Settings. */

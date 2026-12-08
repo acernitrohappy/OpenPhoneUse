@@ -110,6 +110,7 @@ class SherpaTextToSpeech(
             val config = GenerationConfig(sid = VOICE, speed = 1.0f, extra = mapOf("lang" to locale.language))
             tts.generateWithConfigAndCallback(text, config) { samples ->
                 if (reading.get() != id) return@generateWithConfigAndCallback 0
+                if (written == 0L) com.phoneuse.speed.SpeedMarks.speaking() // K62: the first sound of the reply
                 out.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
                 written += samples.size
                 if (reading.get() == id) 1 else 0

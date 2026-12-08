@@ -173,11 +173,20 @@ class VoiceRecognizer(
             emit(VoiceEvent.Failed(VoiceError.NO_MATCH))
         } else {
             emit(VoiceEvent.Final(results))
+            com.phoneuse.speed.SpeedMarks.heard(speechEndedAt) // K62: recognition time of the task that follows
             onText(text)
         }
     }
 
+    /** GOLOS K62: when the speaker stopped (end of speech or the Stop press) in the current session; null before. */
+    @Volatile private var speechEndedAt: Long? = null
+
     private fun emit(event: VoiceEvent) {
+        when (event) {
+            VoiceEvent.Start -> speechEndedAt = null
+            VoiceEvent.EndOfSpeech -> if (speechEndedAt == null) speechEndedAt = System.currentTimeMillis()
+            else -> Unit
+        }
         val was = _state.value.listening
         _state.value = _state.value.reduce(event)
         // K40: an open microphone holds the audio focus (music pauses) and stops an answer being read (barge-in).

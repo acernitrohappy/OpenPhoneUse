@@ -60,6 +60,9 @@ interface LocalSession : AutoCloseable {
      * then. Nothing may close this session or open another conversation on its engine before it returns true.
      */
     suspend fun awaitIdle(timeoutMs: Long): Boolean = true
+
+    /** GOLOS K62: tokens still free in this conversation's window, or null when the engine does not tell. */
+    fun room(): Int? = null
 }
 
 /** What the engine measured for one turn: tokens it read (prefill) and wrote (decode), their speed, first token time. */

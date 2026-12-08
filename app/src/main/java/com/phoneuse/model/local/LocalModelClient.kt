@@ -122,7 +122,17 @@ interface FrameMarks {
  * ended its decode ([LocalSession.awaitIdle]); only then is the conversation closed, so nothing is freed or opened anew
  * under a decode that still calls back from the engine's thread.
  */
-class LocalRuntime(private val lock: Mutex = NATIVE, private val load: () -> LocalEngine) {
+class LocalRuntime(
+    private val lock: Mutex = NATIVE,
+    /**
+     * GOLOS K62 «Ускорение: повторное использование контекста» (off by default): the open conversation is also kept
+     * when the new history differs from it only in older tool outputs or texts that got shorter (the agent replaces
+     * an older screen by its digest, [com.phoneuse.agent.AgentLoop]'s elideScreen) — the engine then still holds the
+     * longer text, which costs window but no new prefill. See [shrunkOnly]; kept only while the window has room.
+     */
+    private val reuseShrunk: () -> Boolean = { false },
+    private val load: () -> LocalEngine,
+) {
     private var engine: LocalEngine? = null
     private var session: LocalSession? = null
     private var sessionKey: Pair<String, List<LocalToolSpec>>? = null
@@ -130,6 +140,14 @@ class LocalRuntime(private val lock: Mutex = NATIVE, private val load: () -> Loc
 
     /** How many conversations were opened (tests check the reuse). */
     @Volatile var opened = 0
+        private set
+
+    /** GOLOS K62: characters of history sent to the engine when a conversation was opened (the prefill's size). */
+    @Volatile var prefilledChars = 0L
+        private set
+
+    /** GOLOS K62: steps that went on in the open conversation although older outputs had been shortened. */
+    @Volatile var reusedShrunk = 0
         private set
 
     /** K52: conversations whose decode never ended: kept (not closed) with their engine, which is then not closed either. */
@@ -151,14 +169,20 @@ class LocalRuntime(private val lock: Mutex = NATIVE, private val load: () -> Loc
             throw LocalEngineException("The local model is still finishing an earlier answer", retryable = true)
         }
         val key = request.system to request.tools
-        val reuse = session != null && sessionKey == key && transcript == request.history
-        val s = if (reuse) session!! else {
+        val open = session
+        val exact = open != null && sessionKey == key && transcript == request.history
+        // K62: behind its setting, older outputs that only got shorter do not cost a new prefill while there is room.
+        val shrunk = !exact && open != null && sessionKey == key && runCatching { reuseShrunk() }.getOrDefault(false) &&
+            shrunkOnly(transcript, request.history) && roomFor(open, request.last)
+        if (shrunk) reusedShrunk++
+        val s = if (exact || shrunk) open!! else {
             closeSession()
             try {
                 e.open(request.system, request.tools, request.history).also {
                     session = it
                     sessionKey = key
                     opened++
+                    prefilledChars += request.system.length + request.history.sumOf(::chars)
                 }
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
@@ -167,6 +191,8 @@ class LocalRuntime(private val lock: Mutex = NATIVE, private val load: () -> Loc
         }
         return try {
             val reply = s.send(request.last, onText)
+            // K62: after a reuse of shortened outputs the conversation holds the longer ones; the agent's (shorter)
+            // history is what the next step is compared with, so a further shortening is told as such.
             transcript = request.history + request.last + modelMessage(reply, request.tools.mapTo(HashSet()) { it.name })
             if (reply.finishReason == "max_tokens") closeSession()
             reply
@@ -177,6 +203,12 @@ class LocalRuntime(private val lock: Mutex = NATIVE, private val load: () -> Loc
             if (t is CancellationException) throw t
             throw t as? LocalEngineException ?: LocalEngineException("The local model failed: ${t.message}", t)
         }
+    }
+
+    /** K62: whether the open conversation has room for [last] and a reply (unknown room counts as room). */
+    private fun roomFor(s: LocalSession, last: LocalMessage): Boolean {
+        val room = runCatching { s.room() }.getOrNull() ?: return true
+        return room > com.phoneuse.model.TokenEstimate.tokens(textOf(last)) + SHRUNK_RESERVE_TOKENS
     }
 
     /** The reply as the agent will send it back next step (text without call markup, then the calls). */
@@ -228,6 +260,47 @@ class LocalRuntime(private val lock: Mutex = NATIVE, private val load: () -> Loc
     }
 
     companion object {
+        /** K62: tokens kept free for the reply when a conversation goes on with shortened older outputs. */
+        const val SHRUNK_RESERVE_TOKENS = 1024
+
+        /** K62: at least this many first characters must stay the same for an output to count as shortened. */
+        const val SHRUNK_PREFIX = 8
+
+        /**
+         * K62: [now] is [held] with some older tool outputs or texts shortened and nothing else changed: the same
+         * messages in the same order, the same calls and pictures; each changed text keeps its first [SHRUNK_PREFIX]
+         * characters and got shorter. False when nothing changed (that is an exact match) or anything else did.
+         */
+        fun shrunkOnly(held: List<LocalMessage>, now: List<LocalMessage>): Boolean {
+            if (held.size != now.size || held.isEmpty()) return false
+            var changed = false
+            for (i in held.indices) {
+                val a = held[i]
+                val b = now[i]
+                if (a == b) continue
+                val ok = when {
+                    a is LocalMessage.Tool && b is LocalMessage.Tool -> a.responses.size == b.responses.size &&
+                        a.responses.zip(b.responses).all { (x, y) -> x.name == y.name && (x.response == y.response || shorter(x.response, y.response)) }
+                    a is LocalMessage.User && b is LocalMessage.User -> a.images.isEmpty() && b.images.isEmpty() && shorter(a.text, b.text)
+                    else -> false
+                }
+                if (!ok) return false
+                changed = true
+            }
+            return changed
+        }
+
+        private fun shorter(old: String, new: String): Boolean =
+            new.length < old.length && new.length >= SHRUNK_PREFIX && old.regionMatches(0, new, 0, SHRUNK_PREFIX)
+
+        private fun textOf(m: LocalMessage): String = when (m) {
+            is LocalMessage.User -> m.text
+            is LocalMessage.Model -> m.text + m.calls.joinToString { it.argumentsJson }
+            is LocalMessage.Tool -> m.responses.joinToString("\n") { it.response }
+        }
+
+        internal fun chars(m: LocalMessage): Int = textOf(m).length
+
         /** K52: the one lock of every LiteRT-LM engine in the process (see [LocalRuntime]). */
         val NATIVE = Mutex()
 
