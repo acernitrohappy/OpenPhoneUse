@@ -208,6 +208,43 @@ $machineHost = [Environment]::GetEnvironmentVariable("OLLAMA_HOST", "Machine")
 if ($machineHost -and $machineHost -notmatch '^(127\.0\.0\.1|localhost)') {
     Say "ВНИМАНИЕ: в системных переменных OLLAMA_HOST=$machineHost. Уберите её (Параметры → Система → О системе → Дополнительные параметры → Переменные среды)." "Yellow"
 }
+# Где лежат уже скачанные модели: Ollama после перезапуска должна смотреть туда же, иначе список пустой.
+function Count-Manifests($dir) {
+    $m = Join-Path $dir "manifests"
+    if (-not (Test-Path $m)) { return 0 }
+    return @(Get-ChildItem $m -Recurse -File -ErrorAction SilentlyContinue).Count
+}
+function Find-ModelsDir {
+    $set = [Environment]::GetEnvironmentVariable("OLLAMA_MODELS", "User")
+    if (-not $set) { $set = [Environment]::GetEnvironmentVariable("OLLAMA_MODELS", "Machine") }
+    if ($set -and (Count-Manifests $set) -gt 0) { return $set }
+    $cands = @()
+    if ($set) { $cands += $set }
+    $cands += (Join-Path $env:USERPROFILE ".ollama\models")
+    if ($ollama) { $od = Split-Path -Parent $ollama; $cands += (Join-Path $od "models"); $cands += (Join-Path $od ".ollama\models") }
+    foreach ($d in (Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
+        $r = $d.Root
+        $cands += (Join-Path $r "ollama\models"); $cands += (Join-Path $r "Ollama\models"); $cands += (Join-Path $r "models")
+        $cands += (Join-Path $r ".ollama\models"); $cands += (Join-Path $r "AI\ollama\models")
+    }
+    $best = $null; $bestN = 0
+    foreach ($c in ($cands | Select-Object -Unique)) {
+        $n = Count-Manifests $c
+        if ($n -gt $bestN) { $best = $c; $bestN = $n }
+    }
+    return $best
+}
+$modelsDir = Find-ModelsDir
+if ($modelsDir) {
+    $cur = [Environment]::GetEnvironmentVariable("OLLAMA_MODELS", "User")
+    if ($cur -ne $modelsDir) {
+        Say "Нашёл скачанные модели: $modelsDir — Ollama будет брать их оттуда (OLLAMA_MODELS)." "Yellow"
+        [Environment]::SetEnvironmentVariable("OLLAMA_MODELS", $modelsDir, "User")
+    }
+    Set-Item -Path "Env:OLLAMA_MODELS" -Value $modelsDir
+} else {
+    Say "Скачанных моделей Ollama не нашёл. Если модель — файл .gguf (например из LM Studio), её можно добавить командой: ollama create имя -f Modelfile (в Modelfile строка FROM путь\к\файлу.gguf)." "Yellow"
+}
 if ($ollama) {
     # Ollama читает переменные при запуске: перезапускаем её.
     Get-Process -Name "ollama app", "ollama" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
