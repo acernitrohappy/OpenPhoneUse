@@ -325,7 +325,8 @@ class AgentLoop(
         images: List<InputItem.UserImage>,
         note: String?,
     ) {
-        val input = ArrayList<InputItem>(history)
+        // K70: an earlier false refusal («нет доступа к вашему аккаунту») is not carried into this task.
+        val input = ArrayList<InputItem>(FalseRefusal.history(history))
         note?.takeIf { it.isNotBlank() }?.let { input += InputItem.DeveloperText(it) }
         // K48: where the user's message is; a fold keeps it whatever else goes.
         var taskAt = input.size
@@ -369,6 +370,9 @@ class AgentLoop(
         var circling = GoalGuard.Circling(oneGoal = goal != null)
         // K56 (D10): words that hold a tool call's service marks are asked once more with a hint on the format.
         var leakRetried = false
+        // K70: a false refusal («нет доступа к вашему аккаунту») before any tool call gets one reminder, never the screen.
+        var refusalNudged = false
+        var modelCalls = 0
         // K45: a send in a messenger touches only the recipient's chat (never folder tabs or other chats on the way),
         // stops after two such touches, and is never reported done when that chat was not found.
         val messenger = MessengerGuard.parse(message)?.let { MessengerGuard.Watch(it) }
@@ -697,6 +701,21 @@ class AgentLoop(
                     emit(stopped(BROKEN_CALL_NOTE, ModelFault.NO_TOOL_CALL))
                     return
                 }
+                // K70: «нет доступа к вашему аккаунту» before any tool call is not an answer: once, the model is
+                // reminded that it operates the apps through the screen; a second one ends honestly, its words unshown.
+                if (modelCalls == 0 && FalseRefusal.isFalse(said)) {
+                    emit(AgentEvent.TextReset)
+                    if (!refusalNudged) {
+                        refusalNudged = true
+                        if (TRACE_ON) TRACE.info("step=$step false refusal in words: reminding once")
+                        input += turn.reasoning
+                        input += InputItem.UserText(FalseRefusal.REMINDER)
+                        continue
+                    }
+                    fault = ModelFault.NO_TOOL_CALL
+                    emit(AgentEvent.Finished("", false, TaskStatus.FAILED, FalseRefusal.note()))
+                    return
+                }
                 // The user wrote while this answer was being written: it goes on with the new instruction.
                 if (!steering.closeIfEmpty()) {
                     input += turn.reasoning
@@ -721,7 +740,25 @@ class AgentLoop(
             }
             val runs = runnable(turn.calls)
             var ended = false
+            // K70: the turn's only call is a finish that refuses falsely, before any tool call of the run.
+            val falseFinish = turn.calls.singleOrNull()?.takeIf { c ->
+                modelCalls == 0 && c.name == "finish" && FalseRefusal.isFalse((parseArgs(c)?.get("summary") as? JsonPrimitive)?.content)
+            }
+            if (falseFinish == null) modelCalls += turn.calls.size
             for (call in turn.calls) {
+                if (call === falseFinish) {
+                    input += call
+                    if (!refusalNudged) {
+                        refusalNudged = true
+                        if (TRACE_ON) TRACE.info("step=$step false refusal in finish: reminding once")
+                        addOutput(InputItem.FunctionOutput(call.callId, "NOT FINISHED. " + FalseRefusal.REMINDER), null)
+                        continue
+                    }
+                    fault = ModelFault.NO_TOOL_CALL
+                    reportTimings()
+                    emit(AgentEvent.Finished("", false, TaskStatus.FAILED, FalseRefusal.note()))
+                    return
+                }
                 // Parallel calls exist so a plan update or data lookups can ride along with the action; any other
                 // screen action after the first is sent back unrun, since it was chosen on a screen that is gone.
                 // After a finish that the user's new instruction overrode, the rest of the turn is not run either.

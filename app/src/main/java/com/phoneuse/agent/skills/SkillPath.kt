@@ -27,8 +27,12 @@ internal class SkillPath(
     private val evidence: RunEvidence,
     private val book: SkillBook,
     private val lookWaitMs: Int = SkillEngine.LOOK_WAIT_MS,
+    /** K70: the pause between two likes or reactions (tests pass a recorder). */
+    private val pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
 ) {
     suspend fun FlowCollector<AgentEvent>.perform(message: String): AgentEvent.Finished? {
+        // K70: likes in Instagram's feed, 🔥 on stories or on named Direct chats: one card for the series, then the code.
+        ReactPhrases.parse(message)?.let { ask -> with(FeedReactPath(executor, evidence, lookWaitMs, pause)) { perform(ask) }?.let { return it } }
         val ask = SkillPhrases.parse(message) ?: return null
         // The quick commands keep their own phrases (K43–K56): a built-in path only where none of them applies.
         if (ask.isBuiltin() && (QuickIntent.parse(message).let { it != null && it !is QuickIntent.OpenApp } || QuickIntent.compound(message) != null)) return null

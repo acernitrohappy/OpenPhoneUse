@@ -241,6 +241,14 @@ class ToolExecutor(
     var sendsConfirmed = 0
         private set
 
+    /**
+     * GOLOS K70: one card for a whole series of public actions a skill is about to take from the owner's account («Поставить
+     * 10 лайков в ленте Instagram от вашего имени?»), through the same gate as every card (voice «да/нет» included). Asked
+     * as a SEND, so the «confirm before changes» setting never skips it. It adds to, never replaces, RiskGuard: each tap of
+     * the series still goes through [execute] and asks on its own card wherever RiskGuard would.
+     */
+    suspend fun confirmSeries(summary: String): Boolean = confirming.confirm(RiskCategory.SEND, summary)
+
     /** The launcher name of [pkg], or null (GOLOS K35: the app the user named). */
     suspend fun labelOf(pkg: String): String? = launcherLabel(pkg)
 
