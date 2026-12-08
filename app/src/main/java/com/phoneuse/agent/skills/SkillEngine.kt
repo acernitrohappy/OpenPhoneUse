@@ -117,7 +117,7 @@ internal class SkillEngine(
         when (step) {
             is SkillStep.OpenApp -> open(fill(step.app, params), shown).let { params[APP_PACKAGE] = it.packageName }
             is SkillStep.Tap -> tap(step.find.with(params), step.optional, shown)
-            is SkillStep.Type -> type(step.find.with(params), fill(step.text, params), step.submit, shown)
+            is SkillStep.Type -> type(step.find.with(params), fill(step.text, params), step.submit, step.search, shown)
             is SkillStep.ScrollUntil -> scrollUntil(step.find.with(params), step.direction, step.max, shown)
             is SkillStep.Back -> {
                 val r = tool("press_key", buildJsonObject { put("key", "back") }, shown, null)
@@ -182,22 +182,58 @@ internal class SkillEngine(
         screen = r.screen ?: on
     }
 
-    private suspend fun FlowCollector<AgentEvent>.type(find: Selector, text: String, submit: Boolean, shown: String) {
+    private suspend fun FlowCollector<AgentEvent>.type(find: Selector, text: String, submit: Boolean, search: Boolean, shown: String) {
         val field = if (find.role == Selector.Role.ANY) find.copy(role = Selector.Role.FIELD) else find
-        val index = locate(field) ?: throw Stop(Why.NOT_FOUND, notFound(field))
+        val index = if (search) {
+            locateBy { s -> searchField(s, field) } ?: throw Stop(
+                Why.NOT_FOUND,
+                if (screen?.let { SkillMatch.find(it, field) } != null) notFound(Selector(any = listOf(tr("search field", "검색창")))) else notFound(field),
+            )
+        } else {
+            locate(field) ?: throw Stop(Why.NOT_FOUND, notFound(field))
+        }
         val on = screen!!
+        // K67: a search's Enter only where the executor takes it as a search's; elsewhere the query goes by its own
+        // suggestion or the search button (sendQuery), so a search never meets «Ввести и отправить».
+        val byEnter = submit && (!search || on.elements[index]?.let(SkillMatch::quietSubmit) == true)
         val args = buildJsonObject {
             put("index", index)
             put("text", text)
-            if (submit) put("submit", true)
+            if (byEnter) put("submit", true)
         }
         guard("type_text", args, on)
         val r = tool("type_text", args, shown, on)
         ending(r)
         watch?.seen("type_text", r.output, r.screen)
+        screen = r.screen ?: on
+        if (submit && !byEnter) sendQuery(text, shown)
         evidence?.action(shown, true)
+    }
+
+    /** A search field among [field]'s matches on [s]: one that reads as a search, or the one the search button focused. */
+    private fun searchField(s: CompressedScreen, field: Selector): Int? =
+        SkillMatch.candidates(s, field).firstOrNull { i -> s.elements[i]?.let { n -> SkillMatch.searchy(s, i, n) || n.focused } == true }
+
+    /**
+     * K67: the typed query started without Enter: its own suggestion row (the query itself), else the search button by
+     * its words. Neither there: an honest stop (the query stays typed, nothing was sent).
+     */
+    private suspend fun FlowCollector<AgentEvent>.sendQuery(text: String, shown: String) {
+        val suggestion = Selector(text = listOf(text), desc = listOf(text), role = Selector.Role.ROW)
+        val button = Selector(text = SEARCH_GO, desc = SEARCH_GO, role = Selector.Role.BUTTON)
+        val go = locateBy { s -> exact(s, suggestion, text) ?: SkillMatch.find(s, button) }
+            ?: throw Stop(Why.NOT_FOUND, notFound(Selector(any = listOf(tr("search button", "검색 버튼")))))
+        val on = screen!!
+        val args = buildJsonObject { put("index", go) }
+        guard("tap", args, on)
+        val r = tool("tap", args, shown, on)
+        ending(r)
         screen = r.screen ?: on
     }
+
+    /** A row of [s] whose label is [text] itself (a suggestion), not one that only holds it. */
+    private fun exact(s: CompressedScreen, sel: Selector, text: String): Int? =
+        SkillMatch.candidates(s, sel).firstOrNull { i -> listOfNotNull(s.fullLabels[i], s.elements[i]?.text, s.elements[i]?.contentDescription).any { SkillMatch.words(text, listOf(it)) == 100 } }
 
     private suspend fun FlowCollector<AgentEvent>.scrollUntil(find: Selector, direction: String, max: Int, shown: String) {
         if (screen == null) look()
@@ -221,26 +257,35 @@ internal class SkillEngine(
     // ---- helpers -----------------------------------------------------------------------------------------------------
 
     /** [find] on the latest screen; read when there is none, and looked at [looks] more times when it is not there yet. */
-    private suspend fun FlowCollector<AgentEvent>.locate(find: Selector, looks: Int = LOOKS): Int? {
+    private suspend fun FlowCollector<AgentEvent>.locate(find: Selector, looks: Int = LOOKS): Int? = locateBy(looks) { s -> SkillMatch.find(s, find) }
+
+    /** As [locate], with any rule [pick] for the element. */
+    private suspend fun FlowCollector<AgentEvent>.locateBy(looks: Int = LOOKS, pick: (CompressedScreen) -> Int?): Int? {
         if (screen == null) look()
         refuseBank()
-        screen?.let { s -> SkillMatch.find(s, find)?.let { return it } }
+        screen?.let { s -> pick(s)?.let { return it } }
         repeat(looks) {
             look()
             refuseBank()
-            screen?.let { s -> SkillMatch.find(s, find)?.let { return it } }
+            screen?.let { s -> pick(s)?.let { return it } }
         }
         return null
     }
 
     private suspend fun FlowCollector<AgentEvent>.check(expect: Expect) {
-        var miss = SkillMatch.miss(screen, expect) ?: return
-        repeat(LOOKS) {
+        var miss = missing(expect) ?: return
+        // Playback takes longer to start than a screen to draw.
+        repeat(if (expect.playing) PLAY_LOOKS else LOOKS) {
             look()
-            miss = SkillMatch.miss(screen, expect) ?: return
+            miss = missing(expect) ?: return
         }
+        if (miss == NOT_PLAYING) throw Stop(Why.EXPECT, tr("the video did not start playing", "동영상이 재생되지 않았어요"))
         throw Stop(Why.EXPECT, tr("the screen after it is not the expected one ($miss)", "그 뒤 화면이 예상과 달라요 ($miss)"))
     }
+
+    /** What of [expect] does not hold now: the screen's part ([SkillMatch.miss]), then the playback (K67). */
+    private fun missing(expect: Expect): String? =
+        SkillMatch.miss(screen, expect) ?: if (expect.playing && !executor.playingOrInCall()) NOT_PLAYING else null
 
     /** A short wait for the app, then the screen read again. */
     private suspend fun FlowCollector<AgentEvent>.look() {
@@ -295,6 +340,13 @@ internal class SkillEngine(
         /** The parameter a step after open_app may name: the opened app's package. */
         const val APP_PACKAGE = "app_package"
         const val LOOK_WAIT_MS = 700
+
+        /** K67: looks for playback to start after a tap on a video. */
+        const val PLAY_LOOKS = 5
+        private const val NOT_PLAYING = "nothing is playing"
+
+        /** K67: the button that starts a typed search («Поиск» right of TikTok's field). */
+        val SEARCH_GO = listOf("Поиск", "Search", "Найти", "Искать", "검색")
 
         private val TRACE: java.util.logging.Logger = java.util.logging.Logger.getLogger("PU_TRACE")
         private val TRACE_ON: Boolean get() = com.phoneuse.BuildConfig.PU_TRACE

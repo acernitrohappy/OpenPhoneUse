@@ -32,6 +32,8 @@ internal class SkillPath(
         val ask = SkillPhrases.parse(message) ?: return null
         // The quick commands keep their own phrases (K43–K56): a built-in path only where none of them applies.
         if (ask.isBuiltin() && (QuickIntent.parse(message).let { it != null && it !is QuickIntent.OpenApp } || QuickIntent.compound(message) != null)) return null
+        // K67: a web search, the map around, a reply from a notification, a document read: the system's own ways.
+        if (ask.isSystem()) return with(AnyAppPath(executor, evidence, book, lookWaitMs)) { perform(ask) }
         if (!has("open_app") && ask.isBuiltin()) return null
         return when (ask) {
             is SkillPhrases.Ask.Save -> save(ask.title)
@@ -41,10 +43,16 @@ internal class SkillPath(
             is SkillPhrases.Ask.Settings -> run(SkillBook.Builtin.settings, mapOf("section" to ask.section), tr("Opened in settings: «${ask.section}».", "설정에서 열었어요: «${ask.section}»."))
             is SkillPhrases.Ask.WhatsAppChat -> whatsApp(ask)
             is SkillPhrases.Ask.AppSearch -> search(ask)
+            else -> null
         }
     }
 
-    private fun SkillPhrases.Ask.isBuiltin() = this is SkillPhrases.Ask.Settings || this is SkillPhrases.Ask.WhatsAppChat || this is SkillPhrases.Ask.AppSearch
+    private fun SkillPhrases.Ask.isBuiltin() =
+        this is SkillPhrases.Ask.Settings || this is SkillPhrases.Ask.WhatsAppChat || this is SkillPhrases.Ask.AppSearch || isSystem()
+
+    private fun SkillPhrases.Ask.isSystem() =
+        this is SkillPhrases.Ask.WebSearch || this is SkillPhrases.Ask.Nearby || this is SkillPhrases.Ask.Reply ||
+            this == SkillPhrases.Ask.ReadDocument || this == SkillPhrases.Ask.ReadMore
 
     private fun has(tool: String): Boolean = tool !in executor.unavailable && executor.specs.any { it.name == tool }
 
@@ -115,14 +123,27 @@ internal class SkillPath(
         // «найди в ютубе котиков»: the app is the first word, or the first two («в гугл картах кафе»).
         for (n in 1..2) {
             val (app, query) = SkillPhrases.split(ask.words, n) ?: continue
-            val one = (QuickApps.resolve(QuickIntent.OpenApp(app, settings = SkillEngine.isSettings(app)), apps) as? QuickApps.Found.One)?.app ?: continue
+            val name = SkillPhrases.spokenApp(app)
+            val one = (QuickApps.resolve(QuickIntent.OpenApp(name, settings = SkillEngine.isSettings(name)), apps) as? QuickApps.Found.One)?.app ?: continue
             if (BankAppPolicy.isBlocked(one.packageName, one.label)) return null
             // A messenger's search is a chat search: its own path (and its guard) is the model's.
             if (MessengerGuard.App.entries.any { it.owns(one.packageName) }) return null
-            return run(
+            // K67 «… и включи»: in YouTube the first video is played and the playback checked.
+            if (ask.play && one.packageName in VIDEO_APPS) {
+                return run(
+                    SkillBook.Builtin.videoPlay, mapOf("app" to one.packageName, "query" to query),
+                    tr("Playing the first video for «$query» in «${one.label}».", "«${one.label}»에서 «$query» 첫 동영상을 재생하고 있어요."),
+                )
+            }
+            val found = run(
                 SkillBook.Builtin.appSearch, mapOf("app" to one.packageName, "query" to query),
                 tr("Searched «$query» in «${one.label}»: the results are on the screen.", "«${one.label}»에서 «$query»을(를) 검색했어요. 결과가 화면에 있어요."),
             )
+            // «… и включи» elsewhere: found, and said plainly that nothing was played.
+            if (ask.play && found?.status == TaskStatus.COMPLETED) {
+                return found.copy(summary = found.summary + " " + tr("I play the first video only in YouTube for now: choose one on the screen.", "첫 동영상 재생은 아직 YouTube에서만 해요. 화면에서 골라 주세요."))
+            }
+            return found
         }
         return null
     }
@@ -144,6 +165,9 @@ internal class SkillPath(
     private fun failed(why: String) = AgentEvent.Finished("", false, TaskStatus.FAILED, why)
 
     companion object {
+        /** K67: the apps whose first search result is a video the skill plays («найди в ютубе … и включи»). */
+        val VIDEO_APPS = setOf("com.google.android.youtube", "app.revanced.android.youtube")
+
         /** «Навык «…» не прошёл на шаге 3 из 4: «Поиск» не найден. Дальше ничего не делал.» */
         fun stopNote(title: String, out: SkillEngine.Outcome): String = tr(
             "The skill «$title» stopped at step ${out.failedAt} of ${out.total}: ${out.detail}. Nothing more was done.",
