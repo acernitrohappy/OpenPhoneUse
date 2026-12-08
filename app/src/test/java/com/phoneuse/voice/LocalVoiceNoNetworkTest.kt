@@ -21,6 +21,9 @@ class LocalVoiceNoNetworkTest {
         // GOLOS K41: the second pass keeps the phrase's audio in memory only.
         "SecondPass.kt",
         "RecognitionMode.kt",
+        // GOLOS K77: the microphone's way to a phrase, shared with S9, and its sherpa-onnx stream.
+        "PhrasePipeline.kt",
+        "SherpaStream.kt",
     )
 
     private val network = listOf(

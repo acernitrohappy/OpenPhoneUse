@@ -14,8 +14,47 @@ object SherpaAudio {
     /** Silence fed after a manual stop so the model's last frames are decoded. */
     const val TAIL_PADDING = SAMPLE_RATE * 3 / 10
 
+    /**
+     * GOLOS K77: the microphone's own buffer, 2 s (it was 0.4 s). While the first pass decodes the pre-roll ([PreRoll],
+     * seconds of audio at once on a slow first load) nobody reads the microphone; a buffer shorter than that decode lost
+     * the words said meanwhile.
+     */
+    const val MIC_BUFFER_BYTES = SAMPLE_RATE * 2 * 2
+
     /** A session longer than this ends as if the speaker had paused (the recognizer's own rule stops at 20 s). */
     const val MAX_SESSION_MS = 60_000L
+
+    /**
+     * GOLOS K77: [samples] at [from] Hz as [to] Hz (S9: the local voice speaks at its own rate, the recognizers hear
+     * 16 kHz). A windowed-sinc low-pass at the lower rate's Nyquist, so going down does not alias. Pure.
+     */
+    fun resample(samples: FloatArray, from: Int, to: Int): FloatArray {
+        require(from > 0 && to > 0) { "rates must be positive" }
+        if (from == to || samples.isEmpty()) return samples.copyOf()
+        val ratio = to.toDouble() / from
+        val cutoff = minOf(1.0, ratio) * 0.95
+        val halfWidth = (RESAMPLE_TAPS / cutoff).toInt()
+        val n = (samples.size * ratio).toLong().toInt()
+        return FloatArray(n) { i ->
+            val center = i / ratio
+            val first = maxOf(0, kotlin.math.ceil(center - halfWidth).toInt())
+            val last = minOf(samples.size - 1, kotlin.math.floor(center + halfWidth).toInt())
+            var sum = 0.0
+            var weights = 0.0
+            for (j in first..last) {
+                val x = j - center
+                val sinc = if (x == 0.0) 1.0 else kotlin.math.sin(Math.PI * x * cutoff) / (Math.PI * x * cutoff)
+                val window = 0.5 + 0.5 * kotlin.math.cos(Math.PI * x / (halfWidth + 1))
+                val w = sinc * window
+                sum += samples[j] * w
+                weights += w
+            }
+            if (weights == 0.0) 0f else (sum / weights).toFloat()
+        }
+    }
+
+    /** Zero crossings of the resampler's sinc on each side. */
+    private const val RESAMPLE_TAPS = 12
 
     /** 16-bit PCM to floats in -1..1. */
     fun toFloat(pcm: ShortArray, n: Int): FloatArray = FloatArray(n) { pcm[it] / 32768f }

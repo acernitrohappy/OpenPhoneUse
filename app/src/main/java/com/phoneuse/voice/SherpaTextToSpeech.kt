@@ -175,12 +175,12 @@ class SherpaTextToSpeech(
         runCatching { Log.w(TAG, message, t) }
     }
 
-    private companion object {
-        const val TAG = "SherpaTextToSpeech"
+    companion object {
+        private const val TAG = "SherpaTextToSpeech"
 
-        /** The voice style in voice.bin (Supertonic 3 has 10). */
+        /** The voice style in voice.bin (Supertonic 3 has 10); S9 (K77) speaks its test phrases with the same one. */
         const val VOICE = 0
-        const val DRAIN_POLL_MS = 20L
-        const val DRAIN_SLACK_MS = 2_000L
+        private const val DRAIN_POLL_MS = 20L
+        private const val DRAIN_SLACK_MS = 2_000L
     }
 }

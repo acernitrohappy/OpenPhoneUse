@@ -211,6 +211,9 @@ fun SelfCheckScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 // K62: S8, the sandbox task with the model and with code, and the model's first token.
                 PuButton(SelfCheckText.speed, { SelfCheckSession.startSpeed(context) }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
                 Text(SelfCheckText.speedSub, fontSize = 12.sp, color = c.textSub)
+                // K77: S9 alone, the local recognition on recordings the local voice makes in memory.
+                PuButton(SelfCheckText.voice, { SelfCheckSession.start(context, voiceOnly = true) }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
+                Text(SelfCheckText.voiceSub, fontSize = 12.sp, color = c.textSub)
             }
             ui.note?.let {
                 Text(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp, color = c.text2)

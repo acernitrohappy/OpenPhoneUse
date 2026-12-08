@@ -120,8 +120,9 @@ object SelfCheckSession {
      * [cpuModel] (K51, «S5 на процессоре»): only S5, on the CPU without vision, to compare with the usual engine.
      * [visionModel] (K53, «S5 со зрением»): only S5, on the GPU with vision, the model reading a synthetic picture of the
      * whole screen; the step journal names it, so a crash on the picture is told at the next opening.
+     * [voiceOnly] (K77, «S9 Голос»): only S9, the local recognition on recordings the local voice makes in memory.
      */
-    fun start(context: Context, cpuModel: Boolean = false, visionModel: Boolean = false) {
+    fun start(context: Context, cpuModel: Boolean = false, visionModel: Boolean = false, voiceOnly: Boolean = false) {
         val app = context.applicationContext
         if (job?.isActive == true) return
         // The model and the screen are the task's: one at a time.
@@ -134,7 +135,11 @@ object SelfCheckSession {
         _state.value = SelfCheckUi(running = true, report = null, note = null)
         val vision = visionModel && !cpuModel
         val check = create(app, cpuModel, vision)
-        val scenarios = if (cpuModel || vision) listOf(Scenario.MODEL) else Scenario.entries
+        val scenarios = when {
+            cpuModel || vision -> listOf(Scenario.MODEL)
+            voiceOnly -> listOf(Scenario.VOICE)
+            else -> Scenario.entries
+        }
         job = scope.launch {
             val overlay = OverlaySession(onStop = { stop() }, onSteer = { false })
             val results = ArrayList<ScenarioResult>()
@@ -310,6 +315,8 @@ object SelfCheckSession {
         windows = { windows() },
         // S7 (K57): the message journal's counts of the last day.
         messages = { com.phoneuse.digest.JournalHealth.read(com.phoneuse.digest.AndroidJournalSource(app), System.currentTimeMillis()) },
+        // S9 (K77): the local voice's recordings heard by the local recognizer, in memory; skipped without the models.
+        voice = { com.phoneuse.diagnostics.AndroidVoiceLoopback.run(app) },
     )
 
     // ---- the parts -------------------------------------------------------------------------------------------------

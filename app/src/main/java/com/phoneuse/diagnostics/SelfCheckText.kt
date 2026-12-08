@@ -40,6 +40,13 @@ object SelfCheckText {
             "The sandbox task with the model at every step and with code without the model; the model's first token and tokens per second. Nothing on the phone is touched.",
             "샌드박스 작업을 단계마다 모델로, 그리고 모델 없는 코드로 해 보고 모델의 첫 토큰과 초당 토큰을 재요. 휴대폰은 건드리지 않아요.",
         )
+    /** GOLOS K77: «S9 Голос», the local recognition on recordings the local voice makes in memory. */
+    val voice: String get() = tr("S9 Voice", "S9 음성")
+    val voiceSub: String
+        get() = tr(
+            "The local voice says test phrases into memory and the local recognizer hears them the microphone's way: what was lost at the beginning or the end, and which way is more accurate. The microphone and the speaker are not used; nothing is saved.",
+            "로컬 음성이 시험 문장을 메모리에 말하고 로컬 인식기가 마이크와 같은 방식으로 들어요: 앞이나 끝에서 무엇이 빠졌는지, 어느 방식이 더 정확한지 봐요. 마이크와 스피커는 쓰지 않고 아무것도 저장하지 않아요.",
+        )
     val visionModel: String get() = tr("S5 with vision", "S5 비전으로")
     val visionModelSub: String
         get() = tr(

@@ -161,21 +161,24 @@ class VoiceEngines(
 
         /** GigaAM through sherpa-onnx (SherpaModels), within [SecondPass.BUDGET_MS]. */
         fun sherpaSecondPass(model: RefinerModel, onBroken: () -> Unit): SecondPass = SecondPass(
-            load = {
-                val recognizer = SherpaModels.refiner(model)
-                SecondPass.PhraseRecognizer { samples, rate ->
-                    val stream = recognizer.createStream()
-                    try {
-                        stream.acceptWaveform(samples, rate)
-                        recognizer.decode(stream)
-                        recognizer.getResult(stream).text
-                    } finally {
-                        stream.release()
-                    }
-                }
-            },
+            load = { sherpaPhraseRecognizer(model) },
             onBroken = onBroken,
         )
+
+        /** GigaAM through sherpa-onnx over a whole phrase: the second pass's recognizer (K41), and S9's «second pass only» (K77). */
+        fun sherpaPhraseRecognizer(model: RefinerModel): SecondPass.PhraseRecognizer {
+            val recognizer = SherpaModels.refiner(model)
+            return SecondPass.PhraseRecognizer { samples, rate ->
+                val stream = recognizer.createStream()
+                try {
+                    stream.acceptWaveform(samples, rate)
+                    recognizer.decode(stream)
+                    recognizer.getResult(stream).text
+                } finally {
+                    stream.release()
+                }
+            }
+        }
 
         /** Whether Android's on-device recognizer is there (API 31+ and SpeechRecognizer says so). */
         fun onDeviceAvailable(context: Context): Boolean =

@@ -12,7 +12,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
-import com.k2fsa.sherpa.onnx.OnlineStream
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
@@ -30,6 +29,10 @@ import java.util.concurrent.FutureTask
  * Voice → Recognition allows it), the phrase's audio is also kept in memory ([PhraseAudio]) and, once the phrase has
  * ended, heard again by it ([SecondPass]); its text is the result, or this model's own when the second pass is not
  * there in time. The partial text on screen is always this model's, so the answer to speaking stays instant.
+ *
+ * GOLOS K77: from the samples to the phrase's text is [PhrasePipeline], the same way the self-check's S9 runs its
+ * recordings through; here its feed is the microphone and its clock the wall clock. A stop (the held mic let go,
+ * «Готово») now hears [PhrasePipeline.STOP_TAIL_SAMPLES] more before it ends, and the microphone's buffer is 2 s.
  */
 class SherpaSpeechToText internal constructor(
     private val micAllowed: () -> Boolean,
@@ -176,7 +179,10 @@ class SherpaSpeechToText internal constructor(
         null
     }
 
-    /** The phrase: [early] audio and then the microphone through the model (and the second pass), then the result. */
+    /**
+     * The phrase: [early] audio and then the microphone through the model (and the second pass), then the result.
+     * GOLOS K77: the way itself is [PhrasePipeline], the same one S9 runs its recordings through.
+     */
     private fun recognize(
         id: Int,
         languageTag: String,
@@ -189,39 +195,25 @@ class SherpaSpeechToText internal constructor(
         // GOLOS K41: the second pass starts loading now, so it is ready when the phrase ends.
         val pass = runCatching { secondPass(languageTag) }.getOrNull()?.also { it.prepare() }
         val audio = pass?.let { PhraseAudio() }
-        val stream = recognizer.createStream()
+        val stream = SherpaStream(recognizer)
         try {
-            val outcome = hear(id, recognizer, stream, record, listener, audio, options, early)
+            val heard = PhrasePipeline.hear(stream, microphone(id, record, listener), options, Session(id, listener), { SystemClock.elapsedRealtime() }, audio, early)
             runCatching { record.stop() }
-            if (outcome == Outcome.CANCELLED || id != session) return
-            if (outcome == Outcome.FAILED) {
+            if (heard.outcome == PhrasePipeline.Outcome.CANCELLED || id != session) return
+            if (heard.outcome == PhrasePipeline.Outcome.FAILED) {
                 post(id) { listener.onError(VoiceError.AUDIO) }
                 return
             }
             post(id) { listener.onEndOfSpeech() }
-            // Decode what is still buffered, then say the result.
-            stream.acceptWaveform(FloatArray(SherpaAudio.TAIL_PADDING), SherpaAudio.SAMPLE_RATE)
-            stream.inputFinished()
-            while (recognizer.isReady(stream)) recognizer.decode(stream)
-            val streamed = recognizer.getResult(stream).text.trim()
-            // Nothing streamed: nothing was said, and the second pass is not asked to find words in the noise.
-            var refinedWords: Int? = null
-            var taken: SecondPass.Source? = null
-            val text = if (pass != null && audio != null && streamed.isNotEmpty() && id == session) {
-                val t0 = SystemClock.elapsedRealtime()
-                val refined = pass.refine(audio, streamed)
-                // For the check on the phone (K41): which text was taken and how long the user waited; never the words.
-                runCatching { Log.i(TAG, "second pass: ${refined.source} after ${SystemClock.elapsedRealtime() - t0} ms, ${audio.sampleCount / 16} ms of speech") }
-                taken = refined.source
-                refinedWords = VoiceTrace.words(refined.text)
-                refined.text
-            } else {
-                streamed
-            }
+            val t0 = SystemClock.elapsedRealtime()
+            val phrase = PhrasePipeline.finish(stream, pass, audio) { id != session }
+            // For the check on the phone (K41): which text was taken and how long the user waited; never the words.
+            if (phrase.taken != null) runCatching { Log.i(TAG, "second pass: ${phrase.taken} after ${SystemClock.elapsedRealtime() - t0} ms, ${(audio?.sampleCount ?: 0) / 16} ms of speech") }
             // K76: the self-check shows the counts of the last phrases (S3), never their words.
-            if (streamed.isNotEmpty()) runCatching {
-                VoiceTrace.add(VoiceTrace.Phrase(lastSpeechMs, VoiceTrace.words(streamed), refinedWords, taken, lastEnd, options.hold))
+            if (phrase.streamed.isNotEmpty()) runCatching {
+                VoiceTrace.add(VoiceTrace.Phrase(heard.speechMs, VoiceTrace.words(phrase.streamed), phrase.secondWords, phrase.taken, heard.end, options.hold))
             }
+            val text = phrase.text
             post(id) { listener.onResults(listOfNotNull(text.takeIf { it.isNotEmpty() })) }
         } catch (t: Throwable) {
             warn("local speech recognition failed", t)
@@ -231,72 +223,27 @@ class SherpaSpeechToText internal constructor(
         }
     }
 
-    private enum class Outcome { ENDED, CANCELLED, FAILED }
+    /** The session [id] as [PhrasePipeline] asks about it: a cancel, a stop, the first words and the partial text. */
+    private inner class Session(private val id: Int, private val listener: SpeechToText.Listener) : PhrasePipeline.Session {
+        override fun cancelled(): Boolean = id != session
+        override fun stopAsked(): Boolean = stopping == id
+        override fun onBeginningOfSpeech() = post(id) { listener.onBeginningOfSpeech() }
+        override fun onPartial(text: String) = post(id) { listener.onPartial(text) }
+    }
 
-    /** K76: how long the last phrase was heard and why listening ended (for [VoiceTrace]). */
-    @Volatile private var lastSpeechMs = 0L
-    @Volatile private var lastEnd = VoiceTrace.End.STOPPED
-
-    /**
-     * Feeds [early] (the pre-roll) and then the microphone to the model until the phrase ends
-     * ([ListenTuning.sherpaEnded]: the model's endpoint and the chosen pause), a stop or a cancel.
-     */
-    private fun hear(
-        id: Int,
-        recognizer: OnlineRecognizer,
-        stream: OnlineStream,
-        record: AudioRecord,
-        listener: SpeechToText.Listener,
-        audio: PhraseAudio?,
-        options: ListenOptions,
-        early: FloatArray,
-    ): Outcome {
+    /** The microphone as [PhrasePipeline]'s feed: 100 ms reads, each one's level shown. */
+    private fun microphone(id: Int, record: AudioRecord, listener: SpeechToText.Listener): PhrasePipeline.Feed {
         val pcm = ShortArray(SherpaAudio.CHUNK)
-        val started = SystemClock.elapsedRealtime()
-        lastSpeechMs = 0
-        lastEnd = VoiceTrace.End.STOPPED
-        var shown = ""
-        var changed = started
-        var speech = false
-        var pending: FloatArray? = early.takeIf { it.isNotEmpty() }
-        while (true) {
-            if (id != session) return Outcome.CANCELLED
-            val samples = pending ?: run {
-                if (stopping == id) {
-                    lastEnd = if (options.hold) VoiceTrace.End.RELEASED else VoiceTrace.End.STOPPED
-                    return Outcome.ENDED
-                }
-                val n = record.read(pcm, 0, pcm.size)
-                if (n < 0) return Outcome.FAILED
-                if (n == 0) return@run null
-                SherpaAudio.toFloat(pcm, n).also { s ->
+        return PhrasePipeline.Feed {
+            val n = record.read(pcm, 0, pcm.size)
+            when {
+                n < 0 -> PhrasePipeline.Read.Failed
+                n == 0 -> PhrasePipeline.Read.Empty
+                else -> SherpaAudio.toFloat(pcm, n).let { s ->
                     val level = SherpaAudio.levelDb(s)
                     post(id) { listener.onLevel(level) }
+                    PhrasePipeline.Read.Samples(s)
                 }
-            } ?: continue
-            pending = null
-            stream.acceptWaveform(samples, SherpaAudio.SAMPLE_RATE)
-            audio?.append(samples)
-            while (recognizer.isReady(stream)) recognizer.decode(stream)
-            val text = recognizer.getResult(stream).text.trim()
-            val now = SystemClock.elapsedRealtime()
-            if (text != shown && text.isNotEmpty()) {
-                shown = text
-                changed = now
-                if (!speech) {
-                    speech = true
-                    post(id) { listener.onBeginningOfSpeech() }
-                }
-                post(id) { listener.onPartial(text) }
-            }
-            lastSpeechMs = now - started
-            if (ListenTuning.sherpaEnded(recognizer.isEndpoint(stream), now - started, now - changed, speech, options)) {
-                lastEnd = VoiceTrace.End.PAUSE
-                return Outcome.ENDED
-            }
-            if (now - started > SherpaAudio.MAX_SESSION_MS) {
-                lastEnd = VoiceTrace.End.TOO_LONG
-                return Outcome.ENDED
             }
         }
     }
@@ -311,7 +258,7 @@ class SherpaSpeechToText internal constructor(
                 SherpaAudio.SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(min, SherpaAudio.CHUNK * 2 * 4),
+                maxOf(min, SherpaAudio.MIC_BUFFER_BYTES),
             )
         } catch (e: RuntimeException) {
             warn("microphone could not be opened", e)

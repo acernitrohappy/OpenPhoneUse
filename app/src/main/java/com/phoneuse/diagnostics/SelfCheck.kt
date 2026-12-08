@@ -31,13 +31,13 @@ data class AccessState(
 data class JournalEntry(val at: Long, val kind: String, val where: String, val error: String, val stack: String = "")
 
 /**
- * GOLOS K49 «Самопроверка»: the scenarios S1–S7 run one after another on the phone, each with its own time and
+ * GOLOS K49 «Самопроверка»: the scenarios S1–S7 (and S9, K77) run one after another on the phone, each with its own time and
  * failure; a scenario that fails is written down and the next one runs. The parts come in as functions (the real
  * ones in app/AndroidSelfCheck), so the order, the checks and the report are tested without Android.
  *
  * Nothing here sends, types into a message field, changes a setting or removes anything: S2 opens the system
  * Settings and reads them, S3 only parses phrases, S4 is [TelegramDryRun], S5 runs the local model against a sandbox
- * phone ([ModelSandbox]), S6 reads the app's own journal.
+ * phone ([ModelSandbox]), S6 reads the app's own journal, S9 hears recordings made in memory ([VoiceLoopback]).
  */
 class SelfCheck(
     private val appVersion: String,
@@ -52,6 +52,8 @@ class SelfCheck(
     private val windows: (suspend () -> List<WindowLine>?)? = null,
     /** S7 (K57): the message journal's counts of the last day, or null where there is none (skipped). */
     private val messages: (suspend () -> com.phoneuse.digest.JournalHealth)? = null,
+    /** S9 (K77): the local recognition on the local voice's recordings ([VoiceLoopback]), or null where there is none (skipped). */
+    private val voice: (suspend () -> ScenarioResult)? = null,
     private val pause: suspend (Long) -> Unit = { delay(it) },
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val wallClock: () -> Long = System::currentTimeMillis,
@@ -106,6 +108,8 @@ class SelfCheck(
         Scenario.JOURNAL -> timed(s, started, journalLines(journal()))
         Scenario.MESSAGES -> messages?.invoke()?.let { timed(s, started, messageLines(it)) }
             ?: ScenarioResult(s, CheckMark.SKIP, clock() - started, tr("No message journal here: skipped", "메시지 기록이 없어 건너뛰었어요"))
+        Scenario.VOICE -> voice?.invoke()?.copy(ms = clock() - started)
+            ?: ScenarioResult(s, CheckMark.SKIP, clock() - started, tr("No local voice models: skipped", "로컬 음성 모델이 없어 건너뛰었어요"))
     }
 
     private fun timed(s: Scenario, started: Long, body: Pair<String, List<CheckLine>>): ScenarioResult {
