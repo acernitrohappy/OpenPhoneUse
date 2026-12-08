@@ -40,6 +40,14 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+# Windows: through a pipe (PowerShell's Out-Host) Python writes in the console's legacy code page (cp1252/«charmap»),
+# and one «→» or Cyrillic letter stops the bridge (error 3). Always UTF-8, never a crash over a character.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 VERSION = "1"
 DEFAULT_PORT = 11500
 DEFAULT_MODEL = "qwen3:8b"

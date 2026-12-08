@@ -117,6 +117,9 @@ function Test-Port([string]$ip, [int]$p) {
 }
 
 function Bridge([string[]]$arguments) {
+    $env:PYTHONIOENCODING = "utf-8"
+    $env:PYTHONUTF8 = "1"
+    try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
     $python = (Get-Content (Join-Path $AppDir "python.txt") -ErrorAction Stop | Select-Object -First 1).Trim()
     # Out-Host: the bridge's lines go to the window, only the exit code is the function's result.
     & $python (Join-Path $AppDir "golos_bridge.py") --config-dir $ConfigDir @arguments | Out-Host
