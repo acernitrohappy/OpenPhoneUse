@@ -23,6 +23,9 @@ class SkillBook(private val store: SkillStore? = null) {
     /** The last run_plan that passed every step, for «запомни как навык …»; never written by itself. */
     @Volatile var lastPlan: Skill? = null
 
+    /** K67: the parts of the document being read that are not said yet («читай дальше»); memory only. */
+    @Volatile var reading: List<String> = emptyList()
+
     fun saved(): List<Skill> = store?.all().orEmpty()
 
     fun builtins(): List<Skill> = Builtin.all()
@@ -53,6 +56,7 @@ class SkillBook(private val store: SkillStore? = null) {
         const val SETTINGS = "settings_section"
         const val WHATSAPP_CHAT = "whatsapp_chat"
         const val TELEGRAM_SELF = "telegram_self"
+        const val VIDEO_PLAY = "video_play"
 
         private val SEARCH_NAMES = listOf("Поиск", "Search", "Искать", "Найти", "Поиск в приложении")
         private val SEARCH_IDS = listOf("search", "search_button", "menu_search", "action_search", "search_bar", "search_box", "menuitem_search")
@@ -67,9 +71,37 @@ class SkillBook(private val store: SkillStore? = null) {
             listOf(
                 SkillStep.OpenApp("{app}"),
                 searchButton,
-                SkillStep.Type(Selector(role = Selector.Role.FIELD), "{query}", submit = true, expect = Expect(app = listOf("{app_package}"))),
+                searchType,
             ),
             listOf("app", "query"), builtin = true, id = APP_SEARCH,
+        )
+
+        /**
+         * K67: the query typed into the search field only (never a message field), started by Enter where that is a
+         * search's, else by its suggestion or the search button ([SkillStep.Type.search]).
+         */
+        private val searchType: SkillStep.Type
+            get() = SkillStep.Type(Selector(role = Selector.Role.FIELD), "{query}", submit = true, expect = Expect(app = listOf("{app_package}")), search = true)
+
+        /** A video in YouTube's results: its row's description names the length and the views («… 10 минут … просмотров»). */
+        private val VIDEO_ROW = Selector(
+            desc = listOf("воспроизвести видео", "play video", "просмотров", "просмотра", "views", "минут", "минуты", "minutes", "секунд", "seconds"),
+            role = Selector.Role.ROW,
+        )
+
+        /**
+         * K67 «Найди в ютубе <что> и включи»: the search, then the first video of the results, checked by the phone's
+         * playback (not by the screen alone). Nothing is liked, subscribed to or written. Params: app, query.
+         */
+        val videoPlay = Skill(
+            VIDEO_PLAY,
+            listOf(
+                SkillStep.OpenApp("{app}"),
+                searchButton,
+                searchType,
+                SkillStep.Tap(VIDEO_ROW, expect = Expect(app = listOf("{app_package}"), playing = true)),
+            ),
+            listOf("app", "query"), builtin = true, id = VIDEO_PLAY,
         )
 
         /** «Найди в настройках <раздел>»: the settings' own search, then the result of that name. Param: section. */
@@ -131,7 +163,7 @@ class SkillBook(private val store: SkillStore? = null) {
             listOf("text"), builtin = true, id = TELEGRAM_SELF,
         )
 
-        fun all(): List<Skill> = listOf(appSearch, settings, whatsAppChat, telegramSelf)
+        fun all(): List<Skill> = listOf(appSearch, settings, whatsAppChat, telegramSelf, videoPlay)
 
         /** The title of a built-in skill for the user. */
         fun shown(id: String): String = when (id) {
@@ -139,6 +171,7 @@ class SkillBook(private val store: SkillStore? = null) {
             SETTINGS -> tr("settings section", "설정 항목")
             WHATSAPP_CHAT -> tr("WhatsApp chat", "왓츠앱 채팅")
             TELEGRAM_SELF -> tr("note to Saved Messages", "저장된 메시지에 메모")
+            VIDEO_PLAY -> tr("find and play a video", "동영상 찾아 재생")
             else -> id
         }
 

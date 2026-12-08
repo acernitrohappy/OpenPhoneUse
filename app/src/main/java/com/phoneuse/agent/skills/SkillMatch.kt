@@ -93,6 +93,27 @@ object SkillMatch {
         return best
     }
 
+    /**
+     * K67: whether the field [i] reads as a search field: its hint, description, id or label holds a search word
+     * («Поиск», «Search», «Искать»); a message field («Сообщение», «Message») never does.
+     */
+    fun searchy(screen: CompressedScreen, i: Int, n: UiNode): Boolean =
+        listOfNotNull(n.hint, n.contentDescription, n.viewId?.substringAfterLast('/'), screen.fullLabels[i])
+            .map(::norm).any { name -> SEARCH_WORDS.any { it in name } }
+
+    /**
+     * K67: whether the executor takes Enter in [n] as a search's, with no send card: the same marks it reads
+     * (ToolExecutor.isSearchField: "search", "query", "검색", "찾기" in the description, hint, view id or class). A field
+     * that reads as a search only in Russian («Поиск» with an id like "fsz") would ask «Ввести и отправить» there; the
+     * skill sends such a query by its suggestion or the search button instead (SkillEngine), never by weakening the card.
+     */
+    fun quietSubmit(n: UiNode): Boolean {
+        val hay = listOfNotNull(n.contentDescription, n.hint, n.viewId, n.className).joinToString(" ").lowercase()
+        return QUIET_SUBMIT.any { it in hay }
+    }
+
+    private val QUIET_SUBMIT = listOf("검색", "찾기", "search", "query")
+
     /** Whether [expect] holds on [screen]; null when it does, else what is missing (for the user and the model). */
     fun miss(screen: CompressedScreen?, expect: Expect): String? {
         if (screen == null) return "no screen"

@@ -282,7 +282,8 @@ internal class QuickPath(
         if (intent.number) return dial(intent.who, intent.who)
         var hits: List<Pair<String, List<String>>> = emptyList()
         var asked = intent.who
-        for (form in QuickParser.nameForms(intent.who)) {
+        // K67: «мамочке» finds «Мама», «маме» finds «Мамочка»: a family word's other names after its own forms.
+        for (form in (QuickParser.nameForms(intent.who) + com.phoneuse.agent.skills.KinNames.alternates(intent.who)).distinct()) {
             val r = tool("find_contact", buildJsonObject { put("name", form) }, null)
             val out = r.output.trim()
             if (out.startsWith("ERROR: LOCKED") || out.startsWith("LOCKED")) return failed(LOCKED)

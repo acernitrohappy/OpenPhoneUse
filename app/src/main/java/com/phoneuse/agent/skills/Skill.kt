@@ -99,6 +99,8 @@ data class Expect(
     val has: Selector? = null,
     /** An element that must be gone. */
     val gone: Selector? = null,
+    /** K67: sound or video must be playing (the phone's media state, not the screen): «включи» checked, not assumed. */
+    val playing: Boolean = false,
 ) {
     fun with(params: Map<String, String>): Expect = copy(app = app.map { fill(it, params) }, has = has?.with(params), gone = gone?.with(params))
 }
@@ -112,8 +114,20 @@ sealed interface SkillStep {
     /** Taps the element [find]; [optional]: not there is not a failure (a dialog that may or may not come up). */
     data class Tap(val find: Selector, val optional: Boolean = false, override val expect: Expect? = null) : SkillStep
 
-    /** Types [text] into the field [find] (any text field when it says nothing); [submit] presses Enter after it. */
-    data class Type(val find: Selector, val text: String, val submit: Boolean = false, override val expect: Expect? = null) : SkillStep
+    /**
+     * Types [text] into the field [find] (any text field when it says nothing); [submit] presses Enter after it.
+     * K67 [search]: the field must be a search field (its hint, description or id reads as a search, or it is the one
+     * the search button focused), never a message field; and when the executor would not take its Enter as a search's
+     * (a Russian «Поиск» field without "search" in its id asks on a send card), the query is sent by its own suggestion
+     * row or the search button instead of Enter ([SkillEngine]).
+     */
+    data class Type(
+        val find: Selector,
+        val text: String,
+        val submit: Boolean = false,
+        override val expect: Expect? = null,
+        val search: Boolean = false,
+    ) : SkillStep
 
     /** Scrolls [direction] until [find] is on the screen, at most [max] times. */
     data class ScrollUntil(val find: Selector, val direction: String = "down", val max: Int = 6, override val expect: Expect? = null) : SkillStep
@@ -170,7 +184,7 @@ object SkillJson {
             "type", "type_text" -> SkillStep.Type(
                 selector(o["find"] ?: o["field"]) ?: Selector(role = Selector.Role.FIELD),
                 str(o, "text") ?: throw Bad("step $n: type needs \"text\""),
-                bool(o, "submit") == true, expect,
+                bool(o, "submit") == true, expect, bool(o, "search") == true,
             )
             "scroll_until", "scroll" -> SkillStep.ScrollUntil(
                 selector(o["find"] ?: o["until"]) ?: throw Bad("step $n: scroll_until needs \"find\""),
@@ -180,13 +194,18 @@ object SkillJson {
             "back" -> SkillStep.Back(expect)
             "expect", "check" -> SkillStep.Check(expect ?: expect(o))
             else -> throw Bad("step $n: unknown \"do\": $kind (open_app, tap, type, scroll_until, expect, back)")
-        }.also { if (it is SkillStep.Check && it.expect.app.isEmpty() && it.expect.has == null && it.expect.gone == null) throw Bad("step $n: expect needs \"app\", \"has\" or \"gone\"") }
+        }.also {
+            if (it is SkillStep.Check && it.expect.app.isEmpty() && it.expect.has == null && it.expect.gone == null && !it.expect.playing) {
+                throw Bad("step $n: expect needs \"app\", \"has\", \"gone\" or \"playing\"")
+            }
+        }
     }
 
     private fun expect(o: JsonObject): Expect = Expect(
         app = list(o["app"]),
         has = selector(o["has"]),
         gone = selector(o["gone"]),
+        playing = bool(o, "playing") == true,
     )
 
     /** A selector from an object, or from a plain string ("Поиск|Search": any of the words). */
@@ -223,7 +242,11 @@ object SkillJson {
         when (step) {
             is SkillStep.OpenApp -> { put("do", "open_app"); put("app", step.app) }
             is SkillStep.Tap -> { put("do", "tap"); put("find", encode(step.find)); if (step.optional) put("optional", true) }
-            is SkillStep.Type -> { put("do", "type"); put("find", encode(step.find)); put("text", step.text); if (step.submit) put("submit", true) }
+            is SkillStep.Type -> {
+                put("do", "type"); put("find", encode(step.find)); put("text", step.text)
+                if (step.submit) put("submit", true)
+                if (step.search) put("search", true)
+            }
             is SkillStep.ScrollUntil -> { put("do", "scroll_until"); put("find", encode(step.find)); put("direction", step.direction); put("max", step.max) }
             is SkillStep.Back -> put("do", "back")
             is SkillStep.Check -> put("do", "expect")
@@ -240,6 +263,7 @@ object SkillJson {
         if (e.app.isNotEmpty()) put("app", strings(e.app))
         e.has?.let { put("has", encode(it)) }
         e.gone?.let { put("gone", encode(it)) }
+        if (e.playing) put("playing", true)
     }
 
     fun encode(s: Selector): JsonObject = buildJsonObject {
