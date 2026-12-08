@@ -307,7 +307,13 @@ class K42HybridTest {
         val dir = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val text = dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.associate { it.relativeTo(dir).invariantSeparatorsPath to it.readText() }
         assertEquals(setOf("com/phoneuse/app/AgentRunner.kt"), text.filterValues { "HybridCloud.provider(" in it }.keys)
-        assertEquals(setOf("com/phoneuse/app/ModelBackend.kt", "com/phoneuse/app/HybridCloud.kt"), text.filterValues { "backendFor(" in it }.keys)
+        assertEquals(
+            setOf("com/phoneuse/app/ModelBackend.kt", "com/phoneuse/app/HybridCloud.kt", "com/phoneuse/app/AgentRunner.kt"),
+            text.filterValues { "backendFor(" in it }.keys,
+        )
+        // K80: the runner's only call is the phone's own model, taken when the trusted computer does not answer.
+        val runnerCalls = Regex("""backendFor\(([^,)]*)""").findAll(text.getValue("com/phoneuse/app/AgentRunner.kt")).map { it.groupValues[1].trim() }.toList()
+        assertEquals(listOf("AuthMode.LOCAL"), runnerCalls)
         // Background work (understand, brief, suggestions, weather) never reaches it: it has automaticBackend only.
         assertTrue(text.filter { (k, v) -> k != "com/phoneuse/app/AgentRunner.kt" && "automaticBackend()" in v }.values.none { "HybridCloud" in it })
     }
