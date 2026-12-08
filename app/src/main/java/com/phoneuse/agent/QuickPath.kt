@@ -673,7 +673,6 @@ internal object QuickApps {
         "бизнес" to listOf("w4b"), "ватсап бизнес" to listOf("w4b"), "вотсап бизнес" to listOf("w4b"), "вацап бизнес" to listOf("w4b"),
         "ватсапп бизнес" to listOf("w4b"), "вотсапп бизнес" to listOf("w4b"), "whatsapp бизнес" to listOf("w4b"),
         "бизнес ватсап" to listOf("w4b"), "бизнес вотсап" to listOf("w4b"), "ватсап business" to listOf("w4b"), "вотсап business" to listOf("w4b"),
-        "инста" to listOf("instagram"), "инстаграмм" to listOf("instagram"),
     )
 
     /** GOLOS K71: the spoken names above and what they point at, for the fuzzy layer's app names (read only). */
