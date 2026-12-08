@@ -52,6 +52,7 @@ import com.phoneuse.chat.StepLog
 import com.phoneuse.files.AndroidExifReader
 import com.phoneuse.files.AttachmentStore
 import com.phoneuse.files.FileTools
+import com.phoneuse.model.CallMarkers
 import com.phoneuse.model.WebSearch
 import com.phoneuse.model.ModelAuth
 import com.phoneuse.model.ModelException
@@ -650,6 +651,8 @@ class AgentRunner(
                 // K34 (K31's note): the prompt style comes from the backend, not from a mark on its client.
                 promptStyle = backend.promptStyle,
                 quickCommands = quickOn,
+                // K56: «какая версия андроида» is told from the system at once.
+                quickPhone = { PhoneFacts.read() },
                 appTips = if (policy.appTips) {
                     // Recorded in every run that keeps tips; shown to the model only on the phone (finding 9).
                     { pkg -> if (policy.tipHints) AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) else null }
@@ -677,7 +680,8 @@ class AgentRunner(
                     }
                     is AgentEvent.TextDelta -> {
                         rawStream += event.text
-                        _streamingText.value = WebSearch.stripMarks(rawStream)
+                        // K56 (D10): a tool call's service marks never show while the words stream in.
+                        _streamingText.value = CallMarkers.scrub(WebSearch.stripMarks(rawStream))
                     }
                     // Handled before the loop touches the device, so touches are blocked in time.
                     AgentEvent.DeviceUse -> {

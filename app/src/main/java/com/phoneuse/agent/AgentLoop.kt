@@ -8,6 +8,7 @@ import com.phoneuse.i18n.Lang
 import com.phoneuse.cards.CardSpec
 import com.phoneuse.chat.ForgottenMemory
 import com.phoneuse.chat.MemoryRef
+import com.phoneuse.model.CallMarkers
 import com.phoneuse.model.Citation
 import com.phoneuse.model.InputItem
 import com.phoneuse.model.ModelClient
@@ -201,6 +202,8 @@ class AgentLoop(
     private val quickCommands: Boolean = false,
     /** The clock of the quick time, date and «через N минут» (tests pass a fixed one). */
     private val quickClock: () -> java.time.ZonedDateTime = java.time.ZonedDateTime::now,
+    /** GOLOS K56: the phone's facts for the quick «какая версия андроида» (the runner reads them; tests pass fixed ones). */
+    private val quickPhone: () -> com.phoneuse.diagnostics.PhoneInfo? = { null },
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
 
@@ -352,6 +355,8 @@ class AgentLoop(
         // in circles stops the run. A word from the user mid-run may change the task: it is then an ordinary run.
         var goal = GoalGuard.parse(message)
         var circling = GoalGuard.Circling(oneGoal = goal != null)
+        // K56 (D10): words that hold a tool call's service marks are asked once more with a hint on the format.
+        var leakRetried = false
         // K45: a send in a messenger touches only the recipient's chat (never folder tabs or other chats on the way),
         // stops after two such touches, and is never reported done when that chat was not found.
         val messenger = MessengerGuard.parse(message)?.let { MessengerGuard.Watch(it) }
@@ -407,7 +412,7 @@ class AgentLoop(
         if (quickCommands && images.isEmpty()) {
             val intent = QuickIntent.parse(message)
             if (intent != null) {
-                val done = with(QuickPath(executor, evidence, quickClock)) { perform(intent) }
+                val done = with(QuickPath(executor, evidence, quickClock, quickPhone)) { perform(intent) }
                 if (done != null) {
                     quick = true
                     if (TRACE_ON) TRACE.info("quick=${intent::class.simpleName} status=${done.status}")
@@ -417,7 +422,19 @@ class AgentLoop(
             } else {
                 val compound = QuickIntent.compound(message)
                 if (compound != null) {
-                    opened = with(QuickPath(executor, evidence, quickClock)) { openFirst(compound) }
+                    opened = with(QuickPath(executor, evidence, quickClock, quickPhone)) { openFirst(compound) }
+                    // K56: the rest is a quick command of its own («открой камеру и включи фонарик»): the code does it
+                    // too, in the app it just opened, instead of handing it to the model.
+                    val restIntent = if (opened != null) QuickIntent.parse(compound.rest) else null
+                    if (restIntent != null) {
+                        val done = with(QuickPath(executor, evidence, quickClock, quickPhone)) { perform(restIntent) }
+                        if (done != null) {
+                            quick = true
+                            if (TRACE_ON) TRACE.info("quick open first, then quick=${restIntent::class.simpleName} status=${done.status}")
+                            emit(done)
+                            return
+                        }
+                    }
                     opened?.let { o ->
                         if (TRACE_ON) TRACE.info("quick open first: reached=${o.reached}")
                         deviceUsed = true
@@ -634,17 +651,33 @@ class AgentLoop(
                     if (model.contextTokens != null) outOfMemoryNote()
                     else tr("Error: the model's reply was empty. Please try again", "오류: 모델 답이 비어 있어요. 다시 시도해 주세요"),
                 )
+                // K56 (D10): a call the parser could not read («<|call>call:tap{index:tap{…}<tool_call|>») is not an
+                // answer: once, the model is told nothing ran and how a call is written, and the step is asked again.
+                if (CallMarkers.has(text) && !leakRetried) {
+                    leakRetried = true
+                    if (TRACE_ON) TRACE.info("step=$step broken tool call in the words: asking again with the format")
+                    emit(AgentEvent.TextReset)
+                    input += turn.reasoning
+                    input += InputItem.UserText(CallMarkers.hint(text))
+                    continue
+                }
+                // Whatever reaches the user carries no service marks; a reply that was nothing else is not an answer.
+                val said = CallMarkers.scrub(text)
+                if (said.isBlank()) {
+                    emit(stopped(BROKEN_CALL_NOTE, ModelFault.NO_TOOL_CALL))
+                    return
+                }
                 // The user wrote while this answer was being written: it goes on with the new instruction.
                 if (!steering.closeIfEmpty()) {
                     input += turn.reasoning
-                    emit(AgentEvent.Log(text))
-                    input += InputItem.AssistantText(text)
+                    emit(AgentEvent.Log(said))
+                    input += InputItem.AssistantText(said)
                     continue
                 }
                 // K45: words after the run acted (not a question before it began) claiming a send whose chat never opened.
                 if (evidence.actions > 0) unbackedSend()?.let { emit(it); return }
                 // K42: words instead of a tool call that the check did not confirm as the answer.
-                val done = finished(text, success = true, stay = false)
+                val done = finished(said, success = true, stay = false)
                 if (done.status != TaskStatus.COMPLETED) fault = ModelFault.NO_TOOL_CALL
                 emit(done)
                 return
@@ -652,7 +685,8 @@ class AgentLoop(
             // The model's own reasoning goes back in, so the next step remembers its plan and what it tried.
             input += turn.reasoning
             if (turn.text != null) {
-                emit(AgentEvent.Log(turn.text))
+                // K56: the words next to a call never show a call's service marks (the model gets them back as they were).
+                CallMarkers.scrub(turn.text).takeIf { it.isNotBlank() }?.let { emit(AgentEvent.Log(it)) }
                 input += InputItem.AssistantText(turn.text)
             }
             val runs = runnable(turn.calls)
@@ -1188,6 +1222,13 @@ class AgentLoop(
 
         /** Starts the note sent when the screen changed while the model was deciding (see [Speculation]). */
         const val SCREEN_CHANGED = "# Screen changed while you were deciding (act on this one)\n"
+
+        /** K56 (D10): the model's last words were only a broken tool call, even after the hint on the format. */
+        val BROKEN_CALL_NOTE: String
+            get() = tr(
+                "The model answered with a broken command instead of an answer, so it did nothing more. Try again or say it differently.",
+                "모델이 답 대신 깨진 명령을 보내서 더 진행하지 않았어요. 다시 시도하거나 다르게 말해 주세요.",
+            )
 
         val QUIET_TOOLS = setOf("finish", "show_card", "remember", "forget", "delegate")
 

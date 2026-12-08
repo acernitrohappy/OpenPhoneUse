@@ -117,6 +117,9 @@ object MessengerGuard {
             else -> null
         }
         QuickParser.self(message)?.let { return Task.self(App.TELEGRAM) }
+        // K56 (D9): «открой телеграм и напиши привет в избранное»: the note to oneself is the rest of a compound request.
+        // Before, the recipient was read from «привет» (not a name) and the run went unguarded through the chat list.
+        if (QuickParser.chain(message) is QuickIntent.SendSelf) return Task.self(App.TELEGRAM)
         app ?: return null
         val name = recipient(t) ?: return null
         val forms = QuickParser.nameForms(name).map(::norm).filter { it.isNotEmpty() }.distinct()

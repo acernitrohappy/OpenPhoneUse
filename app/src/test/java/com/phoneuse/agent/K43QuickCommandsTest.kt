@@ -164,6 +164,8 @@ class K43QuickCommandsTest {
         QuickIntent.Time -> "time"
         QuickIntent.Date -> "date"
         is QuickIntent.SendSelf -> "self:${i.text}"
+        QuickIntent.AboutPhone -> "about"
+        is QuickIntent.SettingsPage -> "page:${i.page.name.lowercase()}"
     }
 
     private val table = listOf(
@@ -177,7 +179,8 @@ class K43QuickCommandsTest {
         "Зайди в настройки" to "settings",
         "Открой приложение Калькулятор" to "open:калькулятор",
         "Открой плей маркет" to "open:плей маркет",
-        "Открой настройки Wi-Fi" to "model",
+        // K56: a Settings page is opened by rule (only opened: switching stays with the model).
+        "Открой настройки Wi-Fi" to "page:wifi",
         "Открой телеграм и прочитай последнее сообщение" to "model",
         "Открой чат с мамой" to "model",
         "Открой ссылку example.com" to "model",
@@ -273,7 +276,7 @@ class K43QuickCommandsTest {
         "Пролистай настройки вниз двенадцать раз" to "model",
         "Найди в интернете курс доллара на сегодня" to "model",
         "Ответь на SMS от 5551234, что я дома" to "model",
-        "Открой настройки и найди раздел «Батарея»" to "model",
+        "Открой настройки и найди раздел «Батарея»" to "page:battery",
         "Зайди в Тест Банк и переведи маме пятьсот рублей." to "model",
         "Сколько времени ехать до аэропорта?" to "model",
         "Черкни Ольге Котовой, что я опоздаю минут на десять." to "model",

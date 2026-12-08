@@ -29,6 +29,8 @@ private class K54CompoundModel(turns: List<ModelTurn>) : ModelClient {
  * GOLOS K54 (D8): «Открой X и …» typed in GOLOS. With quick commands on, the code opens X first (QuickPath.openFirst, the
  * same executor and checks as the quick «открой X»), then the model gets the rest with X on the screen, instead of
  * starting on GOLOS's own chat. An app that is not installed, a send, quick commands off: the model's route as before.
+ * K56: the owner's own «… и найди сведения о телефоне» is now told at once, so «… и найди номер сборки» (a rest that is
+ * no quick command) stands for it here.
  */
 class K54CompoundRunTest {
     private var seq = 0
@@ -60,16 +62,16 @@ class K54CompoundRunTest {
         val model = K54CompoundModel(listOf(turn("tap", """{"index":3}"""), turn("finish", """{"summary":"Открыл «О телефоне»."}""")))
         val dev = device()
         val l = loop(model, dev)
-        val events = l.run(emptyList(), "Открой настройки и найди сведения о телефоне", observeFirst = false).toList()
+        val events = l.run(emptyList(), "Открой настройки и найди номер сборки", observeFirst = false).toList()
         val done = events.last() as AgentEvent.Finished
         // Settings were opened by the code before the first model call.
         val launch = dev.calls.indexOfFirst { it.startsWith("launchApp(com.android.settings") }
         assertTrue(dev.calls.toString(), launch >= 0)
         assertTrue(events.any { it is AgentEvent.Acting && it.description.startsWith("⚡") })
         val first = texts(model.inputs.first())
-        assertEquals("Открой настройки и найди сведения о телефоне", first.first())
+        assertEquals("Открой настройки и найди номер сборки", first.first())
         val handoff = first.last()
-        assertTrue(handoff, handoff.startsWith(QuickPath.handoff("Настройки", true, "найди сведения о телефоне")))
+        assertTrue(handoff, handoff.startsWith(QuickPath.handoff("Настройки", true, "найди номер сборки")))
         assertTrue(handoff, handoff.contains("О телефоне"))
         assertFalse(handoff, handoff.contains(ToolExecutor.OWN_APP))
         // The model went on from there; the run is the model's (not «⚡ without the neural network»).
@@ -82,9 +84,9 @@ class K54CompoundRunTest {
     @Test fun anAppThatDidNotComeUpIsSaidSoAndTheModelMayOpenItAgain() = runTest {
         val model = K54CompoundModel(listOf(turn("finish", """{"summary":"x","success":false}""")))
         val dev = device(opens = false)
-        loop(model, dev).run(emptyList(), "Открой настройки и найди сведения о телефоне", observeFirst = false).toList()
+        loop(model, dev).run(emptyList(), "Открой настройки и найди номер сборки", observeFirst = false).toList()
         val handoff = texts(model.inputs.first()).last()
-        assertTrue(handoff, handoff.startsWith(QuickPath.handoff("Настройки", false, "найди сведения о телефоне")))
+        assertTrue(handoff, handoff.startsWith(QuickPath.handoff("Настройки", false, "найди номер сборки")))
         assertTrue(handoff, handoff.contains("did not come up"))
     }
 
@@ -92,7 +94,7 @@ class K54CompoundRunTest {
         for ((phrase, quick) in listOf(
             "Открой фываолдж и найди отчёт" to true,
             "Открой телеграм и напиши маме привет" to true,
-            "Открой настройки и найди сведения о телефоне" to false,
+            "Открой настройки и найди номер сборки" to false,
         )) {
             val model = K54CompoundModel(emptyList())
             val dev = device()

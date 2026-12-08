@@ -199,6 +199,8 @@ class SelfCheck(
             is QuickIntent.Volume -> "volume"
             QuickIntent.Time -> "time"
             QuickIntent.Date -> "date"
+            QuickIntent.AboutPhone -> "about"
+            is QuickIntent.SettingsPage -> "page"
         }
 
         /** What [intent] would do, in words for the report (the phrases are fixed test phrases, never the user's). */

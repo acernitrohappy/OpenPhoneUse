@@ -1,5 +1,8 @@
 package com.phoneuse.agent
 
+import com.phoneuse.diagnostics.PhoneInfo
+import com.phoneuse.i18n.tr
+
 /**
  * GOLOS K43: simple requests read by rules, before any model call ([QuickPath] runs them). Owner's report from the
  * phone: Gemma 4 E4B answers in about a minute and goes round in circles, «Открой настройки» took 12 steps. A request
@@ -54,6 +57,19 @@ sealed interface QuickIntent {
     /** K45: [text] to the user's own Saved Messages («Избранное») in [app] (only "telegram" for now). */
     data class SendSelf(val text: String, val app: String = "telegram") : QuickIntent
 
+    /**
+     * GOLOS K56: «какая версия андроида», «сведения о телефоне», «модель телефона»: told at once from the system (Android
+     * and its SDK, the maker and the model, the maker's skin), no tool and no model.
+     */
+    data object AboutPhone : QuickIntent
+
+    /**
+     * GOLOS K56: a page of the Settings app, opened by its own action («открой вай-фай», «зайди в настройки батареи»,
+     * «открой сведения о телефоне»). Only opened: nothing is switched on or off here (that stays with the model and the
+     * confirmation cards, as before).
+     */
+    data class SettingsPage(val page: QuickSettings) : QuickIntent
+
     companion object {
         /** The request in [message], or null: leave it to the model. */
         fun parse(message: String): QuickIntent? = QuickParser.parse(message)
@@ -73,6 +89,54 @@ sealed interface QuickIntent {
  */
 data class QuickCompound(val app: QuickIntent.OpenApp, val rest: String)
 
+/**
+ * GOLOS K56: the Settings pages a quick command opens, each by its actions in order (the first that opens wins: a skin may
+ * lack one). Bare android.settings.* actions open a page and carry nothing (UriRisk asks nothing for them); the battery
+ * page has no public android.settings action, so its intent: form comes first.
+ */
+enum class QuickSettings(val actions: List<String>) {
+    WIFI(listOf("android.settings.WIFI_SETTINGS")),
+    BLUETOOTH(listOf("android.settings.BLUETOOTH_SETTINGS")),
+    BATTERY(listOf("intent:#Intent;action=android.intent.action.POWER_USAGE_SUMMARY;end", "android.settings.BATTERY_SAVER_SETTINGS")),
+    DISPLAY(listOf("android.settings.DISPLAY_SETTINGS")),
+    SOUND(listOf("android.settings.SOUND_SETTINGS")),
+    NOTIFICATIONS(listOf("android.settings.NOTIFICATION_SETTINGS", "android.settings.ALL_APPS_NOTIFICATION_SETTINGS", "android.settings.APPLICATION_SETTINGS")),
+    APPS(listOf("android.settings.APPLICATION_SETTINGS", "android.settings.MANAGE_APPLICATIONS_SETTINGS")),
+    STORAGE(listOf("android.settings.INTERNAL_STORAGE_SETTINGS", "android.settings.MEMORY_CARD_SETTINGS")),
+    LOCATION(listOf("android.settings.LOCATION_SOURCE_SETTINGS")),
+    DEVICE_INFO(listOf("android.settings.DEVICE_INFO_SETTINGS")),
+    ;
+
+    /** The page's name for the user. */
+    val title: String get() = when (this) {
+        WIFI -> "Wi-Fi"
+        BLUETOOTH -> "Bluetooth"
+        BATTERY -> tr("Battery", "배터리")
+        DISPLAY -> tr("Display", "디스플레이")
+        SOUND -> tr("Sound", "소리")
+        NOTIFICATIONS -> tr("Notifications", "알림")
+        APPS -> tr("Apps", "앱")
+        STORAGE -> tr("Storage", "저장공간")
+        LOCATION -> tr("Location", "위치")
+        DEVICE_INFO -> tr("About phone", "휴대전화 정보")
+    }
+}
+
+/** GOLOS K56: what the quick «какая версия андроида» says ([QuickIntent.AboutPhone]). */
+internal object QuickFacts {
+    /**
+     * The phone in one line: «Этот телефон: realme RMX3851, Android 16 (SDK 36), ColorOS 16.0.» (the maker is not
+     * repeated when the model's name already starts with it; no skin, no comma).
+     */
+    fun aboutText(p: PhoneInfo): String {
+        val maker = p.manufacturer.trim()
+        val model = p.model.trim()
+        val device = (if (maker.isEmpty() || model.startsWith(maker, ignoreCase = true)) model else "$maker $model").trim().ifEmpty { maker }
+        val skin = p.skin?.trim()?.takeIf { it.isNotEmpty() }?.let { ", $it" }.orEmpty()
+        return tr("This phone: $device, Android ${p.android} (SDK ${p.sdk})$skin.", "이 휴대폰: $device, Android ${p.android} (SDK ${p.sdk})$skin.")
+    }
+}
+
 /** The rules of [QuickIntent.parse]; internal for the tests of each part. */
 internal object QuickParser {
     /** Letters and digits: the edges of a word (Java's \b is ASCII-only from JDK 19, so lookarounds instead). */
@@ -89,12 +153,15 @@ internal object QuickParser {
         if ('…' in raw || "..." in raw) return null
         // K45: a note to oneself is a send with a fixed recipient; read before the sends the rules leave to the model.
         self(raw)?.let { return it }
+        // K56: «открой настройки и найди версию андроида», «открой телеграм и напиши привет в избранное»: the rest of
+        // the compound request is a quick command of its own; read before K54's compound path and the sends below.
+        chain(raw)?.let { return it }
         if (raw.length > MAX_CHARS) return null
         val t = strip(norm(raw))
         if (t.isEmpty()) return null
         if (CORRECTION.containsMatchIn(t) || NEGATION.containsMatchIn(t) || FORBIDDEN.containsMatchIn(t)) return null
         if (MULTI.containsMatchIn(t)) return null
-        return time(t) ?: date(t) ?: flashlight(t) ?: volume(t) ?: timer(t) ?: alarm(t) ?: read(t) ?: call(t) ?: open(t)
+        return time(t) ?: date(t) ?: about(t) ?: settingsPage(t) ?: flashlight(t) ?: volume(t) ?: timer(t) ?: alarm(t) ?: read(t) ?: call(t) ?: open(t)
     }
 
     /** Lower case, ё as е, quotes and end marks gone, "7.30" as "7:30", one space between words, commas kept apart. */
@@ -562,6 +629,120 @@ internal object QuickParser {
     }
 
     private const val MAX_SELF_CHARS = 500
+
+    // ---- K56: the phone's facts and the Settings pages -----------------------------------------------------------
+
+    private const val ANDROID = "(?:андроид[а-я]*|android)"
+    private const val DEVICE = "(?:телефон[а-я]*|смартфон[а-я]*|устройств[а-я]*|девайс[а-я]*|phone|device)"
+
+    /** «найди», «покажи», «скажи мне» in front of a question about the phone. */
+    private const val ASK = "(?:(?:найди|найти|покажи|скажи|узнай|посмотри|проверь|подскажи|назови|show|tell|find|check)\\s+(?:мне\\s+|me\\s+)?)?"
+
+    private val ABOUT = re(
+        "^$ASK(?:" +
+            "(?:какая|какой|какую)\\s+(?:(?:у\\s+меня|сейчас|тут|здесь|стоит|теперь)\\s+)*(?:версия\\s+|версию\\s+)?$ANDROID(?:\\s+(?:версия|стоит|установлен))?|" +
+            "(?:версия|версию)\\s+$ANDROID|" +
+            "(?:сведения|сведенья|информаци[яю]|инфо|данные)\\s+(?:о|об|про)\\s+(?:моем\\s+|этом\\s+)?$DEVICE|" +
+            "(?:о|об)\\s+(?:телефоне|устройстве|смартфоне)|" +
+            "(?:какая\\s+|какую\\s+)?модель\\s+(?:моего\\s+|этого\\s+)?(?:телефона|смартфона|устройства)|" +
+            "(?:что|какой)\\s+(?:у\\s+меня\\s+)?(?:это\\s+)?за\\s+(?:телефон|смартфон|устройство)|" +
+            "какой\\s+у\\s+меня\\s+(?:телефон|смартфон)|" +
+            "what\\s+(?:android\\s+version|version\\s+of\\s+android)(?:\\s+(?:do\\s+i\\s+have|is\\s+this|is\\s+it))?|" +
+            "(?:the\\s+)?android\\s+version|(?:info\\s+)?about\\s+(?:the\\s+|this\\s+|my\\s+)?phone|phone\\s+info|" +
+            "what\\s+phone\\s+is\\s+this|which\\s+phone\\s+do\\s+i\\s+have|(?:my\\s+)?phone\\s+model" +
+            ")(?:\\s+(?:у\\s+меня|на\\s+(?:моем\\s+|этом\\s+)?(?:телефоне|смартфоне)|сейчас|тут|здесь|on\\s+(?:my|this)\\s+phone))*$",
+    )
+
+    /** K56: «какая версия андроида», «сведения о телефоне», «модель телефона», «что за телефон» → [QuickIntent.AboutPhone]. */
+    fun about(t: String): QuickIntent? = if (ABOUT.matches(t)) QuickIntent.AboutPhone else null
+
+    /** The words of each Settings page, as said (normalized: lower case, ё as е). */
+    private val PAGES: List<Pair<QuickSettings, String>> = listOf(
+        QuickSettings.WIFI to "wi-?fi|wi\\s+fi|вай-?фай|вай\\s+фай|вайфай[а-я]*|wlan",
+        QuickSettings.BLUETOOTH to "bluetooth|блютуз[а-я]*|блютус[а-я]*",
+        QuickSettings.BATTERY to "батаре[а-я]*|аккумулятор[а-я]*|энергопотреблени[а-я]*|battery",
+        QuickSettings.DISPLAY to "экран[а-я]*|яркост[ьи]|дисплей[а-я]*|display|screen|brightness",
+        QuickSettings.SOUND to "звук[а-я]*|sounds?",
+        QuickSettings.NOTIFICATIONS to "уведомлени[а-я]*|notifications",
+        QuickSettings.APPS to "приложени[яй]|apps|applications",
+        QuickSettings.STORAGE to "памят[ьи]|хранилищ[а-я]*|storage",
+        QuickSettings.LOCATION to "местоположени[а-я]*|геолокаци[а-я]*|геопозици[а-я]*|gps|location",
+        QuickSettings.DEVICE_INFO to "(?:сведения|сведенья|информаци[юя])\\s+(?:о|об)\\s+(?:телефоне|устройстве)|о\\s+телефоне|об\\s+устройстве|" +
+            "about\\s+(?:the\\s+)?phone|phone\\s+info",
+    )
+
+    private val PAGE_WORDS = PAGES.joinToString("|") { "(${it.second})" }
+
+    /** «открой вай-фай», «зайди в настройки батареи», «открой настройки wi-fi», «open bluetooth settings». */
+    private val PAGE = re(
+        "^(?:открой(?:те)?|открыть|зайди\\s+в|перейди\\s+в|open|go\\s+to)\\s+(?:мне\\s+)?" +
+            "(?:(?:настройки|параметры|раздел|пункт|страницу|the|settings(?:\\s+for)?)\\s+)?(?:(?:в|во)\\s+)?" +
+            "(?:$PAGE_WORDS)(?:\\s+(?:в\\s+настройках|settings))?$",
+    )
+
+    /** Within Settings (the rest of «открой настройки и …»): «найди bluetooth», «зайди в о телефоне», «найди раздел батарея». */
+    private val PAGE_IN_SETTINGS = re(
+        "^(?:найди|найти|открой|зайди\\s+в|перейди\\s+в|покажи|посмотри|find|open|show|go\\s+to)\\s+(?:мне\\s+)?" +
+            "(?:(?:раздел|пункт|страницу|настройки|section|page|the)\\s+)?(?:(?:в|во)\\s+)?(?:$PAGE_WORDS)(?:\\s+(?:в\\s+настройках|settings))?$",
+    )
+
+    /** The page whose words [t] holds (the first group of [PAGE_WORDS] that took part). */
+    private fun pageOf(m: MatchResult): QuickSettings? {
+        // Group 0 is the whole match; the pages' groups follow in [PAGES]' order.
+        for ((k, pair) in PAGES.withIndex()) if (m.groups[k + 1] != null) return pair.first
+        return null
+    }
+
+    /** K56: a Settings page to open ([QuickIntent.SettingsPage]), or null. */
+    fun settingsPage(t: String): QuickIntent? = PAGE.matchEntire(t)?.let(::pageOf)?.let { QuickIntent.SettingsPage(it) }
+
+    private val TELEGRAM_APP = re("^(?:$TELEGRAM|тг|tg)$")
+
+    /**
+     * K56 (D9, D8): a compound request whose rest is a quick command of its own, before K54's compound path gives the
+     * rest to the model:
+     * - in Settings: «открой настройки и найди сведения о телефоне / версию андроида» → [QuickIntent.AboutPhone];
+     *   «открой настройки и найди bluetooth», «в настройках найди раздел батарея» → [QuickIntent.SettingsPage];
+     * - in Telegram: «открой телеграм и напиши привет в избранное», «… и отправь себе привет» → [QuickIntent.SendSelf]
+     *   («привет», as the user wrote it), which opens Telegram itself and asks on the send button's card as before.
+     * A negation or a correction in the rest, another recipient, anything else: null (K54 and the model, as before).
+     */
+    fun chain(raw: String): QuickIntent? {
+        if (raw.length > MAX_COMPOUND_CHARS || '…' in raw || "..." in raw) return null
+        val (app, rest) = split(raw) ?: return null
+        if (app.settings) {
+            val r = strip(norm(rest))
+            if (r.isEmpty() || CORRECTION.containsMatchIn(r) || NEGATION.containsMatchIn(r) || FORBIDDEN.containsMatchIn(r) || MULTI.containsMatchIn(r)) return null
+            return about(r) ?: PAGE_IN_SETTINGS.matchEntire(r)?.let(::pageOf)?.let { QuickIntent.SettingsPage(it) }
+        }
+        if (TELEGRAM_APP.matches(app.name)) {
+            val body = rest.trim().trimEnd('.', '!').trim()
+            val note = self(body) ?: self("$body в телеграме")
+            return note?.takeIf { it.text.isNotBlank() }
+        }
+        return null
+    }
+
+    /**
+     * The opening part of [raw] as [open] reads it and the rest as the user typed it (case kept: a note's text), split at
+     * the first joint («и», «,», «потом», «затем») or as «в <приложении> найди …»; null when it does not start so.
+     */
+    private fun split(raw: String): Pair<QuickIntent.OpenApp, String>? {
+        val low = raw.trim().lowercase().replace('ё', 'е')
+        val text = raw.trim()
+        if (low.length != text.length) return null
+        IN_APP.matchEntire(low)?.let { m ->
+            val app = open("открой " + strip(norm(m.groupValues[1]))) as? QuickIntent.OpenApp ?: return null
+            val r = m.groups[2]?.range ?: return null
+            return app to text.substring(r.first, r.last + 1)
+        }
+        val m = THEN.matchEntire(low) ?: return null
+        val head = strip(norm(m.groupValues[1])).trim(',').trim()
+        if (NEGATION.containsMatchIn(head) || CORRECTION.containsMatchIn(head)) return null
+        val app = open(head) as? QuickIntent.OpenApp ?: return null
+        val r = m.groups[2]?.range ?: return null
+        return app to text.substring(r.first, r.last + 1)
+    }
 
     // ---- K54: open an app, then more ----------------------------------------------------------------------------------
 

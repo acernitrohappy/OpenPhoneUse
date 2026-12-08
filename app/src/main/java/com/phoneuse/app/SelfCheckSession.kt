@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Debug
 import android.os.PowerManager
 import android.os.SystemClock
@@ -201,29 +200,8 @@ object SelfCheckSession {
 
     // ---- the parts -------------------------------------------------------------------------------------------------
 
-    private fun phone(): PhoneInfo {
-        val skins = listOfNotNull(
-            prop("ro.build.version.oplusrom")?.let { "ColorOS $it" } ?: prop("ro.build.version.opporom")?.let { "ColorOS $it" },
-            prop("ro.build.version.realmeui")?.let { "realme UI $it" },
-            prop("ro.miui.ui.version.name")?.let { "MIUI $it" },
-            prop("ro.build.version.oneui")?.let { "One UI $it" },
-            prop("ro.build.version.emui"),
-        )
-        return PhoneInfo(
-            manufacturer = Build.MANUFACTURER.orEmpty(),
-            model = Build.MODEL.orEmpty(),
-            android = Build.VERSION.RELEASE.orEmpty(),
-            sdk = Build.VERSION.SDK_INT,
-            skin = skins.joinToString(" · ").ifEmpty { null },
-            build = Build.DISPLAY,
-        )
-    }
-
-    /** A system property by reflection (android.os.SystemProperties is hidden), or null. */
-    private fun prop(name: String): String? = runCatching {
-        val c = Class.forName("android.os.SystemProperties")
-        (c.getMethod("get", String::class.java).invoke(null, name) as? String)?.trim()?.takeIf { it.isNotEmpty() }
-    }.getOrNull()
+    /** K56: the same facts the quick «какая версия андроида» tells ([PhoneFacts]). */
+    private fun phone(): PhoneInfo = PhoneFacts.read()
 
     private fun access(app: Context): AccessState {
         val service = PhoneUseAccessibilityService.instance

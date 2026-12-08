@@ -1,5 +1,6 @@
 package com.phoneuse.agent
 
+import com.phoneuse.diagnostics.PhoneInfo
 import com.phoneuse.i18n.AppLanguage
 import com.phoneuse.i18n.Lang
 import com.phoneuse.i18n.tr
@@ -36,6 +37,8 @@ internal class QuickPath(
     private val executor: ToolExecutor,
     private val evidence: RunEvidence,
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
+    /** K56: the phone's own facts (Build and the skin's system properties, as the self-check reads them), or null. */
+    private val phone: () -> PhoneInfo? = { null },
 ) {
     private var seq = 0
 
@@ -58,6 +61,9 @@ internal class QuickPath(
         is QuickIntent.Volume -> if (intent.delta != null) listOf("set_volume", "device_status") else listOf("set_volume")
         // K50: with no text only a question is asked, and no tool runs.
         is QuickIntent.SendSelf -> if (intent.text.isBlank()) emptyList() else listOf("open_app", "tap", "type_text", "get_screen")
+        // K56: told from the system; only without its facts the «О телефоне» page is opened instead (see [about]).
+        QuickIntent.AboutPhone -> emptyList()
+        is QuickIntent.SettingsPage -> listOf("open_uri")
     }
 
     private fun has(tool: String): Boolean = tool !in executor.unavailable && executor.specs.any { it.name == tool }
@@ -73,6 +79,8 @@ internal class QuickPath(
         is QuickIntent.Flashlight -> flashlight(intent.on)
         is QuickIntent.Volume -> volume(intent)
         is QuickIntent.SendSelf -> if (intent.text.isBlank()) done(ASK_SELF_TEXT) else sendSelf(intent.text)
+        QuickIntent.AboutPhone -> about()
+        is QuickIntent.SettingsPage -> settingsPage(intent.page)
     }
 
     // ---- the tools -------------------------------------------------------------------------------------------------
@@ -490,6 +498,48 @@ internal class QuickPath(
         } else {
             partial("", tr("Pressed send in «$shown», but could not see the message in the chat. Please look in Telegram.", "«$shown»에서 보내기를 눌렀지만 채팅에서 메시지를 보지 못했어요. 텔레그램에서 확인해 주세요."))
         }
+    }
+
+    // ---- K56: the phone's facts and the Settings pages ---------------------------------------------------------------
+
+    /**
+     * «Какая версия андроида», «сведения о телефоне»: Android and its SDK, the maker and the model, the maker's skin
+     * (ColorOS, One UI, MIUI) when the system says it. Without the facts (a build that cannot read them) the «О телефоне»
+     * page is opened instead, or (no open_uri in this run) the model's route.
+     */
+    private suspend fun FlowCollector<AgentEvent>.about(): AgentEvent.Finished? {
+        val p = try {
+            phone()
+        } catch (e: Exception) {
+            null
+        }
+        if (p == null || p.android.isBlank()) return if (has("open_uri")) settingsPage(QuickSettings.DEVICE_INFO) else null
+        return done(QuickFacts.aboutText(p))
+    }
+
+    /**
+     * A page of Settings by its actions (the next one when the phone has no such page): open_uri through the executor, as
+     * the model's call would be (a bare android.settings action asks nothing). Done only when the screen read after it is
+     * a settings app; nothing is switched.
+     */
+    private suspend fun FlowCollector<AgentEvent>.settingsPage(page: QuickSettings): AgentEvent.Finished? {
+        val shown = page.title
+        for ((i, uri) in page.actions.withIndex()) {
+            val r = tool("open_uri", buildJsonObject { put("uri", uri) }, tr("Open settings: $shown", "설정 열기: $shown"))
+            val out = r.output.trim()
+            // This phone has no such page: the next action of it.
+            if (out.startsWith("ERROR") && !out.startsWith("ERROR: LOCKED") && i < page.actions.lastIndex) continue
+            ending(out, tr("Opening the settings page «$shown»", "설정 «$shown» 열기"))?.let { return it }
+            evidence.action(tr("Open settings: $shown", "설정 열기: $shown"), true)
+            r.screen?.let { evidence.screen = it }
+            val after = r.screen
+            return if (after != null && !after.captureBlocked && SystemSwitch.isSettingsPackage(after.packageName)) {
+                done(tr("Opened settings: $shown.", "설정을 열었어요: $shown."), stay = true)
+            } else {
+                partial("", tr("Asked the phone to open the settings page «$shown», but it did not appear.", "설정 «$shown»을(를) 열라고 했지만 화면이 보이지 않았어요."))
+            }
+        }
+        return null
     }
 
     private fun clockNow(): AgentEvent.Finished {

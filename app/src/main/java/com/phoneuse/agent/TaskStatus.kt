@@ -1,6 +1,7 @@
 package com.phoneuse.agent
 
 import com.phoneuse.i18n.tr
+import com.phoneuse.model.CallMarkers
 
 /**
  * The states of a task (GOLOS K24, owner's spec). A run goes CREATED (the runner took the message) → PLANNING (a
@@ -27,7 +28,10 @@ object AgentLimits {
 /** What the user reads (and hears) at the end of a run: the model's words with the run's status in front. */
 object TaskReply {
     /** [note] says what was done and what could not be confirmed (PARTIAL), see [ResultCheck.Verdict.note]. */
-    fun text(status: TaskStatus, summary: String, note: String? = null): String = when (status) {
+    fun text(status: TaskStatus, summary: String, note: String? = null): String = compose(status, CallMarkers.scrub(summary), note?.let(CallMarkers::scrub))
+
+    /** K56 (D10): [text] with the words already free of a tool call's service marks («<|call>…<tool_call|>»). */
+    private fun compose(status: TaskStatus, summary: String, note: String?): String = when (status) {
         TaskStatus.PARTIAL -> buildString {
             append(tr("Status: partly done, the result is not confirmed.", "상태: 일부만 됐고 결과가 확인되지 않았어요."))
             note?.takeIf { it.isNotBlank() }?.let { append(' ').append(it) }

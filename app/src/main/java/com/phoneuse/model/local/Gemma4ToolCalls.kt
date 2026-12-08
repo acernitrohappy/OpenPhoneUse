@@ -159,17 +159,29 @@ internal object Gemma4ToolCalls {
             while (true) {
                 val m = BARE_NATIVE.find(rest, i) ?: break
                 val open = m.range.last
-                val close = matching(rest, open) ?: break
-                var end = close + 1
-                val call = parseNative(rest.substring(m.range.first, end))?.let { named(it, known) }
-                if (call != null) {
-                    // A stray ')' after the call (vLLM's parser notes the model writes one sometimes).
-                    if (end < rest.length && rest[end] == ')') end++
-                    out.append(rest, i, m.range.first)
-                    calls += call
-                } else {
-                    out.append(rest, i, end)
+                val close = matching(rest, open)
+                val call = close?.let { parseNative(rest.substring(m.range.first, it + 1))?.let { c -> named(c, known) } }
+                if (call == null) {
+                    // K56 (D10): a broken nested call «call:tap{index:tap{index:3,x:…}»: its innermost arguments, when that
+                    // is unambiguous; else it stays in the text (and the loop asks the model again).
+                    val fixed = nested(rest, m.range.first, m.groupValues[1], known)
+                    if (fixed != null) {
+                        // The opening token in front of it («<|call>», «<|tool_call>») goes with the call.
+                        out.append(rest.substring(i, m.range.first).replace(Regex("""<\|(?:tool_call|call)>\s*$"""), ""))
+                        calls += fixed.first
+                        i = fixed.second
+                        continue
+                    }
+                    if (close == null) break
+                    out.append(rest, i, close + 1)
+                    i = close + 1
+                    continue
                 }
+                var end = close!! + 1
+                // A stray ')' after the call (vLLM's parser notes the model writes one sometimes).
+                if (end < rest.length && rest[end] == ')') end++
+                out.append(rest, i, m.range.first)
+                calls += call
                 i = end
             }
             out.append(rest, minOf(i, rest.length), rest.length)
@@ -217,6 +229,34 @@ internal object Gemma4ToolCalls {
         val lines = b.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         val py = lines.map { pythonCall(it, known) }
         return if (py.isNotEmpty() && py.all { it != null }) py.filterNotNull() else emptyList()
+    }
+
+    /**
+     * K56 (D10, from the phone): `call:tap{index:tap{index:3,x:…78}` — the model wrote the tool again inside its own
+     * arguments and never closed the outer brace. The call at [start] of [s] (named [name]) is read from its innermost
+     * arguments when that is unambiguous: every level before it is `key:<the same tool>{`, the innermost has no braces of
+     * its own and nothing but closing braces follows it on the line. Arguments cut short («…78») go; a lone x or y next
+     * to an index goes too (a point needs both). Returns the call and where its text ends (after `<tool_call|>`), or null.
+     */
+    internal fun nested(s: String, start: Int, name: String, known: Set<String>): Pair<LocalCall, Int>? {
+        val brace = s.indexOf('{', start).takeIf { it >= 0 } ?: return null
+        val lineEnd = s.indexOf('\n', brace).let { if (it < 0) s.length else it }
+        val tokenAt = listOf(s.indexOf(END, brace), Regex("""<\|(?!"\|>)""").find(s, brace)?.range?.first ?: -1).filter { it in 0 until lineEnd }.minOrNull()
+        val segEnd = tokenAt ?: lineEnd
+        val body = s.substring(brace, segEnd)
+        val prefix = Regex("""^\{(?:\s*[A-Za-z_]\w*\s*:\s*""" + Regex.escape(name) + """\s*\{)+""").find(body) ?: return null
+        val inner = body.substring(prefix.range.last)
+        val close = inner.indexOf('}')
+        val args = if (close < 0) "$inner}" else inner.substring(0, close + 1)
+        if (args.drop(1).any { it == '{' || it == '[' }) return null
+        if (close >= 0 && inner.substring(close + 1).any { it != '}' && it != ')' && !it.isWhitespace() }) return null
+        val call = parseNative("call:$name$args")?.let { named(it, known) } ?: return null
+        val obj = runCatching { json.parseToJsonElement(call.argumentsJson).jsonObject }.getOrNull() ?: return null
+        var kept = obj.filterValues { v -> !(v is JsonPrimitive && v.isString && (v.content.contains('…') || v.content.contains("..."))) }
+        if ("index" in kept && (("x" in kept) != ("y" in kept))) kept = kept - "x" - "y"
+        if (kept.isEmpty()) return null
+        val end = if (tokenAt != null && s.startsWith(END, tokenAt)) tokenAt + END.length else segEnd
+        return call.copy(argumentsJson = JsonObject(kept).toString()) to end
     }
 
     /** [call] with its name as the run offers it («default_api.tap» → «tap»), or null when it is not offered. */
