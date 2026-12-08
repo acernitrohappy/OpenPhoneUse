@@ -36,7 +36,7 @@ class SecondPass(
     }
 
     /** Which text a phrase got and why (for tests and the log). */
-    enum class Source { SECOND_PASS, FIRST_PASS_TIMEOUT, FIRST_PASS_BUSY, FIRST_PASS_FAILED, FIRST_PASS_EMPTY, FIRST_PASS_NO_AUDIO, FIRST_PASS_TOO_LONG }
+    enum class Source { SECOND_PASS, FIRST_PASS_TIMEOUT, FIRST_PASS_BUSY, FIRST_PASS_FAILED, FIRST_PASS_EMPTY, FIRST_PASS_NO_AUDIO, FIRST_PASS_TOO_LONG, FIRST_PASS_LONGER }
 
     data class Result(val text: String, val source: Source)
 
@@ -124,7 +124,11 @@ class SecondPass(
         /** The second pass's text when it heard something, else the first pass's. */
         fun choose(firstPass: String, secondPass: String?): Result {
             val second = secondPass?.trim().orEmpty()
-            return if (second.isNotEmpty()) Result(second, Source.SECOND_PASS) else Result(firstPass, Source.FIRST_PASS_EMPTY)
+            if (second.isEmpty()) return Result(firstPass, Source.FIRST_PASS_EMPTY)
+            // GOLOS K76: the second pass (GigaAM, Russian only) drops words it does not know — «WhatsApp бизнес» came out
+            // «бизнес», «ответь на сообщение» «ответь». It may fix the first pass's letters, never shorten the phrase.
+            if (VoiceTrace.words(second) < VoiceTrace.words(firstPass)) return Result(firstPass.trim(), Source.FIRST_PASS_LONGER)
+            return Result(second, Source.SECOND_PASS)
         }
     }
 }

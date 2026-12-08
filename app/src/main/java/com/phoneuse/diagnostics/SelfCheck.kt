@@ -92,7 +92,7 @@ class SelfCheck(
     private suspend fun scenario(s: Scenario, started: Long): ScenarioResult = when (s) {
         Scenario.ACCESS -> timed(s, started, access())
         Scenario.SCREEN -> screen(started)
-        Scenario.QUICK -> timed(s, started, quickLines().let { (summary, lines) -> liveLines().let { (live, more) -> "$summary · $live" to lines + more } })
+        Scenario.QUICK -> timed(s, started, quickLines().let { (summary, lines) -> liveLines().let { (live, more) -> "$summary · $live" to lines + more + voiceLines() } })
         Scenario.TELEGRAM -> {
             if (!access().accessibilityConnected) {
                 ScenarioResult(s, CheckMark.FAIL, clock() - started, tr("The accessibility service is not connected", "접근성 서비스가 연결되어 있지 않아요"))
@@ -251,6 +251,34 @@ class SelfCheck(
             "открой воцап", "запусти ю туб", "открой тик ток", "открой тг", "зайди в настройки вай фая", "открой блю туз",
             "маме позвони", "сколько щас времени", "включи котиков на ютубе", "гугли рецепт блинов", "позвони мамочке пожалуйста",
         )
+
+        /**
+         * K76: the last phrases the local voice heard ([com.phoneuse.voice.VoiceTrace]), counts only: how long, how many
+         * words each pass found, which was taken, why listening ended. Empty when nothing was said by the local voice.
+         */
+        fun voiceLines(phrases: List<com.phoneuse.voice.VoiceTrace.Phrase> = com.phoneuse.voice.VoiceTrace.last()): List<CheckLine> {
+            if (phrases.isEmpty()) return emptyList()
+            val out = ArrayList<CheckLine>()
+            out += CheckLine(tr("Local voice, last phrases (counts only):", "로컬 음성, 최근 문장 (개수만):"))
+            for (p in phrases) {
+                val sec = "%.1f".format(p.speechMs / 1000.0)
+                val end = when (p.end) {
+                    com.phoneuse.voice.VoiceTrace.End.PAUSE -> tr("pause", "멈춤")
+                    com.phoneuse.voice.VoiceTrace.End.RELEASED -> tr("button released", "버튼 놓음")
+                    com.phoneuse.voice.VoiceTrace.End.STOPPED -> tr("stopped", "중지")
+                    com.phoneuse.voice.VoiceTrace.End.TOO_LONG -> tr("too long", "너무 김")
+                }
+                val second = p.secondWords?.let { tr("2nd pass $it words", "2차 $it 단어") } ?: tr("no 2nd pass", "2차 없음")
+                val taken = when (p.taken) {
+                    null -> tr("1st", "1차")
+                    com.phoneuse.voice.SecondPass.Source.SECOND_PASS -> tr("2nd", "2차")
+                    else -> tr("1st", "1차")
+                }
+                val mark = if (p.secondWords != null && p.secondWords < p.firstWords) CheckMark.WARN else null
+                out += CheckLine(tr("$sec s · end: $end · 1st pass ${p.firstWords} words · $second · taken: $taken", "$sec 초 · 끝: $end · 1차 ${p.firstWords} 단어 · $second · 사용: $taken"), mark)
+            }
+            return out
+        }
 
         /** K71: S3's lines for [LIVE]: caught by the exact rules, by the fuzzy layer (done or asked first), or the model's. */
         fun liveLines(phrases: List<String> = LIVE): Pair<String, List<CheckLine>> {

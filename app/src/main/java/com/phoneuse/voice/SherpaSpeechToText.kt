@@ -205,14 +205,22 @@ class SherpaSpeechToText internal constructor(
             while (recognizer.isReady(stream)) recognizer.decode(stream)
             val streamed = recognizer.getResult(stream).text.trim()
             // Nothing streamed: nothing was said, and the second pass is not asked to find words in the noise.
+            var refinedWords: Int? = null
+            var taken: SecondPass.Source? = null
             val text = if (pass != null && audio != null && streamed.isNotEmpty() && id == session) {
                 val t0 = SystemClock.elapsedRealtime()
                 val refined = pass.refine(audio, streamed)
                 // For the check on the phone (K41): which text was taken and how long the user waited; never the words.
                 runCatching { Log.i(TAG, "second pass: ${refined.source} after ${SystemClock.elapsedRealtime() - t0} ms, ${audio.sampleCount / 16} ms of speech") }
+                taken = refined.source
+                refinedWords = VoiceTrace.words(refined.text)
                 refined.text
             } else {
                 streamed
+            }
+            // K76: the self-check shows the counts of the last phrases (S3), never their words.
+            if (streamed.isNotEmpty()) runCatching {
+                VoiceTrace.add(VoiceTrace.Phrase(lastSpeechMs, VoiceTrace.words(streamed), refinedWords, taken, lastEnd, options.hold))
             }
             post(id) { listener.onResults(listOfNotNull(text.takeIf { it.isNotEmpty() })) }
         } catch (t: Throwable) {
@@ -224,6 +232,10 @@ class SherpaSpeechToText internal constructor(
     }
 
     private enum class Outcome { ENDED, CANCELLED, FAILED }
+
+    /** K76: how long the last phrase was heard and why listening ended (for [VoiceTrace]). */
+    @Volatile private var lastSpeechMs = 0L
+    @Volatile private var lastEnd = VoiceTrace.End.STOPPED
 
     /**
      * Feeds [early] (the pre-roll) and then the microphone to the model until the phrase ends
@@ -241,6 +253,8 @@ class SherpaSpeechToText internal constructor(
     ): Outcome {
         val pcm = ShortArray(SherpaAudio.CHUNK)
         val started = SystemClock.elapsedRealtime()
+        lastSpeechMs = 0
+        lastEnd = VoiceTrace.End.STOPPED
         var shown = ""
         var changed = started
         var speech = false
@@ -248,7 +262,10 @@ class SherpaSpeechToText internal constructor(
         while (true) {
             if (id != session) return Outcome.CANCELLED
             val samples = pending ?: run {
-                if (stopping == id) return Outcome.ENDED
+                if (stopping == id) {
+                    lastEnd = if (options.hold) VoiceTrace.End.RELEASED else VoiceTrace.End.STOPPED
+                    return Outcome.ENDED
+                }
                 val n = record.read(pcm, 0, pcm.size)
                 if (n < 0) return Outcome.FAILED
                 if (n == 0) return@run null
@@ -272,8 +289,15 @@ class SherpaSpeechToText internal constructor(
                 }
                 post(id) { listener.onPartial(text) }
             }
-            if (ListenTuning.sherpaEnded(recognizer.isEndpoint(stream), now - started, now - changed, speech, options)) return Outcome.ENDED
-            if (now - started > SherpaAudio.MAX_SESSION_MS) return Outcome.ENDED
+            lastSpeechMs = now - started
+            if (ListenTuning.sherpaEnded(recognizer.isEndpoint(stream), now - started, now - changed, speech, options)) {
+                lastEnd = VoiceTrace.End.PAUSE
+                return Outcome.ENDED
+            }
+            if (now - started > SherpaAudio.MAX_SESSION_MS) {
+                lastEnd = VoiceTrace.End.TOO_LONG
+                return Outcome.ENDED
+            }
         }
     }
 

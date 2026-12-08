@@ -126,4 +126,28 @@ class SecondPassTest {
         assertEquals(SecondPass.Result("а", SecondPass.Source.FIRST_PASS_EMPTY), SecondPass.choose("а", null))
         assertEquals(2_500L, SecondPass.BUDGET_MS)
     }
+
+    @Test fun `K76 the second pass never shortens the phrase`() {
+        assertEquals(
+            SecondPass.Result("открой ватсап бизнес", SecondPass.Source.FIRST_PASS_LONGER),
+            SecondPass.choose("открой ватсап бизнес", "бизнес"),
+        )
+        assertEquals(
+            SecondPass.Result("ответь на сообщение", SecondPass.Source.FIRST_PASS_LONGER),
+            SecondPass.choose("ответь на сообщение", "ответь"),
+        )
+        // Same length or longer: its letters are better, it is taken.
+        assertEquals(SecondPass.Result("открой ютуб", SecondPass.Source.SECOND_PASS), SecondPass.choose("открой ю туп", "открой ютуб"))
+        assertEquals(SecondPass.Result("найди кофе рядом", SecondPass.Source.SECOND_PASS), SecondPass.choose("найди кофе", "найди кофе рядом"))
+    }
+
+    @Test fun `K76 the trace keeps the last ten phrases and counts words`() {
+        VoiceTrace.clear()
+        repeat(12) { VoiceTrace.add(VoiceTrace.Phrase(1_000L * it, 3, 2, SecondPass.Source.FIRST_PASS_LONGER, VoiceTrace.End.PAUSE, false)) }
+        assertEquals(10, VoiceTrace.last().size)
+        assertEquals(2_000L, VoiceTrace.last().first().speechMs)
+        assertEquals(3, VoiceTrace.words("  открой  ватсап бизнес "))
+        assertEquals(0, VoiceTrace.words(null))
+        VoiceTrace.clear()
+    }
 }
