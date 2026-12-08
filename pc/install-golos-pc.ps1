@@ -220,7 +220,7 @@ function Find-ModelsDir {
     if ($set -and (Count-Manifests $set) -gt 0) { return $set }
     $cands = @()
     if ($set) { $cands += $set }
-    $cands += (Join-Path $env:USERPROFILE ".ollama\models")
+    $cands += (Join-Path $env:USERPROFILE ".ollama\models"); $cands += $env:USERPROFILE
     if ($ollama) { $od = Split-Path -Parent $ollama; $cands += (Join-Path $od "models"); $cands += (Join-Path $od ".ollama\models") }
     foreach ($d in (Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
         $r = $d.Root
