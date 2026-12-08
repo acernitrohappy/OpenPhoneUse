@@ -209,6 +209,8 @@ class AgentLoop(
      * leaves both out. Every skill and plan step runs through [executor] and its guards.
      */
     private val skills: com.phoneuse.agent.skills.SkillBook? = null,
+    /** GOLOS K65: the «Глаза закрыты» screen commands on the quick path ([com.phoneuse.eyesfree.EyesFreePath]); null leaves them out. */
+    private val eyesFree: com.phoneuse.eyesfree.EyesFreeOptions? = null,
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
 
@@ -222,6 +224,10 @@ class AgentLoop(
 
     /** GOLOS K43: true when [QuickPath] gave this run's result: no model was called (the reply's "⚡" line). */
     @Volatile var quick: Boolean = false
+        private set
+
+    /** GOLOS K65: the result came from a «Глаза закрыты» screen command, whose words already say where the user is. */
+    @Volatile var eyesFreeDone: Boolean = false
         private set
 
     /**
@@ -418,6 +424,14 @@ class AgentLoop(
         // K54: «открой X и …»: the code opens X (as the quick «открой X»), the model does the rest, starting in X.
         var opened: QuickPath.Opened? = null
         if (quickCommands && images.isEmpty()) {
+            // K65: «что на экране», «прочитай всё», «нажми …», «открой третий», «назад»: the screen by voice, no model.
+            val seen = eyesFree?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(message) } }
+            if (seen != null) {
+                quick = true
+                eyesFreeDone = true
+                emit(seen)
+                return
+            }
             // K59: a skill's words («найди в ютубе …», «навык …», «запомни как навык …») are done by the skill engine.
             val skilled = skills?.let { book -> with(com.phoneuse.agent.skills.SkillPath(executor, evidence, book)) { perform(message) } }
             if (skilled != null) {
