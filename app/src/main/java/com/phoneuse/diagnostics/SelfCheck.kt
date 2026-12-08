@@ -5,6 +5,7 @@ import com.phoneuse.agent.GlobalAction
 import com.phoneuse.agent.MessengerGuard
 import com.phoneuse.agent.QuickIntent
 import com.phoneuse.agent.ServiceUnavailableException
+import com.phoneuse.agent.intent.FuzzyIntent
 import com.phoneuse.agent.SettleKind
 import com.phoneuse.i18n.tr
 import com.phoneuse.screen.TreeCompressor
@@ -91,7 +92,7 @@ class SelfCheck(
     private suspend fun scenario(s: Scenario, started: Long): ScenarioResult = when (s) {
         Scenario.ACCESS -> timed(s, started, access())
         Scenario.SCREEN -> screen(started)
-        Scenario.QUICK -> timed(s, started, quickLines())
+        Scenario.QUICK -> timed(s, started, quickLines().let { (summary, lines) -> liveLines().let { (live, more) -> "$summary · $live" to lines + more } })
         Scenario.TELEGRAM -> {
             if (!access().accessibilityConnected) {
                 ScenarioResult(s, CheckMark.FAIL, clock() - started, tr("The accessibility service is not connected", "접근성 서비스가 연결되어 있지 않아요"))
@@ -239,6 +240,45 @@ class SelfCheck(
             }
             val ok = lines.count { it.mark == CheckMark.OK }
             return tr("Recognised: $ok of ${lines.size}", "인식: ${lines.size}개 중 $ok") to lines
+        }
+
+        /**
+         * GOLOS K71: live speech as recognition writes it (slips in app names, polite words, another word order): how many
+         * the code does without the model, by the exact rules (K43–K70) or by the fuzzy layer ([FuzzyIntent]). Only read.
+         */
+        val LIVE = listOf(
+            "эй голос, найди пожалуйста в ю тубе кофе", "найди кофе в ютубе", "поищи на ютубе мультики", "открой инстограм",
+            "открой воцап", "запусти ю туб", "открой тик ток", "открой тг", "зайди в настройки вай фая", "открой блю туз",
+            "маме позвони", "сколько щас времени", "включи котиков на ютубе", "гугли рецепт блинов", "позвони мамочке пожалуйста",
+        )
+
+        /** K71: S3's lines for [LIVE]: caught by the exact rules, by the fuzzy layer (done or asked first), or the model's. */
+        fun liveLines(phrases: List<String> = LIVE): Pair<String, List<CheckLine>> {
+            var exact = 0
+            var fuzzy = 0
+            val lines = phrases.map { p ->
+                val rules = runCatching { FuzzyIntent.byRules(p) }.getOrDefault(false)
+                val guess = if (rules) null else runCatching { FuzzyIntent.understand(p) }.getOrNull()
+                val (text, mark) = when {
+                    rules -> {
+                        exact++
+                        tr("exact rule", "정확한 규칙") to CheckMark.OK
+                    }
+                    guess != null && guess.question != null -> {
+                        fuzzy++
+                        tr("fuzzy, asks first: ${guess.question}", "유사 인식, 먼저 물어봄: ${guess.question}") to CheckMark.OK
+                    }
+                    guess != null -> {
+                        fuzzy++
+                        val score = "%.2f".format(guess.score)
+                        tr("fuzzy ($score): «${guess.phrase}»", "유사 인식 ($score): «${guess.phrase}»") to CheckMark.OK
+                    }
+                    else -> tr("not recognised: goes to the model", "인식 안 됨: 모델로 가요") to CheckMark.WARN
+                }
+                CheckLine("«$p» → $text", mark)
+            }
+            val caught = exact + fuzzy
+            return tr("live phrases without the model: $caught of ${phrases.size} (exact rules: $exact)", "모델 없이 처리한 실제 말: ${phrases.size}개 중 $caught (정확한 규칙: $exact)") to lines
         }
 
         // ---- S6 --------------------------------------------------------------------------------------------------
