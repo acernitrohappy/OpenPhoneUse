@@ -204,6 +204,11 @@ class AgentLoop(
     private val quickClock: () -> java.time.ZonedDateTime = java.time.ZonedDateTime::now,
     /** GOLOS K56: the phone's facts for the quick «какая версия андроида» (the runner reads them; tests pass fixed ones). */
     private val quickPhone: () -> com.phoneuse.diagnostics.PhoneInfo? = { null },
+    /**
+     * GOLOS K59: the skills (built-in and saved) for the quick path, and the run_plan tool with them; null (the default)
+     * leaves both out. Every skill and plan step runs through [executor] and its guards.
+     */
+    private val skills: com.phoneuse.agent.skills.SkillBook? = null,
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
 
@@ -227,13 +232,14 @@ class AgentLoop(
     private val compactPrompt = promptStyle == PromptStyle.COMPACT
 
     /** The system prompt sent: [instructions], or their compact form. */
-    private val prompt: String = if (compactPrompt) CompactPrompt.instructions(instructions) else instructions
+    private val prompt: String = if (compactPrompt) CompactPrompt.instructions(instructions, plans = skills != null) else instructions
 
     /**
      * Every tool this run has: delegate whenever there is a helper. It stays listed after the helper fails (it then
      * answers with an error), so the tool list, and with it the prompt cache, never changes mid-run.
      */
-    private val allTools = executor.specs.filter { it.name != "delegate" || helper != null }
+    private val allTools = executor.specs.filter { it.name != "delegate" || helper != null } +
+        listOfNotNull(com.phoneuse.agent.skills.RunPlan.spec.takeIf { skills != null })
 
     /**
      * Compact prompt: the tools it may offer. A tool that cannot work in this run (the file tools without the
@@ -285,7 +291,7 @@ class AgentLoop(
             // A message with attachments may carry file text the user did not write, so it does not count.
             if (!attached) executor.userSaid(message)
             if (compactPrompt) {
-                offerCompact(CompactPrompt.select(message, compactNames))
+                offerCompact(CompactPrompt.select(message, compactNames) + listOfNotNull(com.phoneuse.agent.skills.RunPlan.NAME.takeIf { skills != null }))
                 if (TRACE_ON) TRACE.info("prompt=compact chars=${CompactPrompt.size(prompt, tools)} tools=${tools.joinToString(",") { it.name }}")
             }
             loop(history, message, observeFirst, images, note)
@@ -361,6 +367,8 @@ class AgentLoop(
         // stops after two such touches, and is never reported done when that chat was not found.
         val messenger = MessengerGuard.parse(message)?.let { MessengerGuard.Watch(it) }
         val sendsBefore = executor.sendsConfirmed
+        // K59: the model's whole-chain plans of this run (one more after one that stopped on the way).
+        val plans = skills?.let { com.phoneuse.agent.skills.RunPlan(executor, it) }
 
         /**
          * K45: the end of a send task that claims success while the recipient's chat never opened, no notification
@@ -410,6 +418,14 @@ class AgentLoop(
         // K54: «открой X и …»: the code opens X (as the quick «открой X»), the model does the rest, starting in X.
         var opened: QuickPath.Opened? = null
         if (quickCommands && images.isEmpty()) {
+            // K59: a skill's words («найди в ютубе …», «навык …», «запомни как навык …») are done by the skill engine.
+            val skilled = skills?.let { book -> with(com.phoneuse.agent.skills.SkillPath(executor, evidence, book)) { perform(message) } }
+            if (skilled != null) {
+                quick = true
+                if (TRACE_ON) TRACE.info("quick=skill status=${skilled.status}")
+                emit(skilled)
+                return
+            }
             val intent = QuickIntent.parse(message)
             if (intent != null) {
                 val done = with(QuickPath(executor, evidence, quickClock, quickPhone)) { perform(intent) }
@@ -709,7 +725,7 @@ class AgentLoop(
                     addOutput(InputItem.FunctionOutput(call.callId, text), null)
                     continue
                 }
-                if (!deviceUsed && (call.name in ToolExecutor.DEVICE_TOOLS || call.name == "delegate")) {
+                if (!deviceUsed && (call.name in ToolExecutor.DEVICE_TOOLS || call.name == "delegate" || call.name == com.phoneuse.agent.skills.RunPlan.NAME)) {
                     // Before the helper's first look as well: the touch blocker and the service check come first.
                     emit(AgentEvent.DeviceUse)
                     deviceUsed = true
@@ -767,6 +783,15 @@ class AgentLoop(
                     addOutput(InputItem.FunctionOutput(call.callId, annotate(Helper.output(r), step, description, r.screen)), r.screen)
                     r.screen?.let { current = it; evidence.screen = it }
                     evidence.action(description, r.ok)
+                    continue
+                }
+                // K59: a whole plan, run step by step by the code through the executor; the model gets one result.
+                if (call.name == com.phoneuse.agent.skills.RunPlan.NAME && plans != null) {
+                    input += call
+                    val r = with(plans) { run(parseArgs(call), evidence, messenger, current) }
+                    if (TRACE_ON) TRACE.info("step=$step call=run_plan -> ${r.output.take(600).replace('\n', '|')}")
+                    addOutput(InputItem.FunctionOutput(call.callId, r.output), r.screen)
+                    r.screen?.let { current = it; evidence.screen = it }
                     continue
                 }
                 val result = executor.execute(call, current)
@@ -1192,7 +1217,7 @@ class AgentLoop(
          * Calls that act on the phone or end the turn's work: only the first of them in a turn runs, since the
          * others were chosen on a screen it may change (or after a question not yet answered).
          */
-        private val SINGLE: Set<String> = ToolExecutor.DEVICE_TOOLS + setOf("delegate", "ask_user", "hand_to_user", "finish")
+        private val SINGLE: Set<String> = ToolExecutor.DEVICE_TOOLS + setOf("delegate", "ask_user", "hand_to_user", "finish", "run_plan")
 
         /**
          * The calls of a turn that run: every update_plan and data tool (in order), and the first call that acts on
@@ -1230,7 +1255,7 @@ class AgentLoop(
                 "모델이 답 대신 깨진 명령을 보내서 더 진행하지 않았어요. 다시 시도하거나 다르게 말해 주세요.",
             )
 
-        val QUIET_TOOLS = setOf("finish", "show_card", "remember", "forget", "delegate")
+        val QUIET_TOOLS = setOf("finish", "show_card", "remember", "forget", "delegate", "run_plan")
 
         /** Tools that wait for the user (K24: the run is WAITING_USER). */
         val USER_TOOLS = setOf("ask_user", "hand_to_user")
@@ -1242,7 +1267,7 @@ class AgentLoop(
         val TIP_ACTIONS = setOf("tap", "long_press", "type_text", "scroll", "swipe", "pinch", "rotate", "two_finger_swipe", "press_key", "open_app", "open_uri", "batch")
 
         /** Actions that work inside an app, as opposed to only opening one. */
-        val WORK_TOOLS = TIP_ACTIONS - setOf("open_app", "open_uri") + "delegate"
+        val WORK_TOOLS = TIP_ACTIONS - setOf("open_app", "open_uri") + "delegate" + "run_plan"
 
         /** Fields whose input must never be kept, even as a label. */
         val SECRET_FIELD = Regex("(?i)(?<![a-z])(otp|pin|passcode|password|passwd|cvc|cvv|code)(?![a-z])|인증|비밀번호|보안|코드")

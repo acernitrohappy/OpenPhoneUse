@@ -199,6 +199,7 @@ fun SettingsScreen(
     var choice by rememberSaveable { mutableStateOf<Choice?>(null) }
     var permissionsOpen by rememberSaveable { mutableStateOf(false) }
     var licensesOpen by rememberSaveable { mutableStateOf(false) }
+    var skillsOpen by rememberSaveable { mutableStateOf(false) } // GOLOS K59
     var localModelOpen by rememberSaveable { mutableStateOf(false) }
     var modelManagerOpen by rememberSaveable { mutableStateOf(false) }
     var pcBrainOpen by rememberSaveable { mutableStateOf(false) }
@@ -261,6 +262,11 @@ fun SettingsScreen(
     if (licensesOpen) {
         BackHandler { licensesOpen = false }
         LicensesPage(onBack = { licensesOpen = false }, modifier = modifier)
+        return
+    }
+    if (skillsOpen) {
+        BackHandler { skillsOpen = false }
+        SkillsPage(onBack = { skillsOpen = false }, modifier = modifier)
         return
     }
     if (localModelOpen) {
@@ -352,6 +358,8 @@ fun SettingsScreen(
                     ),
                     quickCommands,
                 ) { v -> scope.launch { settings.setQuickCommands(v) } }
+                // GOLOS K59: the skills (built-in and the user's own), each saved one with its delete button.
+                SubRow(tr("Skills", "스킬"), tr("Known paths done without the model; yours can be deleted", "모델 없이 하는 알려진 경로; 내 스킬은 지울 수 있어요"), onClick = { skillsOpen = true })
                 SubRow(Brain.CLOUD.title, CloudText.rowSub(account.mode, cloudAllowed), onClick = { cloudOpen = true })
             }
 
