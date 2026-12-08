@@ -27,6 +27,8 @@ class LocalModelClient(
     private val images: Boolean = true,
     /** K53: told around each step that gives the model a picture of the screen (the task mark's «vision: …»). */
     private val frames: FrameMarks? = null,
+    /** GOLOS K69 «Короткие ответы модели» (off by default): read at each step, see [ShortReplies]. */
+    private val short: () -> Boolean = { false },
 ) : ModelClient {
 
     override suspend fun next(
@@ -44,10 +46,13 @@ class LocalModelClient(
         // K53: set when this step's request carries a picture; the mark is written just before it goes to the engine.
         var framed = false
         var ok = false
+        val shortOn = runCatching { short() }.getOrDefault(false)
+        val system = if (shortOn) ShortReplies.instructions(instructions) else instructions
+        val limits = if (shortOn) ShortReplies.limits(input, tools) else LocalLimits.NONE
         val reply = try {
             runtime.run(
                 prepare = { engine ->
-                    LocalPrompt.build(instructions, input, tools, config, images && engine.supportsImages, ::turnOf).also { r ->
+                    LocalPrompt.build(system, input, tools, config, images && engine.supportsImages, ::turnOf).copy(limits = limits).also { r ->
                         if (r.hasImages && frames != null) {
                             framed = true
                             runCatching { frames?.before() }
@@ -150,6 +155,12 @@ class LocalRuntime(
     @Volatile var reusedShrunk = 0
         private set
 
+    /**
+     * GOLOS K69, S8: told after every turn that went well ([LocalTurn]: a new conversation or the open one, the reply's
+     * timing and size, the engine's figures when it measures). Null (the app's runtime): nothing is told.
+     */
+    @Volatile var onTurn: ((LocalTurn) -> Unit)? = null
+
     /** K52: conversations whose decode never ended: kept (not closed) with their engine, which is then not closed either. */
     private val stuck = ArrayList<LocalSession>()
 
@@ -175,14 +186,23 @@ class LocalRuntime(
         val shrunk = !exact && open != null && sessionKey == key && runCatching { reuseShrunk() }.getOrDefault(false) &&
             shrunkOnly(transcript, request.history) && roomFor(open, request.last)
         if (shrunk) reusedShrunk++
-        val s = if (exact || shrunk) open!! else {
+        val reopened = !(exact || shrunk)
+        // K69, S8: why this step reads everything again (only worked out while S8 listens).
+        val why = if (reopened && onTurn != null) {
+            reopenReason(open != null, sessionKey == key, transcript, request.history, runCatching { reuseShrunk() }.getOrDefault(false))
+        } else {
+            null
+        }
+        var prefill = 0
+        val s = if (!reopened) open!! else {
             closeSession()
             try {
                 e.open(request.system, request.tools, request.history).also {
                     session = it
                     sessionKey = key
                     opened++
-                    prefilledChars += request.system.length + request.history.sumOf(::chars)
+                    prefill = request.system.length + request.history.sumOf(::chars)
+                    prefilledChars += prefill
                 }
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
@@ -190,10 +210,15 @@ class LocalRuntime(
             }
         }
         return try {
-            val reply = s.send(request.last, onText)
+            val reply = s.send(request.last, request.limits, onText)
             // K62: after a reuse of shortened outputs the conversation holds the longer ones; the agent's (shorter)
             // history is what the next step is compared with, so a further shortening is told as such.
             transcript = request.history + request.last + modelMessage(reply, request.tools.mapTo(HashSet()) { it.name })
+            onTurn?.let { tell ->
+                val out = reply.text.length + reply.thought.length + reply.calls.sumOf { it.name.length + it.argumentsJson.length }
+                val stats = runCatching { s.stats() }.getOrNull()
+                runCatching { tell(LocalTurn(reopened, prefill + chars(request.last), reply.firstMs, reply.totalMs, out, stats, why)) }
+            }
             if (reply.finishReason == "max_tokens") closeSession()
             reply
         } catch (t: Throwable) {
@@ -288,6 +313,31 @@ class LocalRuntime(
                 changed = true
             }
             return changed
+        }
+
+        /**
+         * K69, S8: why a step opened a conversation anew instead of going on in the open one: none was open ([Reopen.NEW]:
+         * the first step, or the one after a failed or cut turn), the system prompt or the tools changed, the history has
+         * another length (the window's budget dropped its oldest messages, a fold), only older outputs got shorter but the
+         * reuse is off ([Reopen.SHORTENED]) or there was no room ([Reopen.NO_ROOM]), or a message differs: [Reopen.Why.at]
+         * is its index and [Reopen.Why.kind] its kind («user», «model», «tool»).
+         */
+        fun reopenReason(open: Boolean, sameKey: Boolean, held: List<LocalMessage>, now: List<LocalMessage>, reuseOn: Boolean): Reopen.Why = when {
+            !open -> Reopen.Why(Reopen.NEW)
+            !sameKey -> Reopen.Why(Reopen.PROMPT)
+            held.size != now.size -> Reopen.Why(Reopen.LENGTH)
+            shrunkOnly(held, now) -> Reopen.Why(if (reuseOn) Reopen.NO_ROOM else Reopen.SHORTENED)
+            else -> {
+                val i = held.indices.firstOrNull { held[it] != now[it] } ?: 0
+                Reopen.Why(Reopen.CHANGED, i, kind(now.getOrNull(i)))
+            }
+        }
+
+        private fun kind(m: LocalMessage?): String = when (m) {
+            is LocalMessage.User -> "user"
+            is LocalMessage.Model -> "model"
+            is LocalMessage.Tool -> "tool"
+            null -> "?"
         }
 
         private fun shorter(old: String, new: String): Boolean =

@@ -41,12 +41,62 @@ data class LocalReply(
     val calls: List<LocalCall>,
     val finishReason: String? = null,
     val thought: String = "",
+    /**
+     * GOLOS K69: from the send to the engine's first piece of the reply (any: text, a call, a thought), and to its end,
+     * in ms; null when the engine does not tell. The first piece is about the end of the prefill (the engine may hold a
+     * tool call back until it is whole, so for a call-only reply it can come late: see [LocalStats] for exact figures).
+     */
+    val firstMs: Long? = null,
+    val totalMs: Long? = null,
 )
+
+/**
+ * GOLOS K69 «Короткие ответы модели»: limits of one reply. [maxTokens] caps its decode (LiteRT-LM's maxOutputToken,
+ * thinking tokens included); [noThinking] asks the model not to think aloud (Gemma 4's thinking channel). Null and
+ * false: the engine's defaults, as before K69.
+ */
+data class LocalLimits(val maxTokens: Int? = null, val noThinking: Boolean = false) {
+    companion object {
+        val NONE = LocalLimits()
+    }
+}
+
+/**
+ * GOLOS K69, S8: one turn of the phone's model as [LocalRuntime] saw it: whether it opened a conversation (a full
+ * prefill of [prefillChars] characters) or went on in the open one, the reply's timing ([LocalReply.firstMs],
+ * [LocalReply.totalMs]), the characters it wrote (text, calls and thought) and the engine's own figures when it was
+ * loaded to measure ([LocalStats]).
+ */
+data class LocalTurn(
+    val opened: Boolean,
+    val prefillChars: Int,
+    val firstMs: Long?,
+    val totalMs: Long?,
+    val outChars: Int,
+    val stats: LocalStats? = null,
+    /** Why it opened a conversation anew ([LocalRuntime.reopenReason]); null when it went on in the open one. */
+    val reopen: Reopen.Why? = null,
+)
+
+/** GOLOS K69: the reasons a step of the phone's model reads its whole input again (a full prefill). */
+object Reopen {
+    const val NEW = "new"
+    const val PROMPT = "prompt"
+    const val LENGTH = "length"
+    const val SHORTENED = "shortened"
+    const val NO_ROOM = "no_room"
+    const val CHANGED = "changed"
+
+    data class Why(val code: String, val at: Int? = null, val kind: String? = null)
+}
 
 /** A conversation inside the engine: it keeps the messages sent so far (its KV cache). */
 interface LocalSession : AutoCloseable {
     /** Sends [message] and waits for the model's whole reply; [onText] gets the reply text as it is decoded. */
     suspend fun send(message: LocalMessage, onText: (String) -> Unit): LocalReply
+
+    /** GOLOS K69: [send] within [limits]; an engine that has no such limits sends as is. */
+    suspend fun send(message: LocalMessage, limits: LocalLimits, onText: (String) -> Unit): LocalReply = send(message, onText)
 
     /**
      * The engine's own figures for the last [send] (GOLOS K23, the "Check model and voice" screen), or null when the

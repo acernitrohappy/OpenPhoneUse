@@ -269,6 +269,12 @@ class SettingsStore internal constructor(
     val speedReuse: Flow<Boolean> = store.data.map { it[SPEED_REUSE] ?: false }
 
     /**
+     * GOLOS K69 «Короткие ответы модели»: the phone's model writes the tool call alone, without thinking aloud, capped
+     * per action step (model/local ShortReplies). Off by default until it is checked on the phone (S8 compares).
+     */
+    val speedShort: Flow<Boolean> = store.data.map { it[SPEED_SHORT] ?: false }
+
+    /**
      * GOLOS K55, Settings › Cloud › Gemini «Отправлять в облако картинку экрана»: off by default ([GEMINI_SCREEN_IMAGE_DEFAULT]).
      * Off, a task on Gemini works from the list of screen elements only (less traffic, faster answers on the free tier);
      * on, the screenshot goes too, as [screenContent] says.
@@ -576,6 +582,10 @@ class SettingsStore internal constructor(
         store.edit { it[SPEED_REUSE] = v }
     }
 
+    suspend fun setSpeedShort(v: Boolean) {
+        store.edit { it[SPEED_SHORT] = v }
+    }
+
     /** K42: [mode] must be a cloud provider; null = the first one configured. */
     suspend fun setHybridCloud(mode: AuthMode?) {
         store.edit { if (mode == null) it.remove(HYBRID_CLOUD) else it[HYBRID_CLOUD] = mode.name }
@@ -702,6 +712,7 @@ class SettingsStore internal constructor(
         private val QUICK_COMMANDS = booleanPreferencesKey("quick_commands")
         private val SPEED_PHRASE = booleanPreferencesKey("speed_phrase")
         private val SPEED_REUSE = booleanPreferencesKey("speed_reuse")
+        private val SPEED_SHORT = booleanPreferencesKey("speed_short")
         private val GEMINI_SCREEN_IMAGE = booleanPreferencesKey("gemini_screen_image")
 
         /** K55: the screenshot does not go to Gemini unless the owner turns it on. */

@@ -96,6 +96,12 @@ private object SpeedText {
             "The phone's model goes on in its open conversation when only older screens were shortened, instead of reading everything again. Experimental: off until checked on this phone (S8 shows the full prefills).",
             "예전 화면만 줄었을 때 휴대폰 모델이 전부 다시 읽지 않고 열린 대화를 이어가요. 실험 기능: 이 휴대폰에서 확인하기 전까지 꺼 두세요(S8이 전체 prefill을 보여 줘요).",
         )
+    val short: String get() = tr("Short model replies", "짧은 모델 답")
+    val shortSub: String
+        get() = tr(
+            "The phone's model writes only the tool call, without thinking aloud, and an action step is capped at 96 tokens. Fewer tokens to write: a shorter step. Experimental: off until checked on this phone (S8 compares the reply length).",
+            "휴대폰 모델이 생각을 쓰지 않고 도구 호출만 쓰며, 동작 단계는 96토큰까지예요. 쓸 토큰이 적으면 단계가 짧아져요. 실험 기능: 이 휴대폰에서 확인하기 전까지 꺼 두세요(S8이 답 길이를 비교해요).",
+        )
     val on: String get() = tr("on", "켜짐")
     val off: String get() = tr("off", "꺼짐")
     val back: String get() = tr("Back", "뒤로")
@@ -158,6 +164,7 @@ fun SpeedScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val profiles by SpeedLog.profiles.collectAsState()
     val phrase by settings.speedPhrase.collectAsState(false)
     val reuse by settings.speedReuse.collectAsState(false)
+    val short by settings.speedShort.collectAsState(false)
 
     fun share() {
         val header = listOf("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}")
@@ -213,6 +220,7 @@ fun SpeedScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
             SwitchLine(SpeedText.phrase, SpeedText.phraseSub, phrase) { v -> scope.launch { settings.setSpeedPhrase(v) } }
             SwitchLine(SpeedText.reuse, SpeedText.reuseSub, reuse) { v -> scope.launch { settings.setSpeedReuse(v) } }
+            SwitchLine(SpeedText.short, SpeedText.shortSub, short) { v -> scope.launch { settings.setSpeedShort(v) } }
             if (profiles.isNotEmpty()) {
                 PuButton(SpeedText.share, { share() }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
                 PuButton(SpeedText.clear, { SpeedLog.clear() }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)

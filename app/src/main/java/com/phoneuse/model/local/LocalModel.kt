@@ -20,6 +20,12 @@ object LocalModel {
     @Volatile var reuseContext: Boolean = false
 
     /**
+     * GOLOS K69 «Короткие ответы модели» (Settings → Скорость, off by default): AppGraph keeps it equal to the setting;
+     * every client of the app's runtime reads it at each step ([ShortReplies]).
+     */
+    @Volatile var shortReplies: Boolean = false
+
+    /**
      * GOLOS K62: the phone's model will not see pictures: the engine is loaded without its vision part, or (not loaded
      * yet) none of its tries loads one. Then a screen read needs no screenshot. False when unknown.
      */
@@ -34,7 +40,7 @@ object LocalModel {
 
     /** A client for one run; [screenshots] false = the "text only" screen setting. */
     fun client(context: Context, screenshots: Boolean, config: LocalModelConfig = LocalModelConfig()): ModelClient =
-        LocalModelClient(runtime(context, config), config, images = screenshots, frames = TaskFrames(context.applicationContext))
+        LocalModelClient(runtime(context, config), config, images = screenshots, frames = TaskFrames(context.applicationContext), short = { shortReplies })
 
     /**
      * K53: the running task's mark says «vision: первый кадр» (no step with a picture went well yet on this phone with
@@ -103,17 +109,26 @@ object LocalModel {
      * K51, S5 «на процессоре»: a runtime of its own on [attempts], for one sandbox run. The app's engine is freed
      * first (two models do not fit in memory); it loads again on the next task. [SeparateRuntime.close] frees this one.
      */
-    suspend fun separate(context: Context, attempts: List<LocalAccel.Attempt>, config: LocalModelConfig = LocalModelConfig()): SeparateRuntime {
+    suspend fun separate(
+        context: Context,
+        attempts: List<LocalAccel.Attempt>,
+        config: LocalModelConfig = LocalModelConfig(),
+        /** K69, S8: the engine's benchmark on, so its turns report prefill and decode apart ([LocalTurn.stats]). */
+        measure: Boolean = false,
+    ): SeparateRuntime {
         unload()
         val app = context.applicationContext
         val holder = SeparateRuntime(config)
-        holder.runtime = LocalRuntime {
+        holder.runtime = LocalRuntime(reuseShrunk = { holder.reuse }) {
             val f = files(app)
-            LiteRtLmEngine.load(f.modelFile, File(app.cacheDir, "litertlm").apply { mkdirs() }, config, attempts = attempts)
+            LiteRtLmEngine.load(f.modelFile, File(app.cacheDir, "litertlm").apply { mkdirs() }, config, attempts = attempts, measure = measure)
                 .also { holder.backend = label(it) }
         }
         return holder
     }
+
+    /** K69, S8: the tries of the app's own engine now («Ускоритель» and its protection), for a separate one like it. */
+    fun attempts(context: Context): List<LocalAccel.Attempt> = LocalAccel.attempts(files(context).accel())
 
     /** A runtime outside the app's own ([separate]) and the engine it loaded. */
     class SeparateRuntime internal constructor(private val config: LocalModelConfig) {
@@ -123,8 +138,15 @@ object LocalModel {
         @Volatile var backend: String? = null
             internal set
 
+        /**
+         * K69, S8: the context reuse of this runtime (K62's setting, here only for this runtime; the owner's setting is
+         * not touched) and its clients' short replies ([ShortReplies]), switched between S8's ways.
+         */
+        @Volatile var reuse: Boolean = false
+        @Volatile var short: Boolean = false
+
         /** K53: [images] true for «S5 со зрением» (the sandbox's synthetic picture goes to the vision part). */
-        fun client(images: Boolean = false): ModelClient = LocalModelClient(runtime, config, images = images)
+        fun client(images: Boolean = false): ModelClient = LocalModelClient(runtime, config, images = images, short = { short })
 
         suspend fun close() = runtime.unload()
     }

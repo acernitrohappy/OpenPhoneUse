@@ -24,6 +24,8 @@ import kotlinx.serialization.json.jsonObject
  *   - Python style, as Gemma 3 wrote: `tap(index=6)`, `print(default_api.tap(index=6))`, alone on its line;
  *   - JSON: {"name":"tap","arguments":{…}} (also "parameters"/"args", OpenAI's {"function":{…}}, {"tool_calls":[…]},
  *     {"tap":{…}}), bare or in a block.
+ * GOLOS K69 («Короткие ответы модели», [ShortReplies]): a model told to write the call alone may also drop `call:` —
+ * `tap{index:6}`, the tool's name right before its braces: read for the offered names only, like the shapes above.
  * Gemma 4's thinking (<|channel>thought …<channel|>) that reached the text is split off first ([splitThinking]).
  */
 internal object Gemma4ToolCalls {
@@ -41,6 +43,9 @@ internal object Gemma4ToolCalls {
 
     /** `call:name{` of the native syntax without its special tokens (not inside another word, e.g. «recall:»). */
     private val BARE_NATIVE = Regex("""(?<![A-Za-z0-9_])call:\s*([A-Za-z_][A-Za-z0-9_.\-]*)\s*\{""")
+
+    /** K69: `name{` of an offered tool without `call:` (not after a letter, a dot, a colon or a quote: never JSON's `"tap":{`). */
+    private val SHORT_NATIVE = Regex("""(?<![A-Za-z0-9_.:"'])([A-Za-z_][A-Za-z0-9_]*)[ \t]*\{""")
 
     /** A Python-style call alone on its line, optionally inside print(...). */
     private val PY_LINE = Regex("""^\s*(?:print\s*\(\s*)?((?:[A-Za-z_]\w*\.)?[A-Za-z_]\w*)\s*\((.*)\)\s*\)?\s*;?\s*$""")
@@ -179,6 +184,29 @@ internal object Gemma4ToolCalls {
                 }
                 var end = close!! + 1
                 // A stray ')' after the call (vLLM's parser notes the model writes one sometimes).
+                if (end < rest.length && rest[end] == ')') end++
+                out.append(rest, i, m.range.first)
+                calls += call
+                i = end
+            }
+            out.append(rest, minOf(i, rest.length), rest.length)
+            rest = out.toString()
+        }
+        // 2b. K69: the native syntax without `call:` either, for the offered names only.
+        run {
+            val out = StringBuilder()
+            var i = 0
+            while (true) {
+                val m = SHORT_NATIVE.find(rest, i) ?: break
+                val name = m.groupValues[1]
+                val close = if (name in known) matching(rest, m.range.last) else null
+                val call = close?.let { parseNative("call:" + rest.substring(m.range.first, it + 1))?.let { c -> named(c, known) } }
+                if (call == null) {
+                    out.append(rest, i, m.range.last + 1)
+                    i = m.range.last + 1
+                    continue
+                }
+                var end = close!! + 1
                 if (end < rest.length && rest[end] == ')') end++
                 out.append(rest, i, m.range.first)
                 calls += call
@@ -440,6 +468,7 @@ internal object Gemma4ToolCalls {
         return when {
             t.contains(START) || t.contains(END) -> "gemma4"
             BARE_NATIVE.containsMatchIn(t) -> "gemma4-bare"
+            SHORT_NATIVE.find(t)?.let { m -> t.startsWith(m.value) && matching(t, m.range.last) != null } == true -> "gemma4-short"
             Regex("```[ \\t]*(tool_code|tool_call)").containsMatchIn(t) -> "tool_code"
             Regex("```[ \\t]*json").containsMatchIn(t) || Regex("""\{\s*"(name|tool|function|tool_calls)"\s*:""").containsMatchIn(t) -> "json"
             t.lines().any { PY_LINE.matches(it.trim()) && Regex("""\w\s*=""").containsMatchIn(it) } -> "python"
