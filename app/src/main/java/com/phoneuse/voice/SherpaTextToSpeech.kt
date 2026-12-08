@@ -108,13 +108,24 @@ class SherpaTextToSpeech(
             out.play()
             speaking.value = true
             val config = GenerationConfig(sid = VOICE, speed = 1.0f, extra = mapOf("lang" to locale.language))
+            // GOLOS K74: nothing may be thrown out of this callback. It runs inside sherpa-onnx's native generate(); an
+            // exception left pending there makes its next JNI call (NewFloatArray) abort the whole process (SIGABRT in
+            // libc, thread «sherpa-tts», seen on the owner's phone 08.12 12:40 and 15:08). Any failure stops this reading.
+            var broken: Throwable? = null
             tts.generateWithConfigAndCallback(text, config) { samples ->
-                if (reading.get() != id) return@generateWithConfigAndCallback 0
-                if (written == 0L) com.phoneuse.speed.SpeedMarks.speaking() // K62: the first sound of the reply
-                out.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
-                written += samples.size
-                if (reading.get() == id) 1 else 0
+                try {
+                    if (reading.get() != id) return@generateWithConfigAndCallback 0
+                    if (written == 0L) runCatching { com.phoneuse.speed.SpeedMarks.speaking() } // K62: the first sound
+                    val n = out.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
+                    if (n < 0) return@generateWithConfigAndCallback 0 // the track was stopped or is gone
+                    written += samples.size
+                    if (reading.get() == id) 1 else 0
+                } catch (t: Throwable) {
+                    broken = t
+                    0
+                }
             }
+            broken?.let { warn("local speech stopped", it); return false }
             // Let the last of it play out.
             val deadline = SystemClock.elapsedRealtime() + written * 1000 / tts.sampleRate() + DRAIN_SLACK_MS
             while (reading.get() == id && out.playbackHeadPosition < written && SystemClock.elapsedRealtime() < deadline) {

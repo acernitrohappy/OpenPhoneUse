@@ -169,6 +169,8 @@ object ExitReasons {
     fun engineVerdict(plan: List<Pair<ExitRecord, TaskMark?>>): EngineVerdict {
         val (r, task) = plan.lastOrNull { it.second != null } ?: return EngineVerdict.NONE
         if (r.reason != CRASH_NATIVE || task == null || task.brain != "PHONE") return EngineVerdict.NONE
+        // K74: the local voice (sherpa-onnx) died, not the model: the model's engine is not to blame for it.
+        if (voiceCrash(r)) return EngineVerdict.NONE
         val accel = task.accel?.takeIf { it.isNotBlank() } ?: return EngineVerdict.NONE
         return when {
             !usesGpu(accel) -> EngineVerdict.CPU_CRASH
@@ -186,8 +188,18 @@ object ExitReasons {
     fun safeModeDue(plan: List<Pair<ExitRecord, TaskMark?>>): Boolean {
         val (r, task) = plan.lastOrNull { it.second != null } ?: return false
         if (r.reason != CRASH_NATIVE || task == null || task.brain != "PHONE" || task.frame != null) return false
+        if (voiceCrash(r)) return false
         val accel = task.accel?.takeIf { it.isNotBlank() } ?: return false
         return accel.contains("GPU", ignoreCase = true) && !accel.contains("vision", ignoreCase = true)
+    }
+
+    /**
+     * K74: a native crash whose trace digest points at the local voice (sherpa-onnx: thread «sherpa-tts», frames in
+     * libsherpa-onnx-jni.so), as on the owner's phone 08.12 12:40 and 15:08 — not the phone's model, even mid-task.
+     */
+    fun voiceCrash(r: ExitRecord): Boolean {
+        val d = r.digest ?: return false
+        return (listOf(d.summary) + d.lines).any { it.contains("sherpa", ignoreCase = true) }
     }
 
     /** «GPU», «GPU + vision», «CPU + vision» (the vision part runs on the GPU) use the GPU; «CPU» does not. */
