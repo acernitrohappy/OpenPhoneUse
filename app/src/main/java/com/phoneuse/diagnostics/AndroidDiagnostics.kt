@@ -174,10 +174,13 @@ private class SherpaVoiceProbe(private val model: TtsModel) : VoiceProbe {
         val tts = SherpaModels.tts(model)
         val pieces = ArrayList<FloatArray>()
         val started = SystemClock.elapsedRealtime()
-        tts.generateWithConfigAndCallback(text, GenerationConfig(sid = 0, speed = 1.0f, extra = mapOf("lang" to language))) { samples ->
-            if (pieces.isEmpty()) onAudio()
-            pieces += samples.copyOf()
-            1
+        // GOLOS K78: made whole, without a callback into Kotlin, one at a time on the shared voice.
+        val made = synchronized(com.phoneuse.voice.SherpaModels.TTS_LOCK) {
+            tts.generateWithConfig(text, GenerationConfig(sid = 0, speed = 1.0f, extra = mapOf("lang" to language)))
+        }
+        if (made.samples.isNotEmpty()) {
+            onAudio()
+            pieces += made.samples
         }
         val synthesisMs = SystemClock.elapsedRealtime() - started
         val rate = tts.sampleRate()

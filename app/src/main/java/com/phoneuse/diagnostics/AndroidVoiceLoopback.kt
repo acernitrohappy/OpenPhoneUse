@@ -56,28 +56,10 @@ object AndroidVoiceLoopback {
 
     /** [text] said by the local voice into memory, at 16 kHz; null when it gave nothing or failed. */
     private fun say(tts: OfflineTts, text: String): FloatArray? {
-        val pieces = ArrayList<FloatArray>()
-        var broken: Throwable? = null
         val config = GenerationConfig(sid = SherpaTextToSpeech.VOICE, speed = 1.0f, extra = mapOf("lang" to "ru"))
-        // GOLOS K74: nothing may be thrown out of this callback (it runs inside sherpa-onnx's native generate()).
-        val done = runCatching {
-            tts.generateWithConfigAndCallback(text, config) { samples ->
-                try {
-                    pieces += samples.copyOf()
-                    1
-                } catch (t: Throwable) {
-                    broken = t
-                    0
-                }
-            }
-        }
-        if (done.isFailure || broken != null) return null
-        val all = FloatArray(pieces.sumOf { it.size })
-        var at = 0
-        for (p in pieces) {
-            p.copyInto(all, at)
-            at += p.size
-        }
+        // GOLOS K78: made whole, without a callback into Kotlin, one at a time on the shared voice.
+        val all = runCatching { synchronized(com.phoneuse.voice.SherpaModels.TTS_LOCK) { tts.generateWithConfig(text, config) }.samples }
+            .getOrNull() ?: return null
         if (all.isEmpty()) return null
         return SherpaAudio.resample(all, tts.sampleRate(), SherpaAudio.SAMPLE_RATE)
     }

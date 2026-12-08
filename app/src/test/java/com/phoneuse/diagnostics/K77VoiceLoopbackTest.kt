@@ -157,9 +157,8 @@ class K77VoiceLoopbackTest {
             val hits = code.filter { l -> bad.any { l.contains(it) } }
             assertTrue("$f: $hits", hits.isEmpty())
         }
-        // K74: the voice's callback catches everything it could throw.
+        // K78: no callback into Kotlin from the voice's native generate(), one generate at a time.
         val android = source("diagnostics/AndroidVoiceLoopback.kt")
-        val callback = android.substring(android.indexOf("generateWithConfigAndCallback"), android.indexOf("if (done.isFailure"))
-        assertTrue(callback.contains("try {") && callback.contains("catch (t: Throwable)"))
+        assertTrue(!android.contains("generateWithConfigAndCallback") && android.contains("TTS_LOCK"))
     }
 }

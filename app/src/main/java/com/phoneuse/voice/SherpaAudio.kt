@@ -71,4 +71,28 @@ object SherpaAudio {
         val dbfs = if (rms <= 1e-9) -100.0 else 20 * log10(rms)
         return ((dbfs + 50) / 4 - 2).toFloat().coerceIn(-2f, 10f)
     }
+
+    /**
+     * GOLOS K78: a reply cut for the local voice: sentences (after . ! ? … and line ends), a long one cut further at
+     * commas or spaces, so no piece is longer than [maxChars]. Empty pieces are dropped; the words stay in order.
+     */
+    fun speechPieces(text: String, maxChars: Int = 220): List<String> {
+        val out = ArrayList<String>()
+        for (sentence in text.split(Regex("(?<=[.!?…])\\s+|\\n+"))) {
+            var rest = sentence.trim()
+            while (rest.length > maxChars) {
+                val comma = rest.lastIndexOf(',', maxChars - 1)
+                val space = rest.lastIndexOf(' ', maxChars - 1)
+                val end = when {
+                    comma > maxChars / 3 -> comma + 1
+                    space > maxChars / 3 -> space
+                    else -> maxChars
+                }
+                out += rest.substring(0, end).trim()
+                rest = rest.substring(end).trim()
+            }
+            if (rest.isNotEmpty()) out += rest
+        }
+        return out.filter { it.isNotBlank() }
+    }
 }

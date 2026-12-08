@@ -49,6 +49,13 @@ object SherpaModels {
     }
 
     @Synchronized
+    /**
+     * GOLOS K78: one generate() at a time on the shared voice ([tts]): the replies, the voice check and S9 run on their
+     * own threads, and sherpa-onnx's OfflineTts is not made to be used by two at once.
+     */
+    val TTS_LOCK = Any()
+
+    @Synchronized
     fun tts(model: TtsModel): OfflineTts {
         val key = key(model)
         tts?.let { (k, t) -> if (k == key) return t }
