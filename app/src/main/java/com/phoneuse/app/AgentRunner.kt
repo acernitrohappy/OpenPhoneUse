@@ -676,6 +676,8 @@ class AgentRunner(
                 quickCommands = quickOn,
                 // K56: «какая версия андроида» is told from the system at once.
                 quickPhone = { PhoneFacts.read() },
+                // K59: the skills (quick path) and run_plan; every step goes through this run's executor.
+                skills = com.phoneuse.agent.skills.SkillBooks.of(context),
                 appTips = if (policy.appTips) {
                     // Recorded in every run that keeps tips; shown to the model only on the phone (finding 9).
                     { pkg -> if (policy.tipHints) AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) else null }

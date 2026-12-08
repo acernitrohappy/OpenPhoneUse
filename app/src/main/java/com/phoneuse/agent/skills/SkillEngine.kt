@@ -1,0 +1,318 @@
+package com.phoneuse.agent.skills
+
+import com.phoneuse.agent.AgentEvent
+import com.phoneuse.agent.AppInfo
+import com.phoneuse.agent.MessengerGuard
+import com.phoneuse.agent.QuickApps
+import com.phoneuse.agent.QuickIntent
+import com.phoneuse.agent.RunEvidence
+import com.phoneuse.agent.ServiceUnavailableException
+import com.phoneuse.agent.ToolExecutor
+import com.phoneuse.agent.ToolResult
+import com.phoneuse.i18n.tr
+import com.phoneuse.model.InputItem
+import com.phoneuse.risk.BankAppPolicy
+import com.phoneuse.screen.CompressedScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * GOLOS K59: runs a [Skill] (a built-in, a saved one, or the model's run_plan) step by step with no model between the
+ * steps. Each step is a call of the run's own [ToolExecutor], the same as the model's call would be: the executor's
+ * RiskGuard asks on its card before a send, a call, a payment or a deletion (a messenger's send button is always a
+ * strong SEND), BankAppPolicy refuses a banking app's screen, the screen-privacy and capture checks apply, and every
+ * action settles ([com.phoneuse.agent.DeviceController.settleAfterAction]) before the screen it returns is checked. A
+ * send task's chat is also watched by [MessengerGuard] ([watch]), as in the model's run.
+ *
+ * Each step: find its element on the latest screen ([SkillMatch], by text, description, view id and role; two more
+ * looks when it is not there yet), act, then check its [Expect]. Anything else stops the skill at that step with an
+ * honest [Outcome]: what was done, the step that did not pass and why. A «no» on a card stops it too; nothing after it
+ * is done.
+ */
+internal class SkillEngine(
+    private val executor: ToolExecutor,
+    private val evidence: RunEvidence? = null,
+    private val watch: MessengerGuard.Watch? = null,
+    /** How long a look waits for an app that draws late (tests pass 0). */
+    private val lookWaitMs: Int = LOOK_WAIT_MS,
+) {
+    enum class Why {
+        /** The step's element was not on the screen. */
+        NOT_FOUND,
+
+        /** The step ran, but the screen after it was not the expected one. */
+        EXPECT,
+
+        /** The user said no on the confirmation card. */
+        CANCELLED,
+
+        /** The executor or a guard refused the step, or it failed. */
+        REFUSED,
+
+        /** The app is not installed, or the name fits several. */
+        NO_APP,
+
+        /** A banking or payment app: GOLOS does not operate it. */
+        BANK,
+    }
+
+    /**
+     * How the run went: [ok] when every step passed; else [failedAt] (1-based) of [total] did not, for [why], with
+     * [detail] (the element or the check, in the user's language). [done] lists the steps that passed, [screen] and
+     * [output] are the last screen read and the last tool output (the model's view of it).
+     */
+    class Outcome(
+        val ok: Boolean,
+        val total: Int,
+        val done: List<String>,
+        val failedAt: Int? = null,
+        val why: Why? = null,
+        val detail: String = "",
+        val screen: CompressedScreen? = null,
+        val output: String = "",
+        val app: AppInfo? = null,
+        /** The user confirmed a card during the run (a send went through its card). */
+        val confirmed: Boolean = false,
+    ) {
+        /** Whether nothing at all was done (a step 1 that did not start): the request may go its usual way. */
+        val nothingRan: Boolean get() = !ok && done.isEmpty() && (why == Why.NO_APP)
+    }
+
+    private var seq = 0
+    private var screen: CompressedScreen? = null
+    private var output = ""
+    private var opened: AppInfo? = null
+    private val done = ArrayList<String>()
+
+    private class Stop(val why: Why, val detail: String) : Exception(detail)
+
+    suspend fun FlowCollector<AgentEvent>.run(skill: Skill, params: Map<String, String> = emptyMap(), start: CompressedScreen? = null): Outcome {
+        screen = start
+        done.clear()
+        val total = skill.steps.size
+        val sendsBefore = executor.sendsConfirmed
+        // The app a step opened is a parameter of the steps after it ({app_package}).
+        val p = params.toMutableMap()
+        skill.steps.forEachIndexed { i, step ->
+            val shown = describe(step, p)
+            try {
+                act(step, p, shown)
+                step.expect?.let { check(it.with(p)) }
+                done += shown
+            } catch (e: Stop) {
+                if (TRACE_ON) TRACE.info("skill=${skill.id} step=${i + 1}/$total stop=${e.why}")
+                return Outcome(false, total, done.toList(), i + 1, e.why, e.detail, screen, output, opened, executor.sendsConfirmed > sendsBefore)
+            }
+        }
+        if (TRACE_ON) TRACE.info("skill=${skill.id} done steps=$total")
+        return Outcome(true, total, done.toList(), screen = screen, output = output, app = opened, confirmed = executor.sendsConfirmed > sendsBefore)
+    }
+
+    // ---- the steps -------------------------------------------------------------------------------------------------
+
+    private suspend fun FlowCollector<AgentEvent>.act(step: SkillStep, params: MutableMap<String, String>, shown: String) {
+        when (step) {
+            is SkillStep.OpenApp -> open(fill(step.app, params), shown).let { params[APP_PACKAGE] = it.packageName }
+            is SkillStep.Tap -> tap(step.find.with(params), step.optional, shown)
+            is SkillStep.Type -> type(step.find.with(params), fill(step.text, params), step.submit, shown)
+            is SkillStep.ScrollUntil -> scrollUntil(step.find.with(params), step.direction, step.max, shown)
+            is SkillStep.Back -> {
+                val r = tool("press_key", buildJsonObject { put("key", "back") }, shown, null)
+                ending(r)
+                evidence?.action(shown, true)
+                r.screen?.let { screen = it } ?: look()
+            }
+            is SkillStep.Check -> Unit
+        }
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.open(name: String, shown: String): AppInfo {
+        val apps = try {
+            executor.installedApps()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ServiceUnavailableException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val byPackage = apps.firstOrNull { it.packageName.equals(name, ignoreCase = true) }
+        val app = byPackage ?: when (val r = QuickApps.resolve(QuickIntent.OpenApp(name, settings = isSettings(name)), apps)) {
+            is QuickApps.Found.One -> r.app
+            is QuickApps.Found.Many -> throw Stop(Why.NO_APP, tr("several apps fit «$name»: ${r.apps.joinToString(", ") { it.label }}", "«$name»에 맞는 앱이 여러 개예요: ${r.apps.joinToString(", ") { it.label }}"))
+            QuickApps.Found.None -> throw Stop(Why.NO_APP, tr("the app «$name» is not on this phone", "«$name» 앱이 이 휴대폰에 없어요"))
+        }
+        // K26: a banking or payment app is never operated by a skill, not even opened.
+        if (BankAppPolicy.isBlocked(app.packageName, app.label)) throw Stop(Why.BANK, BankAppPolicy.userMessage())
+        val r = tool("open_app", buildJsonObject { put("package", app.packageName); put("name", app.label) }, shown, null)
+        ending(r)
+        opened = app
+        evidence?.action(shown, true)
+        evidence?.opened(app.label, app.packageName)
+        screen = r.screen
+        var looks = 0
+        while (screen?.packageName != app.packageName && looks < LOOKS) {
+            looks++
+            look()
+        }
+        if (screen?.packageName != app.packageName) throw Stop(Why.EXPECT, tr("«${app.label}» did not open", "«${app.label}»이(가) 열리지 않았어요"))
+        return app
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.tap(find: Selector, optional: Boolean, shown: String) {
+        val index = locate(find, if (optional) 0 else LOOKS) ?: if (optional) return else throw Stop(Why.NOT_FOUND, notFound(find))
+        val on = screen!!
+        val args = buildJsonObject { put("index", index) }
+        guard("tap", args, on)
+        var r = tool("tap", args, shown, on)
+        // The screen moved between the read and the tap (StaleTarget): find it again on the fresh one, once.
+        if (r.output.startsWith("STOPPED") && r.screen != null && "BANK APP" !in r.output) {
+            screen = r.screen
+            val again = SkillMatch.find(r.screen!!, find) ?: throw Stop(Why.NOT_FOUND, notFound(find))
+            val retry = buildJsonObject { put("index", again) }
+            guard("tap", retry, r.screen!!)
+            r = tool("tap", retry, shown, r.screen)
+        }
+        ending(r)
+        watch?.seen("tap", r.output, r.screen)
+        evidence?.action(shown, true)
+        screen = r.screen ?: on
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.type(find: Selector, text: String, submit: Boolean, shown: String) {
+        val field = if (find.role == Selector.Role.ANY) find.copy(role = Selector.Role.FIELD) else find
+        val index = locate(field) ?: throw Stop(Why.NOT_FOUND, notFound(field))
+        val on = screen!!
+        val args = buildJsonObject {
+            put("index", index)
+            put("text", text)
+            if (submit) put("submit", true)
+        }
+        guard("type_text", args, on)
+        val r = tool("type_text", args, shown, on)
+        ending(r)
+        watch?.seen("type_text", r.output, r.screen)
+        evidence?.action(shown, true)
+        screen = r.screen ?: on
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.scrollUntil(find: Selector, direction: String, max: Int, shown: String) {
+        if (screen == null) look()
+        var scrolls = 0
+        while (SkillMatch.find(screen!!, find) == null) {
+            if (scrolls >= max.coerceIn(1, SkillJson.MAX_SCROLLS)) throw Stop(Why.NOT_FOUND, notFound(find))
+            scrolls++
+            val before = screen!!
+            val r = tool("scroll", buildJsonObject { put("direction", direction) }, shown, before)
+            ending(r)
+            val after = r.screen ?: before
+            screen = after
+            // The end of the list: the same screen again.
+            if (after.packageName == before.packageName && after.text == before.text && SkillMatch.find(after, find) == null) {
+                throw Stop(Why.NOT_FOUND, notFound(find))
+            }
+        }
+        evidence?.action(shown, true)
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------------------------------
+
+    /** [find] on the latest screen; read when there is none, and looked at [looks] more times when it is not there yet. */
+    private suspend fun FlowCollector<AgentEvent>.locate(find: Selector, looks: Int = LOOKS): Int? {
+        if (screen == null) look()
+        refuseBank()
+        screen?.let { s -> SkillMatch.find(s, find)?.let { return it } }
+        repeat(looks) {
+            look()
+            refuseBank()
+            screen?.let { s -> SkillMatch.find(s, find)?.let { return it } }
+        }
+        return null
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.check(expect: Expect) {
+        var miss = SkillMatch.miss(screen, expect) ?: return
+        repeat(LOOKS) {
+            look()
+            miss = SkillMatch.miss(screen, expect) ?: return
+        }
+        throw Stop(Why.EXPECT, tr("the screen after it is not the expected one ($miss)", "그 뒤 화면이 예상과 달라요 ($miss)"))
+    }
+
+    /** A short wait for the app, then the screen read again. */
+    private suspend fun FlowCollector<AgentEvent>.look() {
+        if (lookWaitMs > 0) tool("wait", buildJsonObject { put("ms", lookWaitMs) }, null, null)
+        val r = tool("get_screen", JsonObject(emptyMap()), null, null)
+        r.screen?.let { screen = it }
+    }
+
+    /** A banking app in front: stop before any step on it (the executor would refuse it too). */
+    private suspend fun refuseBank() {
+        val pkg = screen?.packageName ?: return
+        if (BankAppPolicy.isBlocked(pkg, executor.labelOf(pkg))) throw Stop(Why.BANK, BankAppPolicy.userMessage())
+    }
+
+    /** The messenger guard's judgment of a touch in a send task, as in the model's run. */
+    private fun guard(tool: String, args: JsonObject, on: CompressedScreen) {
+        when (val v = watch?.check(tool, args, on)) {
+            is MessengerGuard.Verdict.Block -> throw Stop(Why.REFUSED, watch.notFoundNote())
+            is MessengerGuard.Verdict.Stop -> throw Stop(Why.REFUSED, v.note)
+            else -> Unit
+        }
+    }
+
+    /** Stops on the endings of a step that did not go through: declined on the card, refused, an error. */
+    private fun ending(r: ToolResult) {
+        val out = r.output.trimStart()
+        r.screen?.let { screen = it }
+        when {
+            out.startsWith("CANCELLED") -> throw Stop(Why.CANCELLED, tr("you did not confirm it", "확인하지 않았어요"))
+            "BANK APP" in out -> throw Stop(Why.BANK, BankAppPolicy.userMessage())
+            out.startsWith("ERROR: LOCKED") || out.startsWith("LOCKED") -> throw Stop(Why.REFUSED, tr("the phone is locked", "휴대폰이 잠겨 있어요"))
+            out.startsWith("ERROR") || out.startsWith("STOPPED") || out.startsWith("REFUSED") ->
+                throw Stop(Why.REFUSED, out.lineSequence().first().take(160))
+        }
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.tool(name: String, args: JsonObject, shown: String?, on: CompressedScreen?): ToolResult {
+        if (name in ToolExecutor.DEVICE_TOOLS) emit(AgentEvent.DeviceUse)
+        shown?.let { emit(AgentEvent.Acting("⚡ $it")) }
+        val call = InputItem.FunctionCall("skill${seq++}", name, args.toString())
+        val r = executor.execute(call, on)
+        if (TRACE_ON) TRACE.info("skill call=$name args=${call.argumentsJson.take(300)} -> ${r.output.take(600).replace('\n', '|')}")
+        r.card?.let { emit(AgentEvent.Card(it)) }
+        output = r.output
+        return r
+    }
+
+    companion object {
+        /** Extra looks for an element (or an app, or an expected screen) that is not there yet. */
+        const val LOOKS = 2
+
+        /** The parameter a step after open_app may name: the opened app's package. */
+        const val APP_PACKAGE = "app_package"
+        const val LOOK_WAIT_MS = 700
+
+        private val TRACE: java.util.logging.Logger = java.util.logging.Logger.getLogger("PU_TRACE")
+        private val TRACE_ON: Boolean get() = com.phoneuse.BuildConfig.PU_TRACE
+
+        private val SETTINGS_NAMES = setOf("настройки", "settings", "параметры", "설정")
+
+        fun isSettings(name: String): Boolean = SkillMatch.norm(name) in SETTINGS_NAMES
+
+        fun notFound(find: Selector): String = tr("«${find.shown}» was not found", "«${find.shown}»을(를) 찾지 못했어요")
+
+        /** A step for the user, in their language («Нажать «Поиск»»). */
+        fun describe(step: SkillStep, params: Map<String, String>): String = when (step) {
+            is SkillStep.OpenApp -> tr("Open app: ${fill(step.app, params)}", "앱 열기: ${fill(step.app, params)}")
+            is SkillStep.Tap -> tr("Tap «${step.find.with(params).shown}»", "«${step.find.with(params).shown}» 누르기")
+            is SkillStep.Type -> tr("Type «${fill(step.text, params)}»", "«${fill(step.text, params)}» 입력")
+            is SkillStep.ScrollUntil -> tr("Scroll to «${step.find.with(params).shown}»", "«${step.find.with(params).shown}»까지 스크롤")
+            is SkillStep.Back -> tr("Back", "뒤로")
+            is SkillStep.Check -> tr("Check the screen", "화면 확인")
+        }
+    }
+}

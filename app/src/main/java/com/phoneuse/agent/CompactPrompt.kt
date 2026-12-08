@@ -289,16 +289,24 @@ object CompactPrompt {
      * The compact instructions for a run whose full ones are [full] (see [AgentPrompt.build]): the same
      * personalization block first, then the short rules, then the memory rules when [full] has them.
      */
-    fun instructions(full: String): String {
+    fun instructions(full: String, plans: Boolean = false): String {
         val personal = if (AgentPrompt.INSTRUCTIONS in full) full.substringBefore(AgentPrompt.INSTRUCTIONS).trim() else ""
         val memoryOn = AgentPrompt.NO_THIRD_PARTY_MEMORY in full
         val autoRemember = AgentPrompt.AUTO_REMEMBER in full
-        return build(personal, memoryOn, autoRemember)
+        return build(personal, memoryOn, autoRemember, plans)
     }
 
-    fun build(personal: String, memoryOn: Boolean, autoRemember: Boolean): String = buildString {
+    /**
+     * GOLOS K59: the rule of run_plan, only in a run that offers it: a known way goes as one plan, not ten model turns
+     * (a local model thinks for seconds before each one).
+     */
+    const val PLAN_RULE = "- If the whole way is clear (you know the app and its buttons), send it at once with run_plan: all steps in one call, " +
+        "each element by its words. If it stops, plan again once from the screen it returns, or go on step by step."
+
+    fun build(personal: String, memoryOn: Boolean, autoRemember: Boolean, plans: Boolean = false): String = buildString {
         if (personal.isNotBlank()) append(personal.trim()).append("\n\n")
         append(rules())
+        if (plans) append("\n").append(PLAN_RULE)
         if (memoryOn) append("\n\n").append(memoryRules(autoRemember))
     }
 }
