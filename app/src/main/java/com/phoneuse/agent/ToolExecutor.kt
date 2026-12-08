@@ -229,6 +229,10 @@ class ToolExecutor(
     /** The package the last open_app launched (GOLOS K35: whether a one-goal request reached its app). */
     val lastLaunched: String? get() = launchedPackage
 
+    /** GOLOS K65: the last screen a tool returned in this run (any path: the model, a skill, a quick command), or null. */
+    @Volatile var lastScreen: CompressedScreen? = null
+        private set
+
     /**
      * GOLOS K45: screen steps the user confirmed on a SEND card (a count; a run compares it with its start). A send task
      * whose chat was never seen open is reported as not found only when none was confirmed in the run: else something
@@ -269,7 +273,7 @@ class ToolExecutor(
 
     suspend fun observe(): ToolResult {
         markThirdParty()
-        return screenResult("", refresh())
+        return screenResult("", refresh()).also { r -> r.screen?.let { lastScreen = it } }
     }
 
     /**
@@ -282,6 +286,7 @@ class ToolExecutor(
             executeInner(call, current).let {
                 // Any output but the user's own answer, a memory tool's echo or the user's own contacts and alarms is text the user did not write.
                 if (call.name !in userText) markThirdParty()
+                it.screen?.let { s -> lastScreen = s }
                 it.copy(deviceTool = call.name in DEVICE_TOOLS)
             }
         } finally {

@@ -19,6 +19,10 @@ object QuickRun {
      */
     fun likely(allowed: Boolean, text: String): Boolean {
         if (!allowed) return false
+        // K65: a «Глаза закрыты» screen command needs no model; «что на фото» may want the computer's eyes.
+        com.phoneuse.eyesfree.EyesFreeCommand.parse(text)?.let {
+            return it != com.phoneuse.eyesfree.EyesFreeCommand.Photo && !(it is com.phoneuse.eyesfree.EyesFreeCommand.ReadMore && it.bare)
+        }
         // A call goes the model's way on a build without the call tools (the dialer's screen): the computer stays in play.
         val intent = QuickIntent.parse(text) ?: return false
         return intent !is QuickIntent.Call

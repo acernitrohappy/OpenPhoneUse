@@ -242,6 +242,7 @@ fun SettingsScreen(
     val unfolded by settings.unfoldedLayout.collectAsState(UnfoldedLayout.SIDE_BY_SIDE)
     val voice by settings.voiceLanguage.collectAsState(SettingsStore.DEFAULT_VOICE_LANGUAGE)
     val readAloud by settings.readAloud.collectAsState(false)
+    val eyesFree by settings.eyesFree.collectAsState(false) // GOLOS K65
     val voiceConfirm by settings.voiceConfirm.collectAsState(true)
     val localVoiceOnly by settings.localVoiceOnly.collectAsState(SettingsStore.LOCAL_VOICE_ONLY_DEFAULT)
     // GOLOS K41: Voice → Recognition, kept in its own small preferences file (voice/RecognitionModeStore).
@@ -368,6 +369,15 @@ fun SettingsScreen(
             Group {
                 ValueRow(tr("Speak by voice", "음성으로 말하기"), label(VOICE_LABELS, voice), onClick = { choice = Choice.VOICE }, first = true)
                 SwitchRow(tr("Read answers aloud", "답 소리 내어 읽기"), tr("Reads the answer when a task finishes", "작업이 끝나면 답을 읽어 줘요"), readAloud) { v -> scope.launch { settings.setReadAloud(v) } }
+                // GOLOS K65: for using the phone without looking at it.
+                SwitchRow(
+                    tr("Without the screen", "화면 없이"),
+                    tr(
+                        "For using the phone without looking: every answer is read aloud, short and without emoji, and after an action the new screen is described briefly. Say «what is on the screen», «read all», «tap …», «open the third», «back»",
+                        "화면을 보지 않고 쓰기: 모든 답을 짧게, 이모지 없이 읽어 주고, 동작 뒤에는 새 화면을 짧게 설명해요. «화면에 뭐가 있어», «전부 읽어», «… 눌러», «세 번째 열어», «뒤로»라고 말하세요",
+                    ),
+                    eyesFree,
+                ) { v -> scope.launch { settings.setEyesFree(v) } }
                 // On by default and apart from "Read answers aloud": the user may not see the screen.
                 SwitchRow(
                     tr("Voice confirmation", "음성으로 확인"),

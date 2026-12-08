@@ -621,6 +621,12 @@ class AgentRunner(
             st.gate = runGate
             val cloudLabel = (backend as? PcBackend)?.let { "${PcBrain.LABEL} (${it.pairing.model})" } ?: "${ModelProviders.label(backend.mode)} (${options.model})"
             val cloudModel = if (onPhone) null else if (forced != null) HybridBrain.cloudForTask(cloudLabel) else CloudModel(cloudLabel) { settings.cloudAllowed.first() }
+            // K55: Gemini gets the screenshot only with its own switch on (Settings › Cloud).
+            // K62: no screenshot for the phone's model that loads no vision part (it would only be dropped).
+            val seesScreen = SettingsStore.screenshotsFor(backend.mode, settings.screenContent.first(), settings.geminiScreenImage.first()) &&
+                !(onPhone && com.phoneuse.model.local.LocalModel.noVision(context))
+            // GOLOS K65: Settings «Без экрана» (brief look after actions, short spoken answers); a model that sees takes «что на фото».
+            val eyes = com.phoneuse.eyesfree.EyesFreeOptions(mode = settings.eyesFree.first(), vision = seesScreen)
             val loop = AgentLoop(
                 model,
                 ToolExecutor(
@@ -643,10 +649,7 @@ class AgentRunner(
                     historyTainted = historyTainted,
                     // The switch never widens a routine run: nobody wrote this request just now.
                     confirmSend = settings.confirmSend.first() || source == Source.ROUTINE,
-                    // K55: Gemini gets the screenshot only with its own switch on (Settings › Cloud).
-                    // K62: no screenshot for the phone's model that loads no vision part (it would only be dropped).
-                    screenshots = SettingsStore.screenshotsFor(backend.mode, settings.screenContent.first(), settings.geminiScreenImage.first()) &&
-                        !(onPhone && com.phoneuse.model.local.LocalModel.noVision(context)),
+                    screenshots = seesScreen,
                     appContext = context,
                     inlineRisk = settings.riskJudge.first(),
                     // K20 (audit finding 4): on a cloud model each app's screen asks first, and the most private
@@ -678,6 +681,8 @@ class AgentRunner(
                 quickPhone = { PhoneFacts.read() },
                 // K59: the skills (quick path) and run_plan; every step goes through this run's executor.
                 skills = com.phoneuse.agent.skills.SkillBooks.of(context),
+                // K65: «что на экране», «нажми …», «открой третий» without the model, through this run's executor.
+                eyesFree = eyes,
                 appTips = if (policy.appTips) {
                     // Recorded in every run that keeps tips; shown to the model only on the phone (finding 9).
                     { pkg -> if (policy.tipHints) AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) else null }
@@ -692,7 +697,7 @@ class AgentRunner(
             if (onPhone) com.phoneuse.model.local.LocalModel.reuseContext = settings.speedReuse.first()
             st.speed?.brain(if (onPhone) null else cloudLabel)
             st.speed?.routed()
-            loop.run(history, message.text, observeFirst = LocalAgentPath.observeFirst(source), images = message.images, attached = attachments.isNotEmpty(), note = memoryNote).collect { event ->
+            loop.run(history, message.text, observeFirst = LocalAgentPath.observeFirst(source), images = message.images, attached = attachments.isNotEmpty(), note = com.phoneuse.eyesfree.EyesFreeReply.note(memoryNote, eyes.mode)).collect { event ->
                 when (event) {
                     AgentEvent.Thinking -> {
                         st.modelCalls.incrementAndGet()
@@ -742,6 +747,8 @@ class AgentRunner(
                         st.reply = TaskReply.text(event.status, WebSearch.stripMarks(event.summary), event.note)
                         st.outcome = if (event.status == TaskStatus.COMPLETED) RunOutcome.FINISHED else RunOutcome.FAILED
                         st.stayInApp = event.stayInApp
+                        // K65: «что сделано и где я сейчас»: the screen the task left, unless the reply says it already.
+                        if (!loop.eyesFreeDone) st.reply = st.reply?.let { whereNow(st, source, it, eyes.mode) }
                         st.speed?.finished(event.status) // K62
                     }
                     is AgentEvent.Status -> {
@@ -779,6 +786,33 @@ class AgentRunner(
             finishing = true
             st.reply = TaskReply.failure(msg.error)
             overlay.update(AgentEvent.Failed(msg.error))
+        }
+    }
+
+    /**
+     * GOLOS K65 item 3: [reply] with «Сейчас на экране: …» after a task that worked on the phone (the last screen a tool
+     * returned, read by [com.phoneuse.eyesfree.ScreenDescriber], no model), or with [mode] a brief look at it. A run that
+     * goes back to the chat says so only in «Без экрана». Never breaks the reply: on any error it stays as it was.
+     */
+    private suspend fun whereNow(st: RunState, source: Source, reply: String, mode: Boolean): String {
+        if (!st.deviceUsed) return reply
+        val executor = st.runExecutor ?: return reply
+        return try {
+            val returning = ReturnPolicy.shouldReturn(source, !uiVisible.value, st.stayInApp, st.outcome)
+            val now = if (returning) {
+                null
+            } else {
+                executor.lastScreen?.let { screen ->
+                    val label = screen.packageName?.let { executor.labelOf(it) }
+                    com.phoneuse.eyesfree.ScreenDescriber.read(screen, label, com.phoneuse.risk.BankAppPolicy.isBlocked(screen.packageName, label))
+                }
+            }
+            com.phoneuse.eyesfree.EyesFreeReply.withWhere(reply, now, returning, mode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "where-now line skipped: ${e.javaClass.simpleName}")
+            reply
         }
     }
 
@@ -1067,7 +1101,11 @@ class AgentRunner(
         val last = e.overlay.release(if (e.cancelled || shouldReturn) 0 else RESULT_LINGER_MS, runJob)
         if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
             guarded("read aloud") {
-                if (settings.readAloud.first()) ReadAloud.speak(context, answer, settings.voiceLanguage.first().tag)
+                // K65: «Без экрана» turns reading aloud on with it; the words are cleaned for the ear (no marks, emoji, links).
+                val eyesMode = settings.eyesFree.first()
+                if (settings.readAloud.first() || eyesMode) {
+                    ReadAloud.speak(context, if (eyesMode) com.phoneuse.eyesfree.SpeechText.clean(answer) else answer, settings.voiceLanguage.first().tag)
+                }
             }
         }
         var returned = false

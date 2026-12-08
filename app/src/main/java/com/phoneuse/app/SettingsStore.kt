@@ -213,6 +213,13 @@ class SettingsStore internal constructor(
     val readAloud: Flow<Boolean> = store.data.map { it[READ_ALOUD] ?: false }
 
     /**
+     * GOLOS K65 Settings «Без экрана» (off by default): for someone who does not look at the screen. Every answer is read
+     * aloud (cleaned of marks, emoji and links), a task that acted ends with a brief look at the new screen, and the model
+     * is asked for short spoken answers. Turning it on turns [readAloud] on too.
+     */
+    val eyesFree: Flow<Boolean> = store.data.map { it[EYES_FREE] ?: false }
+
+    /**
      * Settings "Voice confirmation": a confirmation card is also read out and answered by voice ("yes", "no",
      * "stop"). On by default, whatever [readAloud] says: the user may not see the screen.
      */
@@ -527,6 +534,13 @@ class SettingsStore internal constructor(
         store.edit { it[VOICE_LANG] = v.name }
     }
 
+    suspend fun setEyesFree(v: Boolean) {
+        store.edit {
+            it[EYES_FREE] = v
+            if (v) it[READ_ALOUD] = true
+        }
+    }
+
     suspend fun setReadAloud(v: Boolean) {
         store.edit { it[READ_ALOUD] = v }
     }
@@ -693,6 +707,7 @@ class SettingsStore internal constructor(
         private val UNFOLDED = stringPreferencesKey("unfolded_layout")
         private val VOICE_LANG = stringPreferencesKey("voice_language")
         private val READ_ALOUD = booleanPreferencesKey("read_aloud")
+        private val EYES_FREE = booleanPreferencesKey("eyes_free") // GOLOS K65
         private val VOICE_CONFIRM = booleanPreferencesKey("voice_confirm")
         private val LOCAL_VOICE_ONLY = booleanPreferencesKey("local_voice_only")
         private val APP_LANGUAGE = stringPreferencesKey("app_language")
