@@ -205,10 +205,11 @@ class K72EngineSafetyTest {
             val caller = Thread.currentThread().name
             runtime.run({ request("task") }) {}
             runtime.unload()
-            assertEquals("k72-native", loadedOn)
+            // Coroutine debug mode (CI) appends " @coroutine#N" to the thread name.
+            assertEquals("k72-native", loadedOn.substringBefore(" @"))
             assertNotEquals(caller, loadedOn)
             // open, the conversation's close and the engine's close: all on the native thread.
-            assertEquals(listOf("k72-native", "k72-native", "k72-native"), engine.threads.toList())
+            assertEquals(listOf("k72-native", "k72-native", "k72-native"), engine.threads.toList().map { it.substringBefore(" @") })
         } finally {
             io.close()
         }
