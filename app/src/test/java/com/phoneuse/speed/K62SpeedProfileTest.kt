@@ -175,7 +175,7 @@ class K62SpeedProfileTest {
     }
 
     @Test fun theLogKeepsTheLastFiftyOnThePhoneAndTakesTheVoiceReply() {
-        val dir = createTempDir("k62")
+        val dir = java.nio.file.Files.createTempDirectory("k62").toFile()
         try {
             val f = File(dir, SpeedLog.FILE)
             SpeedLog.attach(f)
