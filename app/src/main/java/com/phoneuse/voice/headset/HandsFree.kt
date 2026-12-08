@@ -20,6 +20,18 @@ import kotlinx.coroutines.launch
 /** What the headset button and a lost focus can do to an open microphone. */
 class ListenHandle(val stop: () -> Unit, val cancel: () -> Unit)
 
+/**
+ * GOLOS K66: the voice conversation ([com.phoneuse.assist.ConversationLoop]) while one is on. It keeps GOLOS's media
+ * session active (also while a task runs) and gets the presses before the hands-free window.
+ */
+interface ConversationButton {
+    /** A press with nothing being said or heard: open the microphone (a new instruction while a task runs). */
+    fun press()
+
+    /** A press has just stopped what GOLOS was saying: listen right away. */
+    fun speechStopped()
+}
+
 /** The hands-free window ([com.phoneuse.assist.HeadsetVoiceActivity]): the headset button asks it to listen again. */
 fun interface HeadsetVoiceHost {
     fun listenAgain()
@@ -31,8 +43,9 @@ fun interface HeadsetVoiceHost {
  *   an open microphone ([listening], from [com.phoneuse.voice.VoiceRecognizer]) AUDIOFOCUS_GAIN_TRANSIENT (music
  *   paused); both are given back when done, and the music comes back by itself;
  * - barge-in: opening the microphone (the mic button, the headset button) while an answer is heard stops it;
- * - the headset button: a MediaSession that is active only while GOLOS answers, listens or shows the hands-free window
- *   ([HeadsetButton]): a press stops the answer, ends the phrase, or listens again. Otherwise the player keeps it.
+ * - the headset button: a MediaSession that is active only while GOLOS answers, listens, shows the hands-free window
+ *   or holds a conversation (K66, [ConversationButton]) ([HeadsetButton]): a press stops the answer, ends the phrase,
+ *   or listens again. Otherwise the player keeps it.
  * Nothing here runs before [install]; JVM tests reach only the pure parts.
  */
 object HandsFree {
@@ -51,6 +64,7 @@ object HandsFree {
     /** Open microphones, by owner (one per VoiceRecognizer). */
     private val listeners = LinkedHashMap<Any, ListenHandle>()
     private var host: HeadsetVoiceHost? = null
+    private var conversation: ConversationButton? = null
 
     /** Starts following [ReadAloud.speaking]; called by ReadAloud and VoiceRecognizer, once is enough. */
     fun install(context: Context) {
@@ -74,6 +88,12 @@ object HandsFree {
     /** The hands-free window opened ([host]) or closed (null). */
     fun setHost(host: HeadsetVoiceHost?) = onMain {
         this.host = host
+        updateSession()
+    }
+
+    /** GOLOS K66: the conversation started ([button]) or ended (null). */
+    fun setConversation(button: ConversationButton?) = onMain {
+        conversation = button
         updateSession()
     }
 
@@ -130,7 +150,7 @@ object HandsFree {
     /** Active only while GOLOS answers, listens or shows the hands-free window; released otherwise. */
     private fun updateSession() {
         val c = app ?: return
-        val active = HeadsetButton.sessionActive(machine.answering, machine.listening, host != null)
+        val active = HeadsetButton.sessionActive(machine.answering, machine.listening, host != null || conversation != null)
         if (!active) {
             session?.let { s -> runCatching { s.isActive = false; s.release() } }
             session = null
@@ -163,10 +183,15 @@ object HandsFree {
     /** One media button press; true when GOLOS took it (also its key-up, so the player does not see half a press). */
     private fun onButton(keyCode: Int, down: Boolean, repeat: Int): Boolean {
         if (keyCode !in HeadsetButton.KEYS) return false
-        when (HeadsetButton.decide(keyCode, down, repeat, machine.answering, machine.listening, host != null)) {
-            ButtonAction.STOP_ANSWER -> ReadAloud.stop()
+        val conv = conversation
+        when (HeadsetButton.decide(keyCode, down, repeat, machine.answering, machine.listening, host != null || conv != null)) {
+            ButtonAction.STOP_ANSWER -> {
+                ReadAloud.stop()
+                // K66: in a conversation the press that stops the answer also opens the microphone (barge-in by button).
+                conv?.speechStopped()
+            }
             ButtonAction.STOP_LISTENING -> listeners.values.toList().forEach { runCatching { it.stop() } }
-            ButtonAction.LISTEN -> host?.listenAgain()
+            ButtonAction.LISTEN -> if (conv != null) conv.press() else host?.listenAgain()
             ButtonAction.NONE -> Unit
         }
         return true

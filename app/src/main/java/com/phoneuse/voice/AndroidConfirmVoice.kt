@@ -43,10 +43,13 @@ class AndroidConfirmVoice(
         }
     }
 
-    override suspend fun say(text: String, lang: SpeechLang): Boolean =
+    override suspend fun say(text: String, lang: SpeechLang): Boolean = ConfirmVoiceBusy.during {
         withContext(Dispatchers.Main) { ReadAloud.speakAndWait(context, text, lang.locale(device())) }
+    }
 
-    override suspend fun listen(lang: SpeechLang): String? = withContext(Dispatchers.Main) {
+    override suspend fun listen(lang: SpeechLang): String? = ConfirmVoiceBusy.during { listenNow(lang) }
+
+    private suspend fun listenNow(lang: SpeechLang): String? = withContext(Dispatchers.Main) {
         val heard = CompletableDeferred<String?>()
         val recognizer = VoiceRecognizer(
             context,

@@ -24,6 +24,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,9 +46,11 @@ import com.phoneuse.i18n.tr
 import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.isDark
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.voice.ConversationBar
 import com.phoneuse.ui.voice.VoiceSheet
 import com.phoneuse.ui.voice.rememberVoiceInput
 import com.phoneuse.voice.VoicePhase
+import com.phoneuse.voice.conversation.ConversationPhase
 import com.phoneuse.voice.headset.HandsFree
 import com.phoneuse.voice.headset.HeadsetSettings
 import com.phoneuse.voice.headset.HeadsetVoiceHost
@@ -77,6 +81,31 @@ import kotlinx.coroutines.withTimeoutOrNull
 class HeadsetVoiceActivity : ComponentActivity() {
     private var locked = true
 
+    /** K66: the window is in front, so the conversation may open the microphone. */
+    @Volatile private var shown = false
+
+    override fun onResume() {
+        super.onResume()
+        shown = true
+    }
+
+    override fun onPause() {
+        shown = false
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        // K66: closing the window ends its conversation (a running task goes on, as before).
+        if (isFinishing && conversationHere) ConversationLoop.close()
+        super.onDestroy()
+    }
+
+    /** K66: this window started the conversation that is on. */
+    private var conversationHere by mutableStateOf(false)
+
+    /** K66: its conversation ended; the window is closing (nothing listens any more). */
+    private var leaving by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -96,7 +125,14 @@ class HeadsetVoiceActivity : ComponentActivity() {
             PhoneUseTheme(isDark(mode ?: ThemeMode.SYSTEM), (fontSize ?: FontSize.DEFAULT).scale) {
                 val run by HandsFreeRun.state.collectAsState()
                 val voice = rememberVoiceInput(
-                    onText = { text -> HandsFreeRun.ask(applicationContext, text, locked) },
+                    onText = { text ->
+                        HandsFreeRun.ask(applicationContext, text, locked)
+                        // K66: the answer is read, then GOLOS listens again (Settings → Headphones → Conversation).
+                        if (HandsFreeRun.state.value is HandsFreeRun.State.Working && ConversationLoop.wanted(this@HeadsetVoiceActivity)) {
+                            conversationHere = true
+                            ConversationLoop.follow(this@HeadsetVoiceActivity, HeadsetConversationPort(applicationContext, locked) { shown })
+                        }
+                    },
                     onEnd = { if (HandsFreeRun.state.value is HandsFreeRun.State.Idle) finish() },
                 )
                 DisposableEffect(voice) {
@@ -113,16 +149,32 @@ class HeadsetVoiceActivity : ComponentActivity() {
                 }
                 val close = {
                     voice.cancel()
+                    if (conversationHere) ConversationLoop.close()
                     ReadAloud.stop()
                     finish()
                 }
                 BackHandler(onBack = close)
-                when (val s = run) {
-                    HandsFreeRun.State.Idle -> VoiceSheet(voice, autoStart = autoStart, onDismiss = close)
+                val conversation by ConversationLoop.ui.collectAsState()
+                val talking = conversationHere && conversation.phase != ConversationPhase.OFF
+                // K66: the conversation is over (a stop phrase, silence, closed): the window goes.
+                LaunchedEffect(talking) {
+                    if (!talking && conversationHere) {
+                        conversationHere = false
+                        leaving = true
+                        delay(LINGER_MS)
+                        HandsFreeRun.reset()
+                        finish()
+                    }
+                }
+                val s = run
+                when {
+                    leaving -> Box(Modifier.fillMaxSize())
+                    talking -> ConversationCard(locked, onDismiss = close)
+                    s == HandsFreeRun.State.Idle -> VoiceSheet(voice, autoStart = autoStart, onDismiss = close)
                     else -> {
                         LaunchedEffect(s) {
                             // Done: once the answer has been read (or at once when there is nothing to read), close.
-                            if (s is HandsFreeRun.State.Done) {
+                            if (s is HandsFreeRun.State.Done && !conversationHere) {
                                 delay(READ_START_MS)
                                 withTimeoutOrNull(MAX_READ_MS) { ReadAloud.speaking.first { !it } }
                                 delay(LINGER_MS)
@@ -143,9 +195,30 @@ class HeadsetVoiceActivity : ComponentActivity() {
         const val LINGER_MS = 1_500L
 
         /** KeyguardManager.isDeviceLocked; true when it cannot be read. */
-        fun isLocked(context: Context): Boolean = runCatching {
-            context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked
-        }.getOrNull() ?: true
+        fun isLocked(context: Context): Boolean = deviceLocked(context)
+    }
+}
+
+/** KeyguardManager.isDeviceLocked; true when it cannot be read. */
+internal fun deviceLocked(context: Context): Boolean = runCatching {
+    context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked
+}.getOrNull() ?: true
+
+/** K66: the hands-free window during a conversation: its panel (status, interrupt, end) at the bottom. */
+@Composable
+private fun ConversationCard(locked: Boolean, onDismiss: () -> Unit) {
+    val c = pu
+    Box(
+        Modifier.fillMaxSize().background(c.scrim).navigationBarsPadding(),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier.padding(8.dp).widthIn(max = 560.dp).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ConversationBar(onEnd = onDismiss)
+            if (locked) Text(HandsFreeText.LOCKED_NOTE, Modifier.padding(horizontal = 8.dp), color = c.textSub, fontSize = 13.sp)
+        }
     }
 }
 
@@ -256,6 +329,11 @@ internal object HandsFreeRun {
             AppGraph.runner.stop()
             return null
         }
+        return answerSince(startedAt)
+    }
+
+    /** K66 too: the newest assistant message since [startedAt] in the latest conversation, read-aloud text; null without one. */
+    suspend fun answerSince(startedAt: Long): String? {
         val conversation = recentConversation(AppGraph.chats.conversations().first()) ?: return null
         val message = AppGraph.chats.messages(conversation.id).first()
             .lastOrNull { it.role == MessageRole.ASSISTANT && it.createdAt >= startedAt - CLOCK_SLACK_MS }

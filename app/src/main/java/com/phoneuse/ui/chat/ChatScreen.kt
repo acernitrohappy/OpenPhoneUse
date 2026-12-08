@@ -282,6 +282,8 @@ fun ChatScreen(
                 card?.let { shown = it }
                 shown?.let { ChatCardView(it, onAnswer = { id, text -> vm.answer(id, text) }) }
             }
+            // GOLOS K66: the voice conversation (listening, answering, interrupt, end), only while one is on.
+            com.phoneuse.ui.voice.ConversationBar()
             // GOLOS K36: what the task is doing now (TalkBack reads it as it changes) and a large Stop.
             if (runningHere && !progress && card == null) {
                 TaskStatusPanel(HomeText.status(liveSteps, asking = false), onStop = { vm.stop() })

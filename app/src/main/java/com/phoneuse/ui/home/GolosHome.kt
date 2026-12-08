@@ -104,7 +104,16 @@ fun GolosHome(
             delay(60_000L - value % 60_000L)
         }
     }
-    val voice = rememberVoiceInput(onText = { text -> if (text.isNotBlank()) onVoiceTask(text) })
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val voice = rememberVoiceInput(
+        onText = { text ->
+            if (text.isNotBlank()) {
+                // GOLOS K66: in headphones (Settings) the answer is read and GOLOS listens again: a conversation.
+                com.phoneuse.assist.ConversationLoop.followAppVoiceTask(context)
+                onVoiceTask(text)
+            }
+        },
+    )
     BoxWithConstraints(modifier) {
         val wide = maxWidth >= WIDE_HOME
         Column(
