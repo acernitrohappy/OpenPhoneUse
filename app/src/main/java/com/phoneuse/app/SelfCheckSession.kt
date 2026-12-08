@@ -138,7 +138,11 @@ object SelfCheckSession {
         val scenarios = when {
             cpuModel || vision -> listOf(Scenario.MODEL)
             voiceOnly -> listOf(Scenario.VOICE)
-            else -> Scenario.entries
+            // GOLOS K78: S6 (the journal of how the process ended) first, so a run that dies later in S5 or S9 still has
+            // read why the previous one died; and the scenario the previous run died in is left to its own button once.
+            else -> listOf(Scenario.JOURNAL) + Scenario.entries.filter {
+                it != Scenario.JOURNAL && !(it == previous && (it == Scenario.MODEL || it == Scenario.VOICE))
+            }
         }
         job = scope.launch {
             val overlay = OverlaySession(onStop = { stop() }, onSteer = { false })
