@@ -9,7 +9,7 @@ import androidx.core.app.NotificationCompat
 /**
  * Reads a posted notification into an [IncomingNotice] for the journal. MessagingStyle notifications (WhatsApp,
  * Telegram, Signal, Google Messages...) carry their last messages with sender and time, and the owner's sent
- * replies with no sender; a plain one (e-mail) is one message, its title and text.
+ * replies with no sender; an InboxStyle one its lines (K57); a plain one (e-mail) is one message, its title and text.
  */
 object AndroidNotice {
     private const val TAG = "DigestJournal"
@@ -60,6 +60,12 @@ object AndroidNotice {
             conversationTitle = style?.conversationTitle?.toString(),
             group = style?.isGroupConversation ?: extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false),
             messages = messages,
+            // K57: an InboxStyle notification without MessagingStyle lists its messages as lines.
+            lines = if (style == null) {
+                extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
+            } else {
+                emptyList()
+            },
         )
     }
 }

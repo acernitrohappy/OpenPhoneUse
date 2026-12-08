@@ -23,8 +23,8 @@ class IdentityTest {
 
     @Test fun applicationIdAndVersion() {
         assertEquals("com.golosai.app", BuildConfig.APPLICATION_ID)
-        assertEquals("0.6.14", BuildConfig.VERSION_NAME)
-        assertEquals(74, BuildConfig.VERSION_CODE)
+        assertEquals("0.6.15", BuildConfig.VERSION_NAME)
+        assertEquals(75, BuildConfig.VERSION_CODE)
     }
 
     @Test fun ownPackageChecksFollowTheApplicationId() {

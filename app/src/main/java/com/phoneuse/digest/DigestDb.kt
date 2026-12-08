@@ -17,7 +17,8 @@ internal class DigestDb private constructor(context: Context) : SQLiteOpenHelper
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        DigestSql.CREATE.forEach(db::execSQL)
+        // K57: version 2 adds is_channel and the counts table; every step keeps the rows already kept.
+        DigestSql.upgrade(oldVersion).forEach(db::execSQL)
     }
 
     override fun exec(sql: String, args: List<Any?>) = writableDatabase.execSQL(sql, args.map(::bind).toTypedArray())

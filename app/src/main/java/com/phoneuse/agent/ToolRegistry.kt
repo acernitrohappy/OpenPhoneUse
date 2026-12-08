@@ -38,6 +38,8 @@ internal object ToolRegistry {
             d.context?.let { c ->
                 com.phoneuse.digest.DigestModule.forPhone(c, modelIsLocal ?: com.phoneuse.digest.ModelLocality.SETTINGS)
             },
+            // K57: who wrote, how many, the last fragments, from the message journal in one call (names only for the local model).
+            d.context?.let { c -> com.phoneuse.digest.MessagesTodayModule.forPhone(c, modelIsLocal ?: com.phoneuse.digest.ModelLocality.SETTINGS) },
             // K38: new messages of WhatsApp, Telegram, mail and SMS from the notifications, and a confirmed reply through
             // a notification's own reply action; on a cloud model without names or texts.
             d.context?.let { c -> MessengerModule.forPhone(c, d.gate, modelIsLocal ?: com.phoneuse.digest.ModelLocality.SETTINGS) },
