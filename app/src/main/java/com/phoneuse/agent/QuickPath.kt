@@ -624,6 +624,9 @@ internal object QuickApps {
         "тикток" to listOf("tiktok", "musically"), "спотифай" to listOf("spotify"), "яндекс" to listOf("yandex"), "макс" to listOf("oneme"),
     )
 
+    /** GOLOS K71: the spoken names above and what they point at, for the fuzzy layer's app names (read only). */
+    val spokenNames: Map<String, List<String>> get() = ALIASES
+
     /** The settings apps' labels when there is more than one candidate. */
     private val SETTINGS_LABELS = setOf("настройки", "settings", "параметры")
 

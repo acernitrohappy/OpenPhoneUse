@@ -140,6 +140,9 @@ object SkillPhrases {
         return SPOKEN_APPS.entries.firstOrNull { (stem, _) -> n.startsWith(stem) && n.length - stem.length <= 2 }?.value ?: said
     }
 
+    /** GOLOS K71: the stems above and their apps' English names, for the fuzzy layer's app names (read only). */
+    val spokenAppNames: Map<String, String> get() = SPOKEN_APPS
+
     private val SPOKEN_APPS = mapOf(
         "фейсбук" to "facebook", "пинтерест" to "pinterest", "твиттер" to "twitter", "нетфликс" to "netflix",
         "авито" to "avito", "озон" to "ozon", "вайлдберриз" to "wildberries", "алиэкспресс" to "aliexpress", "амазон" to "amazon",

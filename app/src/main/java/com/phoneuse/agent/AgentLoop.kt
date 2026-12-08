@@ -427,7 +427,29 @@ class AgentLoop(
         // read (nothing third-party yet). Only the message itself: an instruction sent mid-run is never a quick command.
         // K54: «открой X и …»: the code opens X (as the quick «открой X»), the model does the rest, starting in X.
         var opened: QuickPath.Opened? = null
+        // K71: a phrase the fuzzy layer understood, done by the same quick ways (the screen, the skills, the quick commands).
+        suspend fun FlowCollector<AgentEvent>.quickOf(text: String): AgentEvent.Finished? {
+            eyesFree?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(text) } }?.let { eyesFreeDone = true; return it }
+            skills?.let { book -> with(com.phoneuse.agent.skills.SkillPath(executor, evidence, book)) { perform(text) } }?.let { return it }
+            val i = QuickIntent.parse(text) ?: return null
+            return with(QuickPath(executor, evidence, quickClock, quickPhone)) { perform(i) }
+        }
         if (quickCommands && images.isEmpty()) {
+            // K71: «да» / «нет» to the fuzzy layer's question just asked («Найти в YouTube «кофе»? Да или нет»).
+            when (val a = com.phoneuse.agent.intent.FuzzyAsk.answer(message)) {
+                null -> Unit
+                com.phoneuse.agent.intent.FuzzyAsk.Answer.No -> {
+                    quick = true
+                    emit(AgentEvent.Finished(com.phoneuse.agent.intent.FuzzyAsk.NOT_DONE, false, TaskStatus.COMPLETED))
+                    return
+                }
+                is com.phoneuse.agent.intent.FuzzyAsk.Answer.Yes -> {
+                    quick = true
+                    if (TRACE_ON) TRACE.info("quick=fuzzy yes")
+                    emit(quickOf(a.phrase) ?: AgentEvent.Finished("", false, TaskStatus.FAILED, com.phoneuse.agent.intent.FuzzyIntent.NOT_QUICK))
+                    return
+                }
+            }
             // K65: «что на экране», «прочитай всё», «нажми …», «открой третий», «назад»: the screen by voice, no model.
             val seen = eyesFree?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(message) } }
             if (seen != null) {
@@ -481,6 +503,25 @@ class AgentLoop(
                         o.result.screenshot?.let { addImage(input, it) }
                         addTips(input, screen, tipped)
                     }
+                }
+            }
+            // K71: live speech the exact rules missed («найди в ю тубе кофе», «открой инстограм»), understood without the
+            // model; never two requests in one (K54 above), a send, a payment or a deletion (FuzzyIntent).
+            val guess = if (opened == null) com.phoneuse.agent.intent.FuzzyIntent.understand(message) else null
+            if (guess != null) {
+                if (TRACE_ON) TRACE.info("quick=fuzzy kind=${guess.kind} level=${guess.level} score=${"%.2f".format(guess.score)}")
+                val asked = guess.question
+                if (asked != null) {
+                    quick = true
+                    com.phoneuse.agent.intent.FuzzyAsk.ask(guess)
+                    emit(AgentEvent.Finished(asked, false, TaskStatus.COMPLETED))
+                    return
+                }
+                val done = quickOf(guess.phrase)
+                if (done != null) {
+                    quick = true
+                    emit(done)
+                    return
                 }
             }
         }
