@@ -326,6 +326,8 @@ class K49SelfCheckSourcesTest {
                 "runCatching { stepFile.writeText(SelfCheckText.stepName(s, vision)) }",
                 "runCatching { stepFile.delete() }",
                 "if (text != null) runCatching { File(app.filesDir, REPORT_FILE).writeText(text) }",
+                // K62: S8 «Скорость» keeps its report in the same file.
+                "if (t != null) runCatching { File(app.filesDir, REPORT_FILE).writeText(t) }",
             ),
             writes,
         )
