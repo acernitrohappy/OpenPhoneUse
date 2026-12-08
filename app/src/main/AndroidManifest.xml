@@ -8,6 +8,13 @@
          through the screen instead, and phone.Declared leaves out the tools that would need them. -->
     <!-- In-app voice input (SpeechRecognizer without the system dialog). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- K79: the camera reads GOLOS PC's pairing QR code (Settings → My computer → Scan QR), asked for only then.
+         Not required: without a camera the pairing link or the typed code still work. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- CAMERA alone would imply these features as required (stores would hide GOLOS from phones without them). -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- K40: a Bluetooth headset's microphone (setCommunicationDevice; startBluetoothSco on Android 11). Install-time. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -134,6 +141,22 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- K79: a golos-pc://pair link (GOLOS PC's QR code as a link, e.g. sent to oneself in a messenger). It only asks
+             "Connect to the computer …?"; nothing pairs before the owner taps Connect. -->
+        <activity
+            android:name=".ui.settings.PcPairLinkActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="golos-pc" android:host="pair" />
+            </intent-filter>
+        </activity>
 
         <!-- K40: the headphone button's voice command. Disabled until Settings → Voice → Headphones → "Call with the
              headphone button" turns it on. On a locked phone it only answers questions (LockedHandsFree). -->

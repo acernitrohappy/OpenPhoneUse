@@ -1,5 +1,8 @@
 package com.phoneuse.ui.settings
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,6 +38,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -45,10 +49,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.PcBrain
+import com.phoneuse.app.SettingsStore
 import com.phoneuse.i18n.tr
 import com.phoneuse.pc.PcAddress
-import com.phoneuse.pc.PcCheck
 import com.phoneuse.pc.PcLink
+import com.phoneuse.pc.PcPairLink
 import com.phoneuse.pc.PcPairResult
 import com.phoneuse.pc.PcPairing
 import com.phoneuse.ui.theme.ButtonKind
@@ -61,22 +66,29 @@ import kotlinx.coroutines.launch
 
 /**
  * GOLOS K37: Settings → AI → "My computer" ("ГОЛОС ПК", pc/README.md). The address and the pairing code the computer's
- * window shows, typed in (the app has no camera library for a QR code); "Check connection" sends one real request
- * with one tool; the switch turns the computer on or off. Without the computer every task runs as before.
+ * window shows; "Check connection" sends one real request with one tool; the switch turns the computer on or off.
+ * Without the computer every task runs as before.
+ *
+ * GOLOS K79: no retyping. "Scan QR" reads the computer's pairing QR code (the camera is asked for only then) and
+ * "Paste the pairing link" takes the same golos-pc:// link from the clipboard: the address and the code fill in and
+ * the phone connects, requiring the certificate the link names ([PcLink.pair] with a [PcPairLink.Link]).
  */
 @Composable
 fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val c = pu
     val scope = rememberCoroutineScope()
     val settings = AppGraph.settings
-    val link = remember { PcLink(AppGraph.http) }
+    val pcLink = remember { PcLink(AppGraph.http) }
     var pairing by remember { mutableStateOf<PcPairing?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+    var pasted by remember { mutableStateOf("") }
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         pairing = PcBrain.load(settings)
@@ -87,6 +99,29 @@ fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     fun store(p: PcPairing?) {
         pairing = p
         scope.launch { PcBrain.save(settings, p) }
+    }
+
+    // K79: a link from the QR code or the clipboard fills the fields and connects at once (the owner's own tap).
+    fun connect(link: PcPairLink.Link) {
+        val f = PcPairLink.fields(link)
+        address = f.address
+        code = f.code
+        pasted = ""
+        busy = true
+        status = PcBrainText.connectingTo(link)
+        scope.launch {
+            val r = pairFromLink(link, pcLink, settings)
+            if (r is PcPairResult.Paired) {
+                pairing = r.pairing
+                code = ""
+            }
+            status = PcBrainText.pair(r)
+            busy = false
+        }
+    }
+
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scanning = true else status = PcBrainText.NO_CAMERA
     }
 
     Column(
@@ -148,13 +183,53 @@ fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                         busy = true
                         status = tr("Asking the computer's model…", "컴퓨터의 모델에 물어보는 중…")
                         scope.launch {
-                            val r = link.check(p)
+                            val r = pcLink.check(p)
                             r.health?.models?.takeIf { it.isNotEmpty() && it != p.models }?.let { store(p.copy(models = it)) }
                             status = PcBrainText.check(r)
                             busy = false
                         }
                     },
                     Modifier.fillMaxWidth(), enabled = !busy, loading = busy,
+                )
+            }
+
+            // K79: the QR code first; the link and the typed fields stay for a phone without a camera.
+            if (scanning) {
+                QrScanner(
+                    accept = { PcPairLink.parse(it) is PcPairLink.Parsed.Ok },
+                    onResult = { text ->
+                        scanning = false
+                        when (val parsed = PcPairLink.parse(text)) {
+                            is PcPairLink.Parsed.Ok -> connect(parsed.link)
+                            else -> status = PcBrainText.link(parsed)
+                        }
+                    },
+                    onClose = { scanning = false },
+                )
+            } else {
+                PuButton(
+                    tr("Scan QR", "QR 스캔"),
+                    {
+                        status = null
+                        if (cameraGranted(context)) scanning = true else askCamera.launch(Manifest.permission.CAMERA)
+                    },
+                    Modifier.fillMaxWidth(), kind = if (pairing == null) ButtonKind.PRIMARY else ButtonKind.OUTLINE,
+                    enabled = loaded && !busy,
+                )
+            }
+            Text(PcBrainText.QR_SECRET, fontSize = 12.sp, lineHeight = 17.sp, color = c.textSub)
+            Text(tr("Paste the pairing link", "페어링 링크 붙여넣기"), fontSize = 13.sp, color = c.textSub)
+            Field(pasted, { pasted = it }, "golos-pc://pair?…", KeyboardOptions(keyboardType = KeyboardType.Uri))
+            if (pasted.isNotBlank()) {
+                PuButton(
+                    tr("Connect with the link", "링크로 연결"),
+                    {
+                        when (val parsed = PcPairLink.parse(pasted)) {
+                            is PcPairLink.Parsed.Ok -> connect(parsed.link)
+                            else -> status = PcBrainText.link(parsed)
+                        }
+                    },
+                    Modifier.fillMaxWidth(), enabled = loaded && !busy,
                 )
             }
 
@@ -172,7 +247,7 @@ fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                             busy = true
                             status = tr("Connecting…", "연결하는 중…")
                             scope.launch {
-                                val r = link.pair(a, code)
+                                val r = pcLink.pair(a, code)
                                 if (r is PcPairResult.Paired) {
                                     store(r.pairing)
                                     code = ""
@@ -219,50 +294,12 @@ private fun Field(value: String, onChange: (String) -> Unit, hint: String, keybo
     )
 }
 
-/** The screen's result lines (plain functions, so the unit tests read them). */
-internal object PcBrainText {
-    val BAD_ADDRESS: String
-        get() = tr("Type the address the computer shows, like 192.168.1.20:11500", "컴퓨터에 나온 주소를 입력하세요. 예: 192.168.1.20:11500")
-
-    val PUBLIC_ADDRESS: String
-        get() = tr(
-            "This is not a home network address. GOLOS talks to the computer only on your Wi-Fi (192.168.…, 10.…, 172.16–31.…).",
-            "집 네트워크 주소가 아니에요. GOLOS는 Wi-Fi 안에서만 컴퓨터와 연결해요(192.168.…, 10.…, 172.16–31.…).",
-        )
-
-    val CLOUD_OFF_HINT: String
-        get() = tr(
-            "For privacy the computer counts as a server: tasks use it only with \"Allow the cloud model\" on (Settings → Privacy). Personal data is still asked for card by card.",
-            "개인정보 보호를 위해 컴퓨터는 서버로 취급돼요. 설정 → 개인정보에서 '클라우드 모델 허용'을 켜야 작업에 써요. 개인 데이터는 여전히 카드로 하나씩 물어봐요.",
-        )
-
-    fun pair(r: PcPairResult): String = when (r) {
-        is PcPairResult.Paired -> tr("Connected: ", "연결됨: ") + PcAddress.shown(r.pairing.base) + " · " + r.pairing.model +
-            (if (r.health?.ollamaUp == false) "\n" + tr("Ollama is not running on the computer", "컴퓨터에서 Ollama가 실행 중이 아니에요") else "")
-        PcPairResult.BadCode -> tr("The code has 20 letters and digits, like ABCD-EFGH-JKMN-PQRS-TUVW", "코드는 글자와 숫자 20자예요. 예: ABCD-EFGH-JKMN-PQRS-TUVW")
-        PcPairResult.WrongCode -> tr("Wrong code: check it against the computer's window", "코드가 맞지 않아요. 컴퓨터 창의 코드와 비교해 주세요")
-        PcPairResult.NotGolos -> tr("Something answered at this address, but not GOLOS PC", "이 주소에서 응답이 왔지만 GOLOS PC가 아니에요")
-        is PcPairResult.Unreachable -> NO_ANSWER
-    }
-
-    fun check(r: PcCheck): String = when {
-        r.wrongCode -> tr("The computer has a new code: connect again", "컴퓨터의 코드가 바뀌었어요. 다시 연결해 주세요")
-        !r.reachable -> NO_ANSWER
-        r.error != null && !r.answered -> tr("The model did not answer: ", "모델이 답하지 않았어요: ") + r.error.take(200)
-        else -> listOfNotNull(
-            tr("Model answered", "모델이 답했어요") + (r.millis?.let { " (" + "%.1f".format(it / 1000.0) + " " + tr("s", "초") + ")" } ?: ""),
-            when {
-                r.toolCalled -> tr("Tools: supported", "도구: 지원")
-                r.toolsDeclared == false -> tr("Tools: not supported by this model — choose another (qwen3:8b)", "도구: 이 모델은 지원하지 않아요. 다른 모델(qwen3:8b)을 고르세요")
-                else -> tr("Tools: the model did not call the test tool", "도구: 모델이 시험 도구를 부르지 않았어요")
-            },
-            r.health?.ollama?.let { "Ollama $it" },
-        ).joinToString("\n")
-    }
-
-    private val NO_ANSWER: String
-        get() = tr(
-            "The computer does not answer. Is the GOLOS PC window open, and are the phone and the computer on the same Wi-Fi?",
-            "컴퓨터가 응답하지 않아요. GOLOS PC 창이 열려 있고, 휴대폰과 컴퓨터가 같은 Wi-Fi에 있나요?",
-        )
+/**
+ * K79: pairs from [link] and keeps the pairing (the screen and the golos-pc:// link's confirmation both use this).
+ * Nothing about the link or its code is logged.
+ */
+internal suspend fun pairFromLink(link: PcPairLink.Link, pcLink: PcLink, settings: SettingsStore): PcPairResult {
+    val r = pcLink.pair(link)
+    if (r is PcPairResult.Paired) PcBrain.save(settings, r.pairing)
+    return r
 }

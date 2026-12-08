@@ -15,6 +15,7 @@
 #   powershell -ExecutionPolicy Bypass -File install-golos-pc.ps1            установка (или запуск, если уже установлено)
 #   ... -Run           запустить мост и показать код            ... -Install   установить заново
 #   ... -NewCode       новый код спаривания (телефон нужно спарить снова)
+#   ... -Qr            QR-код для телефона: в окне и страницей в браузере (%APPDATA%\GOLOS-PC\pair.html, удаляется сама)
 #   ... -Model qwen2.5:7b   выбрать модель без вопроса          ... -Unattended   без вопросов (значения по умолчанию)
 #   Для проверки установщика без Ollama и без сети (CI): -SkipOllama -NoPull -NoFirewall
 [CmdletBinding()]
@@ -22,6 +23,7 @@ param(
     [switch]$Run,
     [switch]$Install,
     [switch]$NewCode,
+    [switch]$Qr,
     [string]$Model = "",
     [int]$Port = 11500,
     [switch]$Unattended,
@@ -150,6 +152,13 @@ function Start-Bridge {
 if ($NewCode) {
     if (-not (Installed)) { Fail "ГОЛОС ПК ещё не установлен: запустите golos-pc.bat." }
     $null = Bridge @("new-code")
+    if (-not $Unattended) { Read-Host "Нажмите Enter, чтобы закрыть" | Out-Null }
+    exit 0
+}
+if ($Qr) {
+    # GOLOS K79: телефон сканирует QR — переписывать адрес и код не нужно.
+    if (-not (Installed)) { Fail "ГОЛОС ПК ещё не установлен: запустите golos-pc.bat." }
+    $null = Bridge @("qr")
     if (-not $Unattended) { Read-Host "Нажмите Enter, чтобы закрыть" | Out-Null }
     exit 0
 }
@@ -353,9 +362,12 @@ Set-Content -Path (Join-Path $AppDir "installed.txt") -Value ("{0} {1}" -f (Get-
 Say "Ярлык: $lnk"
 
 Say ""
-Say "Установка закончена. Дальше на телефоне: ГОЛОС → Настройки → AI → «Мой компьютер» → адрес и код ниже." "Green"
+Say "Установка закончена. Дальше на телефоне: ГОЛОС → Настройки → AI → «Мой компьютер» → «Сканировать QR»." "Green"
 if ($Unattended) {
     $null = Bridge @("show")
     exit 0
 }
+# GOLOS K79: QR-код в браузере — телефон сканирует его, код не переписывается.
+if (Ask "Открыть QR-код для телефона в браузере?") { $null = Bridge @("qr", "--no-console") }
+Say "Позже QR-код можно открыть снова: golos-pc.bat qr. Никому его не показывайте." "Yellow"
 Start-Bridge

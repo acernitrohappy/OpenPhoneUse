@@ -224,6 +224,9 @@ dependencies {
     implementation(files(sherpaOnnxAar.flatMap { it.output }))
     // Unpacks the downloaded .tar.bz2 voice models (model/manager/ModelUnpacker); nothing is fetched by it.
     implementation(libs.commons.compress)
+    // GOLOS K79: reads GOLOS PC's pairing QR code from the camera frames (ui/settings/QrScanner); the camera itself is
+    // the platform's Camera2, no camera library.
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
