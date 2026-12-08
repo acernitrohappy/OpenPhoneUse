@@ -48,7 +48,6 @@ object SherpaModels {
         return OfflineRecognizer(null, refinerConfig(model)).also { refiner = key to it }
     }
 
-    @Synchronized
     /**
      * GOLOS K78: one generate() at a time on the shared voice ([tts]): the replies, the voice check and S9 run on their
      * own threads, and sherpa-onnx's OfflineTts is not made to be used by two at once.
