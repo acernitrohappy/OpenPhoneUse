@@ -63,6 +63,11 @@ data class PcPairing(
     val enabled: Boolean = true,
     /** The models the computer had at the last check (for the model choice). */
     val models: List<String> = emptyList(),
+    /**
+     * GOLOS K80: the owner's "trust this computer" ([PcTrust]): the key of the certificate and the code it was given
+     * for, empty while not trusted. A new pairing starts empty, so a new certificate or code asks again.
+     */
+    val trustedFor: String = "",
 )
 
 /** What the computer says it has ([PcLink.health]). */

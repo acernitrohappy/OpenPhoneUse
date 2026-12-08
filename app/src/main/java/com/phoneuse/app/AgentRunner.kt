@@ -620,7 +620,20 @@ class AgentRunner(
             )
             st.gate = runGate
             val cloudLabel = (backend as? PcBackend)?.let { "${PcBrain.LABEL} (${it.pairing.model})" } ?: "${ModelProviders.label(backend.mode)} (${options.model})"
-            val cloudModel = if (onPhone) null else if (forced != null) HybridBrain.cloudForTask(cloudLabel) else CloudModel(cloudLabel) { settings.cloudAllowed.first() }
+            // GOLOS K80: the paired computer is the owner's, not a cloud; "Trust my computer" (read at each screen, tied to
+            // its certificate and code) lets ordinary screens go without the card. Action confirmations do not change.
+            val pcInUse = (backend as? PcBackend)?.pairing
+            val cloudModel = if (onPhone) {
+                null
+            } else if (forced != null) {
+                HybridBrain.cloudForTask(cloudLabel)
+            } else {
+                CloudModel(
+                    cloudLabel,
+                    computer = pcInUse != null,
+                    trusted = { pcInUse != null && com.phoneuse.pc.PcTrust.trustedNow(PcBrain.load(settings), pcInUse) },
+                ) { settings.cloudAllowed.first() }
+            }
             // K55: Gemini gets the screenshot only with its own switch on (Settings › Cloud).
             // K62: no screenshot for the phone's model that loads no vision part (it would only be dropped).
             val seesScreen = SettingsStore.screenshotsFor(backend.mode, settings.screenContent.first(), settings.geminiScreenImage.first()) &&
@@ -920,7 +933,9 @@ class AgentRunner(
     private suspend fun pcOrOwn(st: RunState, own: ModelBackend?): ModelBackend? {
         val hybrid = HybridCloud.active(settings.brainHybrid.first(), settings.authMode.first())
         if (hybrid && !Network.any(context)) return own
-        return PcBrain.forRun(settings, http, own, if (hybrid) HybridBrain.PC_WAIT_MS else null) { st.notice = PcBrain.join(st.notice, it) }
+        // GOLOS K80: a computer that does not answer in ~3 s hands the task to the phone's own model, never to a cloud.
+        val phoneModel = if (own != null && PrivacyPolicy.isLocal(own.mode)) null else settings.backendFor(AuthMode.LOCAL, planAuth, LocalModelSource.of(context))
+        return PcBrain.forRun(settings, http, own, HybridBrain.PC_WAIT_MS, phoneModel) { st.notice = PcBrain.join(st.notice, it) }
     }
 
     /** K42: the place of a run that reached a model goes on its result, and a cloud run is counted (Settings › Privacy). */

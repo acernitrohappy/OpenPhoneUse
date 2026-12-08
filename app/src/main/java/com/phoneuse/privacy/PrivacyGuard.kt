@@ -11,8 +11,16 @@ import kotlinx.serialization.json.JsonObject
 /**
  * A run on a cloud model: [name] is what the confirmation card calls it ("Claude (claude-sonnet-4-5)");
  * [allowed] reads Settings "Allow the cloud model" at each call, so switching it off stops the next read at once.
+ *
+ * GOLOS K80: [computer] marks the owner's paired GOLOS PC (not a cloud: the cards say "my computer"); [trusted] reads
+ * "Trust my computer" at each screen (com.phoneuse.pc.PcTrust), always false for a cloud model.
  */
-class CloudModel(val name: String, val allowed: suspend () -> Boolean)
+class CloudModel(
+    val name: String,
+    val computer: Boolean = false,
+    val trusted: suspend () -> Boolean = { false },
+    val allowed: suspend () -> Boolean,
+)
 
 /**
  * The gate in front of every tool that reads personal data ([PrivacyPolicy.TOOLS]) in a run on a cloud model. With
@@ -33,7 +41,7 @@ class PrivacyGuard(private val cloud: CloudModel, private val gate: UserGate) {
                 "Nothing was read. Do not try to get it another way; tell the user."
         }
         if (kind in allowedKinds) return null
-        if (kind !in refusedKinds && gate.confirm(RiskCategory.SEND, PrivacyPolicy.ask(kind, cloud.name))) {
+        if (kind !in refusedKinds && gate.confirm(RiskCategory.SEND, PrivacyPolicy.ask(kind, cloud.name, cloud.computer))) {
             allowedKinds += kind
             return null
         }

@@ -56,6 +56,7 @@ import com.phoneuse.pc.PcLink
 import com.phoneuse.pc.PcPairLink
 import com.phoneuse.pc.PcPairResult
 import com.phoneuse.pc.PcPairing
+import com.phoneuse.pc.PcTrust
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuButton
@@ -87,6 +88,8 @@ fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf<String?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var pasted by remember { mutableStateOf("") }
+    // K80: the one question "Trust this computer?" after a pairing, or before the switch goes on.
+    var askTrust by remember { mutableStateOf(false) }
     val cloudAllowed by settings.cloudAllowed.collectAsState(false)
     val context = LocalContext.current
 
@@ -114,6 +117,7 @@ fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             if (r is PcPairResult.Paired) {
                 pairing = r.pairing
                 code = ""
+                askTrust = true
             }
             status = PcBrainText.pair(r)
             busy = false
@@ -166,6 +170,26 @@ fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                     if (!cloudAllowed) {
                         Text(PcBrainText.CLOUD_OFF_HINT, fontSize = 12.sp, lineHeight = 17.sp, color = c.accentText)
                     }
+                    // K80: off any time at once; on only through the question, which says what it means.
+                    val trusted = PcTrust.trusted(p)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(PcBrainText.TRUST_SWITCH, fontSize = 15.sp, color = c.text)
+                            Text(PcBrainText.trustSubtitle(trusted), fontSize = 12.sp, lineHeight = 17.sp, color = c.textSub)
+                        }
+                        PuSwitch(
+                            trusted,
+                            { v ->
+                                if (v) {
+                                    askTrust = true
+                                } else {
+                                    askTrust = false
+                                    store(PcTrust.set(p, false))
+                                }
+                            },
+                            PcBrainText.TRUST_SWITCH,
+                        )
+                    }
                     if (p.models.size > 1) {
                         Text(tr("Model on the computer", "컴퓨터의 모델"), fontSize = 13.sp, color = c.textSub)
                         for (m in p.models) {
@@ -175,6 +199,13 @@ fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                 fontSize = 14.sp, color = c.text,
                             )
                         }
+                    }
+                }
+                if (askTrust && !PcTrust.trusted(p)) {
+                    PcTrustQuestion { yes ->
+                        askTrust = false
+                        if (yes) store(PcTrust.set(p, true))
+                        status = PcBrainText.trustAnswered(yes)
                     }
                 }
                 PuButton(
@@ -251,6 +282,7 @@ fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                                 if (r is PcPairResult.Paired) {
                                     store(r.pairing)
                                     code = ""
+                                    askTrust = true
                                 }
                                 status = PcBrainText.pair(r)
                                 busy = false
@@ -273,6 +305,22 @@ fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             }
             status?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = c.text2) }
         }
+    }
+}
+
+/** GOLOS K80: "Trust this computer?" with what it means; [onAnswer] gets the owner's yes or no. */
+@Composable
+internal fun PcTrustQuestion(onAnswer: (Boolean) -> Unit) {
+    val c = pu
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.fillMaxWidth().background(c.surface, shape).border(1.dp, c.line, shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(PcBrainText.TRUST_QUESTION, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Text(PcBrainText.TRUST_DETAILS, fontSize = 12.sp, lineHeight = 17.sp, color = c.textSub)
+        PuButton(PcBrainText.TRUST_YES, { onAnswer(true) }, Modifier.fillMaxWidth())
+        PuButton(PcBrainText.TRUST_NO, { onAnswer(false) }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
     }
 }
 

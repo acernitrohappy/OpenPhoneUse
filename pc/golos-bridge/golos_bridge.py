@@ -14,10 +14,14 @@ Ollama has no sign-in: listening on the Wi-Fi it would answer anyone on that net
     the answer names the certificate the phone saw, so a stand-in in the middle is caught.
   * Only callers from loopback or private addresses (the home network), only the few Ollama routes the app uses,
     forwarded to Ollama on 127.0.0.1. Request bodies are never logged.
+  * GOLOS K80, "a trusted personal computer": the phone may send this computer its screens without a card, so the
+    bridge must not become a hidden cloud. Its only outgoing connection is Ollama on loopback (an IP literal, no name
+    lookup), and Ollama's cloud models (ollama.com runs them: "gpt-oss:120b-cloud", "glm-4.6:cloud", any model
+    whose /api/show names a remote host) are refused unless the owner starts the bridge with --allow-cloud-models.
 
     python golos_bridge.py init [--model qwen3:8b] [--port 11500]   make the code and the certificate (once)
     python golos_bridge.py show                                      print the computer's address and the code
-    python golos_bridge.py serve                                     run the bridge (the window stays open)
+    python golos_bridge.py serve [--allow-cloud-models]              run the bridge (the window stays open)
     python golos_bridge.py new-code                                  a new code: every paired phone must pair again
     python golos_bridge.py qr [--no-open]                            K79: the pairing QR (console + pair.html in the browser)
 
@@ -32,6 +36,7 @@ import http.client
 import ipaddress
 import json
 import os
+import re
 import secrets
 import socket
 import ssl
@@ -123,18 +128,55 @@ def shown_code(code):
 
 
 def check_ollama_url(url):
-    """Only Ollama on this computer's loopback: the bridge never forwards the phone's data anywhere else."""
+    """Only Ollama on this computer's loopback: the bridge never forwards the phone's data anywhere else.
+
+    K80: the answer is always an IP literal ("localhost" becomes 127.0.0.1), so no name lookup (a hosts file, a DNS
+    server) can point the bridge at another machine."""
     u = urlsplit(url)
     if u.scheme != "http" or not u.hostname:
         raise ValueError("ollama must be an http:// address")
     host = u.hostname
+    if host.lower() == "localhost":
+        host = "127.0.0.1"
     try:
         loop = ipaddress.ip_address(host).is_loopback
     except ValueError:
-        loop = host == "localhost"
+        loop = False
     if not loop:
         raise ValueError("ollama must be on 127.0.0.1 (this computer only)")
     return host, u.port or 11434
+
+
+def is_loopback_address(host):
+    """K80: whether [host] is a loopback IP literal (the only kind of address the bridge connects to)."""
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+# K80: Ollama's cloud models run on ollama.com, not here: "gpt-oss:120b-cloud", "qwen3-coder:480b-cloud", "glm-4.6:cloud".
+_CLOUD_NAME = re.compile(r"(?:^|[:\-])cloud$")
+
+
+def is_cloud_model_name(name):
+    """Whether the model's name marks one of Ollama's cloud models (its tag is "cloud" or ends in "-cloud")."""
+    if not isinstance(name, str):
+        return False
+    n = name.strip().lower()
+    base, _, tag = n.partition(":")
+    return bool(_CLOUD_NAME.search(tag)) or bool(_CLOUD_NAME.search(base))
+
+
+def is_cloud_show(info):
+    """Whether Ollama's /api/show answer describes a model run elsewhere (it names a remote host or model)."""
+    return isinstance(info, dict) and bool(info.get("remote_host") or info.get("remote_model"))
+
+
+def cloud_refusal(model):
+    return (f"GOLOS PC: модель «{model}» — облачная (её выполняет не этот компьютер, а ollama.com). "
+            "Мост не отправляет данные телефона в облако. Выберите локальную модель (например, ollama pull qwen2.5:7b) "
+            "или, если вы осознанно этого хотите, запустите мост с флагом --allow-cloud-models.")
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -774,6 +816,9 @@ class Bridge(ThreadingHTTPServer):
         self.cfg, self.dir, self.quiet = cfg, d, quiet
         self.code = canonical_code(cfg["code"]) or ""
         self.upstream = check_ollama_url(cfg["ollama"])
+        # K80: Ollama's cloud models only with the owner's explicit flag (serve --allow-cloud-models).
+        self.allow_cloud = bool(cfg.get("allow_cloud_models", False))
+        self.cloud_seen = {}  # model -> whether /api/show called it remote
         if ctx is None:
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -936,6 +981,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def upstream_json(self, method, path, body=None):
         host, port = self.server.upstream
+        if not is_loopback_address(host):
+            raise OSError("the bridge talks to Ollama on loopback only")
         c = http.client.HTTPConnection(host, port, timeout=10)
         try:
             c.request(method, path, body=body, headers={"Content-Type": "application/json"} if body else {})
@@ -950,15 +997,49 @@ class Handler(BaseHTTPRequestHandler):
             _, v = self.upstream_json("GET", "/api/version")
             out["ollama"] = v.get("version")
             _, tags = self.upstream_json("GET", "/api/tags")
-            out["models"] = [m.get("name") for m in tags.get("models", []) if m.get("name")]
+            names = [m.get("name") for m in tags.get("models", []) if m.get("name")]
+            # K80: cloud models are not offered to the phone unless the owner allowed them.
+            cloud = [n for n in names if is_cloud_model_name(n)]
+            out["models"] = names if self.server.allow_cloud else [n for n in names if n not in cloud]
+            if cloud and not self.server.allow_cloud:
+                out["cloud_models_refused"] = cloud
         except (OSError, ValueError, http.client.HTTPException):
             out["ok"], out["ollama"], out["models"] = False, None, []
             out["error"] = "Ollama is not running on this computer"
         return self.reply(200, out)
 
+    def cloud_model(self, data):
+        """K80: the cloud model a chat request names, or None. By name, then by Ollama's own /api/show (cached)."""
+        try:
+            model = json.loads(data or b"{}").get("model")
+        except (ValueError, AttributeError):
+            return None
+        if not isinstance(model, str) or not model:
+            return None
+        if is_cloud_model_name(model):
+            return model
+        with self.server.lock:
+            known = self.server.cloud_seen.get(model)
+        if known is None:
+            try:
+                status, info = self.upstream_json("POST", "/api/show", json.dumps({"model": model}).encode())
+                known = status == 200 and is_cloud_show(info)
+            except (OSError, ValueError, http.client.HTTPException):
+                return None  # Ollama is down: the request itself gets the 502
+            if status == 200:
+                with self.server.lock:
+                    self.server.cloud_seen[model] = known
+        return model if known else None
+
     def forward(self, method, path):
         data = self.body() if method == "POST" else None
+        if path == "/v1/chat/completions" and not self.server.allow_cloud:
+            cloud = self.cloud_model(data)
+            if cloud:
+                return self.reply(403, {"error": cloud_refusal(cloud), "cloud_model": cloud})
         host, port = self.server.upstream
+        if not is_loopback_address(host):
+            raise OSError("the bridge talks to Ollama on loopback only")
         c = http.client.HTTPConnection(host, port, timeout=UPSTREAM_TIMEOUT)
         try:
             try:
@@ -1113,6 +1194,8 @@ def cmd_serve(d, args):
         make_certificate(d)
     bind = args.bind or "0.0.0.0"
     port = args.port or cfg["port"]
+    if getattr(args, "allow_cloud_models", False):
+        cfg = dict(cfg, allow_cloud_models=True)
     srv = Bridge((bind, port), cfg, d, quiet=args.quiet)
     remove_pair_page(d, older_than=PAIR_PAGE_TTL)
     stop = threading.Event()
@@ -1126,6 +1209,10 @@ def cmd_serve(d, args):
             c = http.client.HTTPConnection(host, oport, timeout=3)
             c.request("GET", "/api/version")
             print("  Ollama: " + json.loads(c.getresponse().read()).get("version", "?"))
+            if is_cloud_model_name(cfg.get("model")) and not srv.allow_cloud:
+                print("  ВНИМАНИЕ: " + cloud_refusal(cfg.get("model")))
+            if srv.allow_cloud:
+                print("  ВНИМАНИЕ: облачные модели Ollama разрешены (--allow-cloud-models): данные телефона могут уйти на ollama.com.")
         except (OSError, ValueError, http.client.HTTPException):
             print("  ВНИМАНИЕ: Ollama не отвечает на 127.0.0.1:11434 — запустите Ollama.")
         print(f"  Мост слушает {bind}:{port}. Не закрывайте это окно, пока пользуетесь ГОЛОС ПК.\n", flush=True)
@@ -1153,6 +1240,8 @@ def main(argv=None):
     sv.add_argument("--bind", default=None)
     sv.add_argument("--port", type=int, default=None)
     sv.add_argument("--quiet", action="store_true")
+    sv.add_argument("--allow-cloud-models", action="store_true",
+                    help="K80: also Ollama's cloud models (they run on ollama.com, not on this computer); off by default")
     sub.add_parser("new-code")
     q = sub.add_parser("qr", help="the pairing QR code (console and pair.html in the browser)")
     q.add_argument("--no-open", action="store_true", help="do not open the browser")
@@ -1161,7 +1250,7 @@ def main(argv=None):
     d = config_dir(args.config_dir)
     cmd = args.cmd or "serve"
     if cmd == "serve" and not hasattr(args, "bind"):
-        args.bind, args.port, args.quiet = None, None, False
+        args.bind, args.port, args.quiet, args.allow_cloud_models = None, None, False, False
     try:
         return {"init": cmd_init, "show": cmd_show, "serve": cmd_serve, "new-code": cmd_new_code, "qr": cmd_qr}[cmd](d, args)
     except ValueError as e:

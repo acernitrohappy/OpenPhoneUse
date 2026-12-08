@@ -649,7 +649,9 @@ fun SettingsScreen(
             ) { v -> scope.launch { settings.setInstructionMode(v) } }
             Choice.SCREEN -> ChoiceDialog(
                 tr("Screen content sent to the model", "모델에 보내는 화면 내용"), SCREEN_LABELS, screenContent, close,
-                note = tr("With ‘Text only’, no screenshots are sent, just the text and structure of the screen. Screens made only of images get harder to handle.", "‘글자만’이면 화면 캡처는 보내지 않고 화면의 글자와 구조만 보내요. 그림으로만 된 화면은 다루기 어려워져요."),
+                // K80: the paired computer has its own line (trusted: no card; banks, passwords and codes never).
+                note = tr("With ‘Text only’, no screenshots are sent, just the text and structure of the screen. Screens made only of images get harder to handle.", "‘글자만’이면 화면 캡처는 보내지 않고 화면의 글자와 구조만 보내요. 그림으로만 된 화면은 다루기 어려워져요.") +
+                    "\n\n" + PcBrainText.SCREEN_NOTE_PC,
             ) { v -> scope.launch { settings.setScreenContent(v) } }
         }
     }

@@ -89,9 +89,13 @@ object PrivacyPolicy {
         put("drive_read_text", PersonalData.DRIVE)
     }
 
-    /** The confirmation card's text: "Send <what> to the cloud model <name>?". */
-    fun ask(what: PersonalData, model: String): String {
+    /**
+     * The confirmation card's text: "Send <what> to the cloud model <name>?"; for the owner's paired computer
+     * ([computer], K80: not a cloud) "Send <what> to <name>?".
+     */
+    fun ask(what: PersonalData, model: String, computer: Boolean = false): String {
         val data = what.label()
+        if (computer) return tr("Send $data to $model?", "$data 내용을 $model(으)로 보낼까요?")
         return tr("Send $data to the cloud model $model?", "$data 내용을 클라우드 모델 $model(으)로 보낼까요?")
     }
 }

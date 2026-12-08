@@ -7,6 +7,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import socket
 import ssl
 import sys
@@ -41,7 +42,7 @@ class FakeOllama(BaseHTTPRequestHandler):
         if self.path == "/api/version":
             return self.send_json({"version": "0.13.0-test"})
         if self.path == "/api/tags":
-            return self.send_json({"models": [{"name": "qwen3:8b"}, {"name": "qwen2.5:7b"}]})
+            return self.send_json({"models": [{"name": "qwen3:8b"}, {"name": "qwen2.5:7b"}, {"name": "gpt-oss:120b-cloud"}]})
         if self.path == "/v1/models":
             return self.send_json({"data": [{"id": "qwen3:8b"}]})
         self.send_response(404)
@@ -51,6 +52,9 @@ class FakeOllama(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         FakeOllama.seen.append(("POST", self.path, self.headers.get("Authorization"), body))
         if self.path == "/api/show":
+            # K80: a cloud model that its name does not give away; Ollama's /api/show names its remote host.
+            if json.loads(body or b"{}").get("model") == "remote-thing:latest":
+                return self.send_json({"capabilities": ["completion", "tools"], "remote_host": "https://ollama.com:443", "remote_model": "remote-thing"})
             return self.send_json({"capabilities": ["completion", "tools"]})
         if self.path == "/v1/chat/completions":
             self.send_response(200)
@@ -184,7 +188,9 @@ class BridgeTest(unittest.TestCase):
         h = json.loads(data)
         self.assertTrue(h["ok"])
         self.assertEqual(h["ollama"], "0.13.0-test")
+        # K80: the cloud model on this Ollama is not offered to the phone, and the answer says so.
         self.assertEqual(h["models"], ["qwen3:8b", "qwen2.5:7b"])
+        self.assertEqual(h["cloud_models_refused"], ["gpt-oss:120b-cloud"])
         self.assertEqual(h["model"], "qwen3:8b")
 
     def test_a_guesser_is_held_off(self):
@@ -227,8 +233,11 @@ class BridgeTest(unittest.TestCase):
 
     def test_ollama_must_be_on_this_computer(self):
         self.assertEqual(gb.check_ollama_url("http://127.0.0.1:11434"), ("127.0.0.1", 11434))
-        self.assertEqual(gb.check_ollama_url("http://localhost:11434")[0], "localhost")
-        for bad in ("http://192.168.1.5:11434", "http://0.0.0.0:11434", "https://127.0.0.1", "http://example.com:11434"):
+        # K80: "localhost" becomes the IP literal: no name lookup can point the bridge elsewhere.
+        self.assertEqual(gb.check_ollama_url("http://localhost:11434"), ("127.0.0.1", 11434))
+        self.assertEqual(gb.check_ollama_url("http://[::1]:11434"), ("::1", 11434))
+        for bad in ("http://192.168.1.5:11434", "http://0.0.0.0:11434", "https://127.0.0.1", "http://example.com:11434",
+                    "http://localhost.example.com:11434", "http://ollama.com:443", "http://10.0.0.2:11434"):
             with self.assertRaises(ValueError, msg=bad):
                 gb.check_ollama_url(bad)
 
@@ -244,6 +253,86 @@ class BridgeTest(unittest.TestCase):
                 s.connect((lan[0], self.ollama_port))
         finally:
             s.close()
+
+    # ---- K80: a trusted computer never becomes a hidden cloud
+
+    def test_cloud_model_names(self):
+        for name in ("gpt-oss:120b-cloud", "qwen3-coder:480b-cloud", "glm-4.6:cloud", "deepseek-v3.1:671b-cloud", "GPT-OSS:20B-CLOUD", "kimi-cloud"):
+            self.assertTrue(gb.is_cloud_model_name(name), name)
+        for name in ("qwen2.5:7b", "qwen3:8b", "cloudy:7b", "mycloud:latest", "llama3.2", "", None, 7):
+            self.assertFalse(gb.is_cloud_model_name(name), name)
+        self.assertTrue(gb.is_cloud_show({"remote_host": "https://ollama.com:443"}))
+        self.assertFalse(gb.is_cloud_show({"capabilities": ["tools"]}))
+
+    def test_a_cloud_model_is_refused_by_default_and_never_reaches_ollamas_chat(self):
+        for model in ("gpt-oss:120b-cloud", "glm-4.6:cloud", "remote-thing:latest"):
+            FakeOllama.seen.clear()
+            status, data, _ = self.call("POST", "/v1/chat/completions", {"model": model, "messages": [{"role": "user", "content": "экран"}]}, code=self.code)
+            self.assertEqual(status, 403, model)
+            answer = json.loads(data)
+            self.assertEqual(answer["cloud_model"], model)
+            self.assertIn("облачная", answer["error"])
+            self.assertIn("--allow-cloud-models", answer["error"])
+            self.assertNotIn("/v1/chat/completions", [seen[1] for seen in FakeOllama.seen], model)
+        # A local model still goes through.
+        status, _, _ = self.call("POST", "/v1/chat/completions", {"model": "qwen2.5:7b", "messages": []}, code=self.code)
+        self.assertEqual(status, 200)
+
+    def test_cloud_models_only_with_the_explicit_flag(self):
+        self.assertFalse(self.bridge.allow_cloud)
+        cfg = dict(self.cfg, allow_cloud_models=True)
+        b = gb.Bridge(("127.0.0.1", 0), cfg, self.dir, quiet=True)
+        threading.Thread(target=b.serve_forever, daemon=True).start()
+        port, self.port = self.port, b.server_address[1]
+        try:
+            status, _, _ = self.call("POST", "/v1/chat/completions", {"model": "gpt-oss:120b-cloud", "messages": []}, code=self.code)
+            self.assertEqual(status, 200)
+            h = json.loads(self.call("GET", "/golos/health", code=self.code)[1])
+            self.assertIn("gpt-oss:120b-cloud", h["models"])
+        finally:
+            self.port = port
+            b.shutdown()
+        # Off unless the owner asks: a fresh config has no such key, and only serve --allow-cloud-models turns it on.
+        self.assertNotIn("allow_cloud_models", gb.load_config(self.dir))
+        src = open(gb.__file__, encoding="utf-8").read()
+        self.assertIn('"--allow-cloud-models", action="store_true"', src)
+        self.assertIn('cfg.get("allow_cloud_models", False)', src)
+
+    def test_the_only_outgoing_connection_is_ollama_on_loopback(self):
+        """Every connection made while the bridge serves health, models, show and chat goes to 127.0.0.1."""
+        made = []
+        real = socket.create_connection
+
+        def spy(address, *a, **kw):
+            made.append(address)
+            return real(address, *a, **kw)
+
+        socket.create_connection = spy
+        try:
+            self.call("GET", "/golos/health", code=self.code)
+            self.call("GET", "/v1/models", code=self.code)
+            self.call("POST", "/api/show", {"model": "qwen3:8b"}, code=self.code)
+            self.call("POST", "/v1/chat/completions", {"model": "qwen3:8b", "messages": [{"role": "user", "content": "x"}]}, code=self.code)
+            self.call("POST", "/v1/chat/completions", {"model": "gpt-oss:120b-cloud", "messages": []}, code=self.code)
+        finally:
+            socket.create_connection = real
+        self.assertTrue(made)
+        for host, port in made:
+            self.assertTrue(gb.is_loopback_address(host), host)
+            self.assertIn(port, (self.port, self.ollama_port))
+        self.assertIn(("127.0.0.1", self.ollama_port), made)
+
+    def test_the_source_opens_no_other_connection(self):
+        """No HTTP client but http.client.HTTPConnection, and each one to the checked loopback upstream."""
+        src = open(gb.__file__, encoding="utf-8").read()
+        for banned in ("urllib.request", "urlopen", "HTTPSConnection", "import requests", "create_connection", "socket.connect(", "smtplib", "ftplib"):
+            self.assertNotIn(banned, src, banned)
+        calls = re.findall(r"HTTPConnection\(([^,]+),", src)
+        self.assertTrue(calls)
+        self.assertEqual(set(calls), {"host"})
+        self.assertEqual(src.count("= self.server.upstream") + src.count("= srv.upstream"), len(calls))
+        # The one UDP socket (finding the LAN address) sends nothing: connect on UDP only picks the interface.
+        self.assertEqual(src.count("socket.socket("), 1)
 
     def test_ollama_down_is_502_and_health_says_so(self):
         cfg = dict(self.cfg, ollama=f"http://127.0.0.1:{free_port()}")

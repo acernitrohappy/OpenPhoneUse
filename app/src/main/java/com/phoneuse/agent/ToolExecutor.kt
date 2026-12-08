@@ -1114,7 +1114,8 @@ class ToolExecutor(
         if (isBankScreen(screen)) return bankNotice()
         val guard = screenPrivacy ?: return null
         val pkg = screen.packageName
-        return guard.refusal(pkg) { appLabel(pkg) }
+        // K80: the gate sees the screen too (password and one-time-code screens never go to the computer).
+        return guard.refusal(screen) { appLabel(pkg) }
     }
 
     /** The app's name as the launcher shows it, for the privacy card; its package when it has none. */

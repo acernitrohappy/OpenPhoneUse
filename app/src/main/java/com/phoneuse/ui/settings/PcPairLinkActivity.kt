@@ -36,6 +36,7 @@ import com.phoneuse.pc.PcLink
 import com.phoneuse.pc.PcPairLinkGate
 import com.phoneuse.pc.PcPairResult
 import com.phoneuse.pc.PcPairing
+import com.phoneuse.pc.PcTrust
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.PhoneUseTheme
 import com.phoneuse.ui.theme.PuButton
@@ -71,6 +72,8 @@ private fun PairLinkSheet(gate: PcPairLinkGate, onDone: () -> Unit) {
     var current by remember { mutableStateOf<PcPairing?>(null) }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
+    // K80: the pairing just made, while "Trust this computer?" waits for the owner's answer.
+    var trustAsk by remember { mutableStateOf<PcPairing?>(null) }
     LaunchedEffect(Unit) { current = PcBrain.load(AppGraph.settings) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
         Column(
@@ -86,7 +89,18 @@ private fun PairLinkSheet(gate: PcPairLinkGate, onDone: () -> Unit) {
                 }
                 result != null -> {
                     Text(result.orEmpty(), fontSize = 15.sp, lineHeight = 21.sp, color = c.text)
-                    PuButton(tr("Done", "완료"), onDone, Modifier.fillMaxWidth())
+                    val asking = trustAsk
+                    if (asking != null) {
+                        PcTrustQuestion { yes ->
+                            trustAsk = null
+                            scope.launch {
+                                if (yes) PcBrain.save(AppGraph.settings, PcTrust.set(asking, true))
+                                result = result.orEmpty() + "\n" + PcBrainText.trustAnswered(yes)
+                            }
+                        }
+                    } else {
+                        PuButton(tr("Done", "완료"), onDone, Modifier.fillMaxWidth())
+                    }
                 }
                 else -> {
                     Text(
@@ -116,6 +130,7 @@ private fun PairLinkSheet(gate: PcPairLinkGate, onDone: () -> Unit) {
                             busy = true
                             scope.launch {
                                 val r = pairFromLink(confirmed, PcLink(AppGraph.http), AppGraph.settings)
+                                if (r is PcPairResult.Paired) trustAsk = r.pairing
                                 result = PcBrainText.pair(r) + if (r is PcPairResult.Paired) {
                                     "\n" + tr("Next: Settings → My computer → Check connection.", "다음: 설정 → 내 컴퓨터 → 연결 확인.")
                                 } else {

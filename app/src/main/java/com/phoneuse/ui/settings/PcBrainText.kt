@@ -23,6 +23,47 @@ internal object PcBrainText {
             "개인정보 보호를 위해 컴퓨터는 서버로 취급돼요. 설정 → 개인정보에서 '클라우드 모델 허용'을 켜야 작업에 써요. 개인 데이터는 여전히 카드로 하나씩 물어봐요.",
         )
 
+    /** GOLOS K80: the owner's one question after pairing (and before the switch "Trust my computer" goes on). */
+    val TRUST_QUESTION: String
+        get() = tr(
+            "Trust this computer: send it what is on the screen without asking every time?",
+            "이 컴퓨터를 신뢰할까요? 매번 묻지 않고 화면 내용을 보낼까요?",
+        )
+
+    val TRUST_DETAILS: String
+        get() = tr(
+            "Only the screens of ordinary apps, messengers included: the computer is yours and on your Wi-Fi. Never: banking and payment apps, password managers, text messages, the notification shade, screens with password or code fields. Calls, messages, payments and deletions are still confirmed every time. A new certificate or pairing code on the computer ends the trust.",
+            "메신저를 포함한 일반 앱 화면만 보내요. 컴퓨터는 내 것이고 내 Wi-Fi에 있어요. 은행·결제 앱, 비밀번호 관리자, 문자, 알림창, 비밀번호·코드 입력 화면은 절대 보내지 않아요. 전화, 메시지, 결제, 삭제는 여전히 매번 확인해요. 컴퓨터의 인증서나 페어링 코드가 바뀌면 신뢰가 끝나요.",
+        )
+
+    val TRUST_YES: String
+        get() = tr("Yes, trust", "네, 신뢰해요")
+
+    val TRUST_NO: String
+        get() = tr("No, ask every time", "아니요, 매번 물어보세요")
+
+    val TRUST_SWITCH: String
+        get() = tr("Trust my computer", "내 컴퓨터 신뢰")
+
+    fun trustSubtitle(on: Boolean): String = if (on) {
+        tr("Screens go without asking; never banks, passwords, codes, text messages", "화면을 묻지 않고 보내요. 은행, 비밀번호, 코드, 문자는 절대 안 보내요")
+    } else {
+        tr("Each app's screen is asked for on a card", "앱마다 화면을 카드로 물어봐요")
+    }
+
+    fun trustAnswered(yes: Boolean): String = if (yes) {
+        tr("The computer is trusted: screens go to it without a card. Turn it off any time: Trust my computer.", "컴퓨터를 신뢰해요. 화면을 카드 없이 보내요. 언제든 '내 컴퓨터 신뢰'에서 끌 수 있어요.")
+    } else {
+        tr("Each app's screen will be asked for on a card.", "앱마다 화면을 카드로 물어볼게요.")
+    }
+
+    /** Settings › "Screen content sent to the model": the computer's own line. */
+    val SCREEN_NOTE_PC: String
+        get() = tr(
+            "My computer: with \"Trust my computer\" on, the screens of ordinary apps go to it without a card; banking and payment apps, password managers, text messages, the notification shade and screens with password or code fields never go. Without the trust each app is asked for on a card.",
+            "내 컴퓨터: '내 컴퓨터 신뢰'를 켜면 일반 앱 화면을 카드 없이 보내요. 은행·결제 앱, 비밀번호 관리자, 문자, 알림창, 비밀번호·코드 입력 화면은 절대 보내지 않아요. 신뢰하지 않으면 앱마다 카드로 물어봐요.",
+        )
+
     fun pair(r: PcPairResult): String = when (r) {
         is PcPairResult.Paired -> tr("Connected: ", "연결됨: ") + PcAddress.shown(r.pairing.base) + " · " + r.pairing.model +
             (if (r.health?.ollamaUp == false) "\n" + tr("Ollama is not running on the computer", "컴퓨터에서 Ollama가 실행 중이 아니에요") else "")

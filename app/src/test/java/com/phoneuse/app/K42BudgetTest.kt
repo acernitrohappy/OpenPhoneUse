@@ -133,13 +133,15 @@ class K42BudgetTest {
         val notices = mutableListOf<String>()
         val c = PcBrain.choose(pairing.copy(enabled = true), true, phone, PromptStyle.COMPACT, com.phoneuse.pc.PcLink(OkHttpClient()), slow) { notices += it }
         assertSame(phone, c.backend)
-        assertEquals(PcBrain.UNREACHABLE, c.notice)
+        // K80: this stand-in is not the phone's model (and the phone has none here): the line does not say "on the phone".
+        assertEquals(PcBrain.UNREACHABLE_OWN, c.notice)
         // A quick answer still goes to the computer.
         assertTrue(PcBrain.within(HybridBrain.PC_WAIT_MS) { delay(500); true }(pairing))
         // The runner: no network at all goes straight to the phone; otherwise the computer gets 3 s in the hybrid brain.
         val runner = File(listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }, "com/phoneuse/app/AgentRunner.kt").readText()
         assertTrue(runner.contains("if (hybrid && !Network.any(context)) return own"))
-        assertTrue(runner.contains("PcBrain.forRun(settings, http, own, if (hybrid) HybridBrain.PC_WAIT_MS else null)"))
+        // K80: every brain gives the computer at most 3 s now (then the phone's own model), not only the hybrid one.
+        assertTrue(runner.contains("PcBrain.forRun(settings, http, own, HybridBrain.PC_WAIT_MS, phoneModel)"))
     }
 
     @Test fun withoutAProviderThereIsNothingToOfferAndNoKeyIsNeededHere() = runTest {

@@ -3,8 +3,10 @@ package com.phoneuse.privacy
 import com.phoneuse.agent.ScreenPrivacy
 import com.phoneuse.agent.UserGate
 import com.phoneuse.i18n.tr
+import com.phoneuse.risk.BankAppPolicy
 import com.phoneuse.risk.RiskCategory
 import com.phoneuse.risk.RiskGuard
+import com.phoneuse.screen.CompressedScreen
 
 /**
  * The screen gate of a run on a cloud model (GOLOS K20, audit finding 4). The screen of each app goes to the provider
@@ -13,21 +15,40 @@ import com.phoneuse.risk.RiskGuard
  * private data are closed and never asked about: messengers, text messages, the phone and contacts, the gallery, mail,
  * banks and wallets, and the notification shade ([isClosed]). The model asking to "not go around the cards through the
  * screen" used to be a request in the prompt; this is the lock. A local run has no such gate.
+ *
+ * GOLOS K80, the owner's paired computer ([CloudModel.computer]): never a cloud. Some screens never go to it, trusted
+ * or not ([neverToComputer]: banks, payment apps and wallets, password managers and authenticators, text messages,
+ * the notification shade and the lock screen; and any screen that shows a password or code field or a one-time code,
+ * [SecretScreen]). Trusted ([CloudModel.trusted], "Trust my computer"): every other screen goes without a card, the
+ * messengers', contacts', gallery's and mail's too: the computer is the owner's, in the owner's home network. Not
+ * trusted: the cloud rules above, with "my computer" on the card. Action confirmations are not this gate's business
+ * and do not change.
  */
 class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate) : ScreenPrivacy {
     private val allowed = HashSet<String>()
     private val refused = HashSet<String>()
 
-    override suspend fun refusal(packageName: String?, label: suspend () -> String): String? {
+    override suspend fun refusal(packageName: String?, label: suspend () -> String): String? = decide(packageName, null, label)
+
+    override suspend fun refusal(screen: CompressedScreen, label: suspend () -> String): String? =
+        decide(screen.packageName, screen, label)
+
+    private suspend fun decide(packageName: String?, screen: CompressedScreen?, label: suspend () -> String): String? {
         // K24 F3: a screen whose app is not known (a launch still in progress, the shade over it) could be any app,
         // a closed one too: it never goes, and no "yes" for it can open the next unknown screen.
         val pkg = packageName?.lowercase() ?: return UNKNOWN_APP
         // The assistant's own chat and cards: what they show is this conversation, which the cloud model already has.
         if (pkg == OWN_PACKAGE || pkg.startsWith("$OWN_PACKAGE.")) return null
         if (!cloud.allowed()) return CLOUD_OFF
+        if (cloud.computer) {
+            // K80: never to the computer, whatever the owner's trust or yes.
+            if (neverToComputer(pkg)) return CLOSED_COMPUTER
+            if (screen != null && SecretScreen.shows(screen)) return SECRET_SCREEN
+            if (cloud.trusted()) return null
+        }
         if (isClosed(pkg)) return CLOSED
         if (pkg in allowed) return null
-        if (pkg !in refused && gate.confirm(RiskCategory.SEND, ask(label(), cloud.name))) {
+        if (pkg !in refused && gate.confirm(RiskCategory.SEND, ask(label(), cloud.name, cloud.computer))) {
             allowed += pkg
             return null
         }
@@ -54,9 +75,28 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
             "NOT SENT: the cloud model is not allowed (Settings › Privacy › Allow the cloud model is off), so the screen " +
                 "was not read. Tell the user."
 
-        /** The card's text: "Send the screen of <app> to the cloud model <name>?". */
-        fun ask(app: String, model: String): String =
+        const val CLOSED_COMPUTER =
+            "PRIVATE APP: the screens of banking and payment apps, wallets, password managers, authenticators, text " +
+                "messages and the notification shade never go to the computer's model, so this screen was not read and " +
+                "nothing on it can be operated. Do not try other ways in (screenshots, other tools). Tell the user to do " +
+                "this part themselves."
+        const val SECRET_SCREEN =
+            "NOT SENT: this screen shows a password, PIN or code field or a one-time code, which never goes to the " +
+                "computer's model, so it was not read. Do not try other ways in; tell the user to enter it themselves " +
+                "(hand_to_user), then look again."
+
+        /**
+         * The card's text: "Send the screen of <app> to the cloud model <name>?"; for the owner's computer ([computer],
+         * K80: not a cloud) "Send the screen of <app> to <name>?" and where to stop being asked.
+         */
+        fun ask(app: String, model: String, computer: Boolean = false): String = if (computer) {
+            tr(
+                "Send the screen of $app to $model?\nNot to be asked every time: Settings → My computer → Trust my computer.",
+                "$app 화면을 $model(으)로 보낼까요?\n매번 묻지 않으려면: 설정 → 내 컴퓨터 → 내 컴퓨터 신뢰.",
+            )
+        } else {
             tr("Send the screen of $app to the cloud model $model?", "$app 화면을 클라우드 모델 $model(으)로 보낼까요?")
+        }
 
         /** SMS apps, galleries, mail apps and the system UI (the notification shade, quick settings, the lock screen). */
         private val CLOSED_PACKAGES = setOf(
@@ -71,6 +111,32 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
 
         /** Words in a package name that mark a bank, a wallet or a payment app. */
         private val MONEY_PARTS = Regex("""bank|wallet|(?<![a-z])pay(?![a-z])|bancolombia|nequi|daviplata""")
+
+        /** K80: text messages (one-time codes come by SMS) and the system UI (the shade, the lock screen). */
+        private val NEVER_COMPUTER_PACKAGES = setOf(
+            "com.android.systemui",
+            "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging",
+            // Password managers and authenticators.
+            "com.x8bit.bitwarden", "com.agilebits.onepassword", "com.lastpass.lpandroid", "com.dashlane", "proton.android.pass",
+            "keepass2android.keepass2android", "com.kunzisoft.keepass.free", "com.kunzisoft.keepass.libre",
+            "com.samsung.android.samsungpass", "com.google.android.apps.authenticator2", "com.authy.authy",
+            "com.azure.authenticator", "org.fedorahosted.freeotp", "com.beemdevelopment.aegis", "ru.yandex.key",
+        )
+
+        /** Words in a package name that mark a password manager or an authenticator. */
+        private val SECRET_PARTS = Regex("""passw|keepass|authenticator|(?<![a-z])(otp|2fa|totp)(?![a-z])""")
+
+        /**
+         * K80: whether the screens of [packageName] never go to the owner's computer, trusted or not: banks, payment
+         * apps and wallets ([BankAppPolicy], RiskGuard's pay apps), password managers and authenticators, text
+         * messages, the notification shade.
+         */
+        fun neverToComputer(packageName: String): Boolean {
+            val pkg = packageName.lowercase()
+            return pkg in NEVER_COMPUTER_PACKAGES || SECRET_PARTS.containsMatchIn(pkg) || BankAppPolicy.isBlocked(pkg, null) ||
+                RiskGuard.isPayPackage(pkg) || MONEY_PARTS.containsMatchIn(pkg) ||
+                pkg in setOf("com.revolut.revolut", "com.paypal.android.p2pmobile", "com.transferwise.android", "com.google.android.apps.walletnfcrel")
+        }
 
         /** Whether the screens of [packageName] never go to a cloud model. */
         fun isClosed(packageName: String): Boolean {

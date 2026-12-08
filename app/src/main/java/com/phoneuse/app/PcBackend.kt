@@ -26,7 +26,8 @@ import okhttp3.OkHttpClient
  *
  * Privacy stays as K08 says for any OpenAI-compatible server: [mode] is [AuthMode.COMPATIBLE], so a task needs
  * "Allow the cloud model", personal data is asked for card by card, and background work never goes to the computer
- * ([PrivacyPolicy.background] is only ever given the phone's backend, see [PcBrain.forRun]).
+ * ([PrivacyPolicy.background] is only ever given the phone's backend, see [PcBrain.forRun]). GOLOS K80: with the
+ * owner's "Trust my computer" (com.phoneuse.pc.PcTrust) ordinary app screens go to it without the per-app card.
  */
 class PcBackend(
     val pairing: PcPairing,
@@ -112,7 +113,11 @@ object PcBrain {
         get() = tr("My computer", "내 컴퓨터")
 
     val UNREACHABLE: String
-        get() = tr("The computer is not available — working on the phone's model.", "컴퓨터에 연결할 수 없어요. 휴대폰 모델로 작업해요.")
+        get() = tr("The computer is not available — doing it on the phone.", "컴퓨터에 연결할 수 없어요. 휴대폰에서 할게요.")
+
+    /** K80: the computer did not answer and the phone has no model of its own: the settings' own brain takes the task. */
+    val UNREACHABLE_OWN: String
+        get() = tr("The computer is not available.", "컴퓨터에 연결할 수 없어요.")
 
     val FELL_BACK: String
         get() = tr("The computer stopped answering — I finished on the phone's model.", "컴퓨터가 응답하지 않아 휴대폰 모델로 마쳤어요.")
@@ -134,6 +139,11 @@ object PcBrain {
      * The computer when [pairing] is on, privacy allows a server ([cloudAllowed]) and [reachable] says it answers;
      * otherwise [phone] (the settings' own choice) with the reason. [style] is the agent prompt for the computer
      * (Settings "Instruction"; auto = compact, as for any model on the user's own hardware, K31).
+     *
+     * GOLOS K80: a computer that does not answer hands the task to the model on the phone: [phone] when it is the
+     * phone's, else [phoneModel] (the phone's own model while the settings name another brain). Never to a cloud
+     * because of the computer: only when the phone has no model at all does [phone], the owner's own choice, take it.
+     * The same model takes the rest of a task when the computer stops answering in the middle ([PcBackend]).
      */
     suspend fun choose(
         pairing: PcPairing?,
@@ -142,12 +152,14 @@ object PcBrain {
         style: PromptStyle,
         link: PcLink,
         reachable: suspend (PcPairing) -> Boolean,
+        phoneModel: ModelBackend? = null,
         onFallback: (String) -> Unit,
     ): Choice {
         if (pairing == null || !pairing.enabled || pairing.pin.isEmpty() || pairing.model.isEmpty()) return Choice(phone, null)
         if (!cloudAllowed) return Choice(phone, CLOUD_OFF)
-        if (!reachable(pairing)) return Choice(phone, UNREACHABLE)
-        return Choice(PcBackend(pairing, link, phone, style, onFallback), null)
+        val onPhone = phone?.takeIf { PrivacyPolicy.isLocal(it.mode) } ?: phoneModel?.takeIf { PrivacyPolicy.isLocal(it.mode) }
+        if (!reachable(pairing)) return if (onPhone != null || phone == null) Choice(onPhone, UNREACHABLE) else Choice(phone, UNREACHABLE_OWN)
+        return Choice(PcBackend(pairing, link, onPhone ?: phone, style, onFallback), null)
     }
 
     /**
@@ -159,13 +171,14 @@ object PcBrain {
         http: OkHttpClient,
         phone: ModelBackend?,
         reachWithinMs: Long? = null,
+        phoneModel: ModelBackend? = null,
         onNotice: (String) -> Unit,
     ): ModelBackend? {
         val pairing = load(settings) ?: return phone
         val link = PcLink(http)
         val style = PromptChoice.style(settings.instructionMode.first(), AuthMode.LOCAL)
         val probe: suspend (PcPairing) -> Boolean = { link.reachable(it) }
-        val c = choose(pairing, settings.cloudAllowed.first(), phone, style, link, if (reachWithinMs == null) probe else within(reachWithinMs, probe), onNotice)
+        val c = choose(pairing, settings.cloudAllowed.first(), phone, style, link, if (reachWithinMs == null) probe else within(reachWithinMs, probe), phoneModel, onNotice)
         c.notice?.let(onNotice)
         return c.backend
     }
