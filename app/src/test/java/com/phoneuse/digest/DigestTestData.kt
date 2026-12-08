@@ -28,7 +28,7 @@ object DigestTestData {
     }
 
     /** K05's tests keep their 7 days; K57 made the phone's default 30 (Settings), tested in K57JournalDbTest. */
-    fun journal(db: JdbcSqlPort = freshDb(), clock: () -> Long = { nowMs }, days: Int = 7) =
+    fun journal(db: JdbcSqlPort = freshDb(), days: Int = 7, clock: () -> Long = { nowMs }) =
         DigestJournal(db, FakeBox(), clock).also { it.retentionDays = days }
 
     /** A MessagingStyle chat notification; a null sender is the owner. */
