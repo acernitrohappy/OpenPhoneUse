@@ -365,6 +365,30 @@ object RiskGuard {
     )
 
     /**
+     * GOLOS K75: the social apps where the model's tap on a repost, a follow or a publication («Репост», «5111 репостов»,
+     * «Подписаться», «Follow», «Опубликовать») acts at once from the owner's name: always a strong SEND card. A counter
+     * next to such a button («5111 репостов») is that button, not text. Likes are not here (K70: a like asks nothing).
+     */
+    private val socialActionPackages = setOf(
+        "com.instagram.android", "com.instagram.barcelona", "com.facebook.katana", "com.facebook.lite",
+        "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.google.android.youtube",
+        "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.messenger.beta", "org.thunderdog.challegram",
+        "com.whatsapp", "com.whatsapp.w4b",
+    )
+
+    /** A control's own label is short; a post's caption that mentions a repost is not a button. */
+    private const val SOCIAL_LABEL_CHARS = 40
+
+    private val socialAction = Regex(
+        """(?<!\p{L})(?:репост\p{L}*|репостн\p{L}*|зарепост\p{L}*|подписаться|подпишитесь|подписан[аыо]?|вы\s+подписаны|отписаться|""" +
+            """отменить\s+подписку|опубликовать|опубликуй\p{L}*|reposts?|reposted|reshare|follow|follows|following|follow\s+back|""" +
+            """unfollow|subscribe|subscribed|unsubscribe|publish|post)(?!\p{L})""",
+    )
+
+    /** «Поделиться», «Переслать», «Share», «Forward»: a share sheet or a chat picker opens; weak, as a bare «Share» (K29). */
+    private val socialShare = Regex("""(?<!\p{L})(?:поделиться|поделись|переслать|перешли|shares?|forward)(?!\p{L})""")
+
+    /**
      * Messengers and mail apps (official builds only): there a control that is a send button by its view id, its
      * content description or its text is always a strong SEND ([messengerSend]), in any language.
      */
@@ -390,6 +414,9 @@ object RiskGuard {
     private const val SEND_LABEL_CHARS = 30
 
     fun isMessengerPackage(packageName: String?): Boolean = packageName?.lowercase() in messengerPackages
+
+    /** GOLOS K75: Instagram, Facebook, TikTok, YouTube, Telegram, WhatsApp (and their own variants). */
+    fun isSocialPackage(packageName: String?): Boolean = packageName?.lowercase() in socialActionPackages
 
     /**
      * Whether this control of [packageName] is a messenger's or mail app's send button: its view id has a "send" part
@@ -569,6 +596,9 @@ object RiskGuard {
                 (pkg != null && grantPackage(pkg) || accessGrant.matches(text)) -> RiskMatch(RiskCategory.SECURITY, false)
             protection && protectionSwitch.matches(text) && !refuseGrant.matches(text) -> RiskMatch(RiskCategory.SECURITY, true)
             delete.matches(text) && !(allowFieldClear && isFieldClear(text)) -> RiskMatch(RiskCategory.DELETE, strongDelete.matches(text))
+            // K75: a repost, a follow or a publication in a social app is done from the owner's name at once.
+            pkg in socialActionPackages && text.length <= SOCIAL_LABEL_CHARS && socialAction.containsMatchIn(text) && !amount.containsMatchIn(text) ->
+                RiskMatch(RiskCategory.SEND, true)
             send.matches(sendText) ->
                 // A send in a pay or bank app, or of an amount, moves money.
                 if (pay || amount.containsMatchIn(sendText)) {
@@ -577,6 +607,7 @@ object RiskGuard {
                     RiskMatch(RiskCategory.SEND, strongSend.matches(sendText))
                 }
             pkg in socialPackages && shareLabel.matches(text) -> RiskMatch(RiskCategory.SEND, false)
+            pkg in socialActionPackages && text.length <= SOCIAL_LABEL_CHARS && socialShare.containsMatchIn(text) -> RiskMatch(RiskCategory.SEND, false)
             else -> null
         }
     }

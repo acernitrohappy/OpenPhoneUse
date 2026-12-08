@@ -168,6 +168,75 @@ object GoalGuard {
         }
     }
 
+    /**
+     * GOLOS K75: blind taps in a social app. From Dima's phone (0.6.21, gemma on the phone): «открой инстаграм копию и
+     * поставь» (the tail cut) went to the model, which tapped ten times at random in Instagram («5111 репостов» among
+     * them) and ended «выполнено частично». Here a tap (or a long press) that went through in Instagram, Facebook,
+     * TikTok, YouTube, Telegram or WhatsApp ([RiskGuard.isSocialPackage]) on an element whose label shares no word with
+     * the user's request is blind; [BLIND_TAPS] of them in a row stop the run. A tap on what the user named, typed
+     * text, a scroll, an app opened or leaving the app starts the count again. Reads and key presses neither count
+     * nor reset. [Circling] still stops touches that change nothing.
+     */
+    class BlindTaps(message: String) {
+        private val asked: Set<String> = stems(message)
+        private var streak = 0
+
+        /** Records [tool] on [before] ([index]: the element it touched, if by index); true when the run should stop. */
+        fun record(tool: String, index: Int?, before: CompressedScreen?, after: CompressedScreen?, wentThrough: Boolean): Boolean {
+            when (tool) {
+                "tap", "long_press" -> {
+                    if (!wentThrough) return false
+                    val pkg = before?.packageName
+                    if (!com.phoneuse.risk.RiskGuard.isSocialPackage(pkg)) {
+                        streak = 0
+                        return false
+                    }
+                    val label = index?.let { before?.fullLabels?.get(it) }
+                    val aimed = label != null && stems(label).any { it in asked }
+                    streak = if (aimed) 0 else streak + 1
+                    if (after != null && after.packageName != pkg && !com.phoneuse.risk.RiskGuard.isSocialPackage(after.packageName)) streak = 0
+                    return streak >= BLIND_TAPS
+                }
+                in BLIND_RESETS -> streak = 0
+            }
+            return false
+        }
+
+        private companion object {
+            val BLIND_RESETS = setOf("type_text", "scroll", "swipe", "open_app", "open_uri", "batch", "run_plan")
+
+            /** Words that say what to do, not what to touch. */
+            val COMMON = setOf(
+                "открой", "откр", "пожа", "поставь", "пост", "пока", "найд", "сдел", "нажм", "зайд", "перей", "мой", "моя", "мои", "мне",
+                "open", "plea", "tap", "the", "and", "find",
+            )
+
+            fun stems(text: String): Set<String> =
+                text.lowercase().replace('ё', 'е').split(Regex("[^\\p{L}\\p{N}]+"))
+                    .filter { it.length >= 3 && it.any(Char::isLetter) }
+                    .map { it.take(4) }
+                    .filter { it !in COMMON }
+                    .toSet()
+        }
+    }
+
+    /** Blind taps in a row in a social app ([BlindTaps]) after which the run stops. */
+    const val BLIND_TAPS = 4
+
+    /** The note of a run stopped for blind taps ([BlindTaps]); [onPhone]: the model runs on the phone. */
+    fun blindNote(onPhone: Boolean): String =
+        if (onPhone) {
+            tr(
+                "It looks like the model on the phone cannot handle this app: it was tapping at random, so I stopped. Say it more precisely or connect «My computer».",
+                "휴대폰의 모델이 이 앱을 다루지 못하는 것 같아요. 아무 곳이나 눌러서 멈췄어요. 더 정확히 말하거나 «내 컴퓨터»를 연결해 주세요.",
+            )
+        } else {
+            tr(
+                "It looks like the model cannot handle this app: it was tapping at random, so I stopped. Say it more precisely.",
+                "모델이 이 앱을 다루지 못하는 것 같아요. 아무 곳이나 눌러서 멈췄어요. 더 정확히 말해 주세요.",
+            )
+        }
+
     /** The note of a run stopped for going round in circles ([reason]); the status says whether anything was done. */
     fun stopNote(reason: String): String =
         tr("Stopped: the assistant was going round in circles ($reason). The goal was not confirmed.", "멈췄어요: 같은 동작을 반복했어요 ($reason). 목표가 확인되지 않았어요.")

@@ -32,9 +32,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -292,15 +295,17 @@ class AgentLoop(
         note: String? = null,
     ): Flow<AgentEvent> = flow {
         val failure = try {
+            // K75: a phrase cut short («…и поставь», «…в») is asked about first, and the answer joined to it.
+            val said = if (quickCommands && images.isEmpty() && !attached) wholePhrase(message) ?: return@flow else message
             if (attached) executor.markThirdParty()
             // The user's own words, which a send's user_authorized is checked against once the run read other text.
             // A message with attachments may carry file text the user did not write, so it does not count.
-            if (!attached) executor.userSaid(message)
+            if (!attached) executor.userSaid(said)
             if (compactPrompt) {
-                offerCompact(CompactPrompt.select(message, compactNames) + listOfNotNull(com.phoneuse.agent.skills.RunPlan.NAME.takeIf { skills != null }))
+                offerCompact(CompactPrompt.select(said, compactNames) + listOfNotNull(com.phoneuse.agent.skills.RunPlan.NAME.takeIf { skills != null }))
                 if (TRACE_ON) TRACE.info("prompt=compact chars=${CompactPrompt.size(prompt, tools)} tools=${tools.joinToString(",") { it.name }}")
             }
-            loop(history, message, observeFirst, images, note)
+            loop(history, said, observeFirst, images, note)
             return@flow
         } catch (e: CancellationException) {
             throw e
@@ -317,6 +322,47 @@ class AgentLoop(
     }
 
     private class Fail(override val message: String, val code: String? = null) : Exception(message)
+
+    /**
+     * GOLOS K75: [message] whole. A phrase cut short at its end ([com.phoneuse.agent.intent.HalfPhrase]: «…и поставь»,
+     * «напиши», «…в») goes to no skill and no model: the run asks «Не расслышал до конца: «…и поставь» — что поставить?»
+     * on ask_user ([UserGate.ask], by voice too) and returns the phrase with the answer joined, to be done as one. The
+     * answer to such a question asked in the previous message (a run without ask_user) is joined the same way. Null:
+     * the run ended here (a cancel, or the question asked for the next message).
+     */
+    private suspend fun FlowCollector<AgentEvent>.wholePhrase(message: String): String? {
+        val half = com.phoneuse.agent.intent.HalfPhrase
+        when (val a = half.answer(message)) {
+            is com.phoneuse.agent.intent.HalfPhrase.Answer.Joined -> return a.phrase
+            com.phoneuse.agent.intent.HalfPhrase.Answer.Cancelled -> {
+                quick = true
+                emit(AgentEvent.Finished(half.NOT_DONE, false, TaskStatus.COMPLETED))
+                return null
+            }
+            null -> Unit
+        }
+        val cut = half.cut(message) ?: return message
+        if (TRACE_ON) TRACE.info("quick=half tail=${cut.tail}")
+        if ("ask_user" in executor.unavailable || executor.specs.none { it.name == "ask_user" }) {
+            quick = true
+            half.ask(cut)
+            emit(AgentEvent.Finished(half.question(cut), false, TaskStatus.COMPLETED))
+            return null
+        }
+        emit(AgentEvent.Status(TaskStatus.WAITING_USER))
+        val args = buildJsonObject {
+            put("question", half.question(cut))
+            put("options", JsonArray(half.options(cut).map { JsonPrimitive(it) }))
+        }
+        val out = executor.execute(InputItem.FunctionCall("k75_ask", "ask_user", args.toString()), null).output.trim()
+        val answer = out.removePrefix("User answered:").trim().takeIf { out.startsWith("User answered:") }
+        if (answer == null || half.cancels(answer)) {
+            quick = true
+            emit(AgentEvent.Finished(half.NOT_DONE, false, TaskStatus.COMPLETED))
+            return null
+        }
+        return half.join(cut, answer)
+    }
 
     private suspend fun FlowCollector<AgentEvent>.loop(
         history: List<InputItem>,
@@ -368,6 +414,8 @@ class AgentLoop(
         // in circles stops the run. A word from the user mid-run may change the task: it is then an ordinary run.
         var goal = GoalGuard.parse(message)
         var circling = GoalGuard.Circling(oneGoal = goal != null)
+        // K75: taps at random in a social app (Instagram, TikTok, …) on what the user did not name stop the run.
+        val blind = GoalGuard.BlindTaps(message)
         // K56 (D10): words that hold a tool call's service marks are asked once more with a hint on the format.
         var leakRetried = false
         // K70: a false refusal («нет доступа к вашему аккаунту») before any tool call gets one reminder, never the screen.
@@ -938,6 +986,13 @@ class AgentLoop(
                         if (TRACE_ON) TRACE.info("step=$step circling: $reason")
                         reportTimings()
                         emit(stopped(GoalGuard.stopNote(reason), ModelFault.CIRCLING))
+                        return
+                    }
+                    val index = (parseArgs(call)?.get("index") as? JsonPrimitive)?.intOrNull
+                    if (blind.record(call.name, index, screenBefore, result.screen, wentThrough)) {
+                        if (TRACE_ON) TRACE.info("step=$step blind taps: ${GoalGuard.BLIND_TAPS} in a row in ${screenBefore?.packageName}")
+                        reportTimings()
+                        emit(stopped(GoalGuard.blindNote(compactPrompt), ModelFault.CIRCLING))
                         return
                     }
                 }

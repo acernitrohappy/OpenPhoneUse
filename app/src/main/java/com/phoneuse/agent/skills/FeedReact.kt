@@ -1,6 +1,7 @@
 package com.phoneuse.agent.skills
 
 import com.phoneuse.agent.AgentEvent
+import com.phoneuse.agent.AppCopy
 import com.phoneuse.agent.AppInfo
 import com.phoneuse.agent.RunEvidence
 import com.phoneuse.agent.ServiceUnavailableException
@@ -34,14 +35,25 @@ object ReactPhrases {
     /** One part of the request: [target] and the number the user said ([asked]; null: none said). */
     data class Part(val target: Target, val asked: Int?)
 
-    /** [chats]: the Direct chats the user named (their names as said and nominatives); [extra]: comments or follows asked too. */
-    data class Ask(val parts: List<Part>, val chats: List<String> = emptyList(), val extra: Boolean = false)
+    /**
+     * [chats]: the Direct chats the user named (their names as said and nominatives); [extra]: comments or follows asked
+     * too; [copy]: which copy of Instagram the user named (K73: «второй инстаграм», «инстаграм копия»; K75).
+     */
+    data class Ask(
+        val parts: List<Part>,
+        val chats: List<String> = emptyList(),
+        val extra: Boolean = false,
+        val copy: AppCopy.Want = AppCopy.Want.ANY,
+    )
 
     private const val L = "а-яёa-z0-9"
 
     private val OTHER_APPS = Regex("(?<![$L])(?:тикток|tiktok|ютуб|youtube|фейсбук|facebook|вконтакте|вк|vk|телеграм|telegram|ватсап|whatsapp|твиттер|twitter|x\\.com|threads|тредс)")
     private val INSTAGRAM = Regex("(?<![$L])(?:инст[а-я]*|instagram|insta|ig)(?![$L])")
     private val LIKE = Regex("(?<![$L])(?:лайк[а-я]*|like[sd]?|нравится|❤️?|♥)")
+
+    /** K75: likes in the plural, no number: «открой инсту и поставь лайки» (some posts of the feed, [FeedReactPath.DEFAULT]). */
+    private val LIKES = Regex("(?<![$L])(?:лайки|лайков|лайкосы|likes)(?![$L])")
     private val FIRE = Regex("(?:🔥|(?<![$L])(?:огон[её]?к[а-я]*|огоньк[а-я]*|огонь|огня|fire|flames?)(?![$L]))")
     private val FEED = Regex("(?<![$L])(?:ленте|лента|ленту|постов|поста|посты|пост|публикаци[а-я]*|feed|posts?)(?![$L])")
     private val STORIES = Regex("(?<![$L])(?:истори[а-я]*|сторис|stories|story)(?![$L])")
@@ -77,7 +89,9 @@ object ReactPhrases {
             // Likes go to the feed's posts: the feed, posts or Instagram must be named (a like on a message is not a feed's).
             // «поставь лайк на последний пост Маши» (one post, no number, no feed) stays the model's.
             val n = countNear(t, likes.range)
-            if ((FEED.containsMatchIn(t) || INSTAGRAM.containsMatchIn(t)) && (n != null || FEED_WORD.containsMatchIn(t))) parts += Part(Target.FEED_LIKES, n)
+            // K75: «открой мой инстаграм копию и поставь лайки»: Instagram named, likes in the plural, no post or person named.
+            val plural = n == null && INSTAGRAM.containsMatchIn(t) && LIKES.containsMatchIn(t) && !FEED.containsMatchIn(t) && !TO_WHOM.containsMatchIn(t)
+            if ((FEED.containsMatchIn(t) || INSTAGRAM.containsMatchIn(t)) && (n != null || FEED_WORD.containsMatchIn(t) || plural)) parts += Part(Target.FEED_LIKES, n)
         }
         if (fire != null) {
             val after = t.substring(fire.range.first)
@@ -92,8 +106,23 @@ object ReactPhrases {
         }
         if (parts.isEmpty()) return null
         val chats = CHATS.find(t)?.groupValues?.get(1)?.let(::names).orEmpty()
-        return Ask(parts, chats, EXTRA.containsMatchIn(t))
+        return Ask(parts, chats, EXTRA.containsMatchIn(t), copy(t))
     }
+
+    /**
+     * K73/K75: the copy of Instagram the words next to its name ask for: «второй инстаграм», «мой инстаграм копия»,
+     * «основной инстаграм». Only the words right before and after the name: «поставь 2 лайка» is no copy.
+     */
+    private fun copy(t: String): AppCopy.Want {
+        val w = t.split(' ').map { it.trim(',', '.', '!', '?', ':') }
+        val at = w.indexOfFirst { INSTAGRAM.matches(it) }
+        if (at < 0) return AppCopy.Want.ANY
+        val near = listOfNotNull(w.getOrNull(at - 1), w[at], w.getOrNull(at + 1)).filter { it.toIntOrNull() == null }
+        return AppCopy.parse(near.joinToString(" ")).want
+    }
+
+    /** «лайки Маше», «лайки на посты Пети»: someone's posts, the model's (and its cards). */
+    private val TO_WHOM = Regex("(?<![$L])(?:на\\s+(?:странице|профиле|аккаунте)|у\\s+[а-я]+|[а-я]+(?:е|у)\\s+в\\s+инст)")
 
     /** The number said next to the word at [range]: just before it («10 лайков», «по десять лайков»), else just after. */
     private fun countNear(t: String, range: IntRange): Int? {
@@ -156,6 +185,8 @@ internal class FeedReactPath(
         val parts = ask.parts.filterNot { askChats && it.target == ReactPhrases.Target.DIRECT_FIRE }
         if (parts.isEmpty()) return AgentEvent.Finished(chatsQuestion(), false, TaskStatus.COMPLETED)
         val app = instagram() ?: return failed(tr("Instagram is not on this phone. Nothing was done.", "이 휴대폰에 Instagram이 없어요. 아무것도 하지 않았어요."))
+        // K73/K75: the copy the user named («мой инстаграм копия»), the one chosen earlier in the task, or the answer.
+        val copy = copyOf(app, ask.copy)
         val plan = parts.map { it.target to (it.asked ?: DEFAULT).coerceIn(1, MAX) }
         val capped = parts.any { (it.asked ?: 0) > MAX }
         // One card for the whole series, before anything is opened or touched.
@@ -166,7 +197,7 @@ internal class FeedReactPath(
         var any = false
         var stopped = false
         try {
-            open(app)
+            open(app, copy)
             for ((target, n) in plan) {
                 val r = when (target) {
                     ReactPhrases.Target.FEED_LIKES -> likeFeed(n)
@@ -442,8 +473,33 @@ internal class FeedReactPath(
         return apps.firstOrNull { it.packageName == PACKAGE } ?: apps.firstOrNull { SkillMatch.norm(it.label) == "instagram" }
     }
 
-    private suspend fun FlowCollector<AgentEvent>.open(app: AppInfo) {
-        val r = tool("open_app", buildJsonObject { put("package", app.packageName); put("name", app.label) }, tr("Open app: ${app.label}", "앱 열기: ${app.label}"), null)
+    /**
+     * K73/K75: which copy of Instagram to open ([AppCopy.choose]): the one asked for, the one chosen earlier in this task,
+     * the only one, or the user's answer to «Какой Instagram: основной или копию?». Kept for the rest of the task.
+     */
+    private suspend fun FlowCollector<AgentEvent>.copyOf(app: AppInfo, want: AppCopy.Want): Int {
+        val copies = executor.appCopies(app.packageName)
+        val copy = when (val c = AppCopy.choose(copies, want, executor.appCopyChoice[app.packageName])) {
+            is AppCopy.Choice.Open -> c.copy
+            AppCopy.Choice.Ask -> if (has("ask_user")) {
+                val args = buildJsonObject {
+                    put("question", AppCopy.question(app.label))
+                    put("options", kotlinx.serialization.json.JsonArray(AppCopy.options.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                }
+                val out = tool("ask_user", args, null, null).output
+                out.removePrefix("User answered:").trim().takeIf { out.startsWith("User answered:") }?.let { AppCopy.answer(it) }
+                    ?.let { (AppCopy.choose(copies, it, null) as? AppCopy.Choice.Open)?.copy } ?: AppCopy.MAIN
+            } else {
+                AppCopy.MAIN
+            }
+        }
+        executor.appCopyChoice[app.packageName] = copy
+        return copy
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.open(app: AppInfo, copy: Int) {
+        val args = buildJsonObject { put("package", app.packageName); put("name", app.label); put("copy", copy) }
+        val r = tool("open_app", args, tr("Open app: ${app.label}", "앱 열기: ${app.label}"), null)
         ending(r)
         evidence.action(tr("Open app: ${app.label}", "앱 열기: ${app.label}"), true)
         evidence.opened(app.label, app.packageName)
