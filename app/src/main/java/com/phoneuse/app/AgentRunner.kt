@@ -455,7 +455,9 @@ class AgentRunner(
             // GOLOS K37: the paired computer when it answers now, else the settings' own backend (with a line why).
             // GOLOS K43: a simple request of the user's own is done without the model; the computer is then not waited for.
             val quickOn = QuickRun.allowed(settings.quickCommands.first(), source, suggested, attachments.size, routine != null, forced != null)
-            val backend = forced?.backend ?: resolveBackend().let { own -> if (QuickRun.likely(quickOn, text)) own else pcOrOwn(st, own) }
+            // K85: with no own backend (brain «Мой компьютер» with only GOLOS PC paired) a quick request still needs one to run
+            // the loop: then the computer is asked as usual, else «сколько памяти» failed with «модель не настроена».
+            val backend = forced?.backend ?: resolveBackend().let { own -> if (own != null && QuickRun.likely(quickOn, text)) own else pcOrOwn(st, own) }
             val pcNotice = st.notice
             // Privacy (K08): a cloud provider only with "Allow the cloud model" on, and never for a routine whose
             // prompt quotes a notification or a calendar event. Nothing goes to the model before this is checked.
