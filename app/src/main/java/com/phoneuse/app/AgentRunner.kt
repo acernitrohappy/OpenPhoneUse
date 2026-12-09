@@ -463,11 +463,12 @@ class AgentRunner(
             val refusal = if (backend == null) null else PrivacyPolicy.refusal(backend.mode, forced != null || settings.cloudAllowed.first(), routine?.thirdParty == true)
             val onPhone = backend != null && PrivacyPolicy.isLocal(backend.mode)
             // K09: a conversation that ran on the local model goes on with a cloud model only as a new one (no history).
+            // GOLOS K81: so does one that went to the paired computer; the computer itself goes on with it.
             val start = ModelSwitch.start(
                 chats, conversationId, cloud = backend != null && refusal == null && !onPhone, usesHistory = source.usesHistory(),
-                title = Attachment.title(text, attachments, TITLE_CHARS),
+                title = Attachment.title(text, attachments, TITLE_CHARS), computer = backend is PcBackend,
             )
-            if (start.left != null) st.notice = ModelSwitch.NEW_CONVERSATION
+            if (start.left != null) st.notice = start.notice
             if (pcNotice != null) st.notice = PcBrain.join(pcNotice, st.notice) // K37: why not the computer, kept too
             notePlace(st, backend, refusal, forced) // K42: where the task runs, on its result
             val firstId = start.conversationId
@@ -491,6 +492,7 @@ class AgentRunner(
             val id = storeUserMessage(firstId, text, attachments, source.messageIsThirdParty(routine, suggested, attachments))
             st.conversation = id
             if (onPhone) ModelSwitch.ranLocal(chats, id)
+            if (backend is PcBackend) ModelSwitch.ranOnComputer(chats, id) // K81: its history never goes to a cloud
             if (source == Source.ASSIST && !engage()) {
                 st.reply = TaskReply.failure(msg.noService)
                 toast(msg.noService)

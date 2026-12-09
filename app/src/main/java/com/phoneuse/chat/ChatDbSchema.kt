@@ -100,6 +100,8 @@ object ChatDbSchema {
      * v9 (K09): whether a conversation ever ran on the on-phone model (ChatRepository.localSeen); such a conversation
      * is not continued on a cloud model. Conversations from before the flag may have, so every existing one counts as
      * local (the safe side: going on with one on a cloud model starts a new conversation once). A fresh install has none.
+     * GOLOS K81 keeps the paired computer's mark in the same column as a second bit (SqliteChatRepository.COMPUTER_BIT):
+     * no new version, and the 0 and 1 already stored read as before.
      */
     private val v9: List<String> = listOf(
         "ALTER TABLE conversations ADD COLUMN local_seen INTEGER NOT NULL DEFAULT 0",

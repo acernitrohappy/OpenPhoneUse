@@ -141,16 +141,23 @@ class SqliteChatRepository(private val helper: ChatDb, private val attachmentsDi
         }
     }
 
-    override suspend fun localSeen(conversationId: Long): Boolean = withContext(Dispatchers.IO) {
-        helper.readableDatabase.rawQuery(
-            "SELECT local_seen FROM conversations WHERE id = ?",
-            arrayOf(conversationId.toString()),
-        ).use { c -> c.moveToFirst() && c.getInt(0) != 0 }
+    // local_seen holds K09's and K81's marks as bits: [LOCAL_BIT] the phone's model, [COMPUTER_BIT] the paired computer.
+    // Rows from before K81 hold 0 or 1, which read as before; no schema change.
+    override suspend fun localSeen(conversationId: Long): Boolean = seen(conversationId, LOCAL_BIT)
+
+    override suspend fun markLocalSeen(conversationId: Long) = markSeen(conversationId, LOCAL_BIT)
+
+    override suspend fun computerSeen(conversationId: Long): Boolean = seen(conversationId, COMPUTER_BIT)
+
+    override suspend fun markComputerSeen(conversationId: Long) = markSeen(conversationId, COMPUTER_BIT)
+
+    private suspend fun seen(conversationId: Long, bit: Int): Boolean = withContext(Dispatchers.IO) {
+        helper.readableDatabase.rawQuery(READ_SEEN, arrayOf(conversationId.toString())).use { c -> c.moveToFirst() && has(c.getInt(0), bit) }
     }
 
-    override suspend fun markLocalSeen(conversationId: Long) {
+    private suspend fun markSeen(conversationId: Long, bit: Int) {
         write { db ->
-            db.update("conversations", ContentValues().apply { put("local_seen", 1) }, "id = ?", arrayOf(conversationId.toString()))
+            db.execSQL(MARK_SEEN, arrayOf<Any>(bit, conversationId))
         }
     }
 
@@ -168,5 +175,22 @@ class SqliteChatRepository(private val helper: ChatDb, private val attachmentsDi
 
     private fun touch(db: SQLiteDatabase, conversationId: Long, at: Long) {
         db.update("conversations", ContentValues().apply { put("updated_at", at) }, "id = ?", arrayOf(conversationId.toString()))
+    }
+
+    companion object {
+        /** K09: a run went to the phone's model. */
+        const val LOCAL_BIT = 1
+
+        /** K81: a run went to the paired computer. */
+        const val COMPUTER_BIT = 2
+
+        /** The conversation's marks (one column, never cleared). Arg: id. */
+        const val READ_SEEN = "SELECT local_seen FROM conversations WHERE id = ?"
+
+        /** Adds one mark, keeping the others. Args: bit, id. */
+        const val MARK_SEEN = "UPDATE conversations SET local_seen = (local_seen | ?) WHERE id = ?"
+
+        /** Whether the column's [value] holds [bit]. */
+        fun has(value: Int, bit: Int): Boolean = (value and bit) != 0
     }
 }

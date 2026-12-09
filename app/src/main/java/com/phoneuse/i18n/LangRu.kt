@@ -1402,6 +1402,7 @@ internal object LangRuData {
         m["The download failed."] = "Загрузка не удалась."
         m["The download stopped — check Wi-Fi"] = "Загрузка остановилась — проверьте Wi-Fi"
         m["The download went to an unexpected address and was stopped."] = "Загрузка перешла на неожиданный адрес и остановлена."
+        m["The earlier conversation in this chat stayed on the phone: the cloud does not see it."] = "Предыдущая переписка в этом чате осталась на телефоне — облако её не видит."
         m["The export is an open, unencrypted file with all your chats. Anyone or any app that gets the file can read it. Choose a place only you can reach, and do not put it in shared or synced folders."] = "Экспорт — это открытый, не зашифрованный файл со всеми вашими чатами. Его может прочитать любой человек или приложение, к которому он попадёт. Выберите место, доступное только вам, и не кладите файл в общие или синхронизируемые папки."
         m["The file could not be opened"] = "Не удалось открыть файл"
         m["The file on the server is not the expected one; nothing was connected."] = "Файл на сервере не тот, что ожидался; ничего не подключено."
@@ -1509,10 +1510,10 @@ internal object LangRuData {
         m["This event is already saved. It was not saved again."] = "Это событие уже сохранено. Повторно не сохранено."
         m["This file is empty"] = "Этот файл пуст"
         m["This is a banking app. GOLOS does not operate it — the user takes it from here."] = "Это банковское приложение. ГОЛОС не управляет им — дальше сам пользователь."
-        m["This is not a GOLOS PC pairing link (it starts with golos-pc://pair)"] = "Это не строка спаривания ГОЛОС ПК (она начинается с golos-pc://pair)"
     }
 
     private fun exact12(m: HashMap<String, String>) {
+        m["This is not a GOLOS PC pairing link (it starts with golos-pc://pair)"] = "Это не строка спаривания ГОЛОС ПК (она начинается с golos-pc://pair)"
         m["This is not a home network address. GOLOS talks to the computer only on your Wi-Fi (192.168.…, 10.…, 172.16–31.…)."] = "Это не адрес домашней сети. ГОЛОС связывается с компьютером только в вашей Wi-Fi (192.168.…, 10.…, 172.16–31.…)."
         m["This language isn't available for voice input"] = "Этот язык недоступен для голосового ввода"
         m["This leads to a payment. Continue?"] = "Это приведёт к оплате. Продолжить?"
@@ -1632,10 +1633,10 @@ internal object LangRuData {
         m["Voice input isn't available on this device"] = "Голосовой ввод недоступен на этом устройстве"
         m["Voice models"] = "Голосовые модели"
         m["Voice on recordings"] = "Голос по записи"
-        m["Voice reply"] = "Озвучка"
     }
 
     private fun exact13(m: HashMap<String, String>) {
+        m["Voice reply"] = "Озвучка"
         m["Voice stays on this phone"] = "Голос остаётся на телефоне"
         m["Voice then goes back to the system's voice services, or stays off while Only local voice is on."] = "Тогда голос снова пойдёт через системные голосовые сервисы, а при включённом «Только локальный голос» останется выключенным."
         m["Voice: "] = "Озвучка: "
@@ -1755,10 +1756,10 @@ internal object LangRuData {
         m["action.package is missing"] = "нет action.package"
         m["action.prompt is empty"] = "action.prompt пуст"
         m["action.steps must be an array"] = "action.steps должен быть массивом"
-        m["action.text is empty"] = "action.text пуст"
     }
 
     private fun exact14(m: HashMap<String, String>) {
+        m["action.text is empty"] = "action.text пуст"
         m["after Back"] = "после «Назад»"
         m["all day"] = "весь день"
         m["an action on the screen"] = "действие на экране"
@@ -1878,10 +1879,10 @@ internal object LangRuData {
         m["run_plan: the model plans the whole way once"] = "run_plan: модель планирует весь путь один раз"
         m["running…"] = "выполняется…"
         m["s"] = "с"
-        m["screen command"] = "команда экрана"
     }
 
     private fun exact15(m: HashMap<String, String>) {
+        m["screen command"] = "команда экрана"
         m["screen language: "] = "язык экранов: "
         m["search button"] = "кнопка поиска"
         m["search field"] = "поле поиска"

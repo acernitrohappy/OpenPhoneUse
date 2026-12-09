@@ -58,6 +58,7 @@ class ModelSwitchTest {
         // The owner picks a cloud provider and goes on in the same chat.
         val (moved, history, cloud) = run(local, local = false, message = "А сколько это в евро?")
         assertEquals(local, moved.left)
+        assertEquals(ModelSwitch.NEW_CONVERSATION, moved.notice)
         assertNotEquals(local, cloud)
         // Nothing of the earlier conversation goes with the request.
         assertTrue(history.isEmpty())
@@ -136,7 +137,8 @@ class ModelSwitchTest {
         // The conversation the run reads is the one ModelSwitch chose, and the reply carries its line.
         assertTrue(runner.contains("val firstId = start.conversationId"))
         assertTrue(runner.contains("cloud = backend != null && refusal == null && !onPhone, usesHistory = source.usesHistory()"))
-        assertTrue(runner.contains("if (start.left != null) st.notice = ModelSwitch.NEW_CONVERSATION"))
+        // K81: the line comes with the move (K09's NEW_CONVERSATION or K81's PC_STAYS), see K81ComputerHistoryTest.
+        assertTrue(runner.contains("if (start.left != null) st.notice = start.notice"))
         assertTrue(runner.contains("notice = e.notice"))
     }
 }

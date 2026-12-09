@@ -55,6 +55,17 @@ interface ChatRepository {
     /** Records [localSeen] for the conversation; it is never cleared. */
     suspend fun markLocalSeen(conversationId: Long)
 
+    /**
+     * GOLOS K81: whether a run of this conversation ever went to the owner's paired computer (GOLOS PC): with "Trust my
+     * computer" it saw messenger, contact and other personal screens, and its replies (a retelling of a chat, say) are
+     * in the history, so the history never goes to a cloud model (privacy.ModelSwitch). Kept in the same column as
+     * [localSeen] (local_seen, bit 2), so it survives a restart like it. False for an unknown conversation.
+     */
+    suspend fun computerSeen(conversationId: Long): Boolean
+
+    /** Records [computerSeen] for the conversation; it is never cleared. */
+    suspend fun markComputerSeen(conversationId: Long)
+
     companion object {
         const val NO_MESSAGE = -1L
     }

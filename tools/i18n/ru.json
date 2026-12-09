@@ -1628,6 +1628,7 @@
  "The download failed.": "Загрузка не удалась.",
  "The download stopped — check Wi-Fi": "Загрузка остановилась — проверьте Wi-Fi",
  "The download went to an unexpected address and was stopped.": "Загрузка перешла на неожиданный адрес и остановлена.",
+ "The earlier conversation in this chat stayed on the phone: the cloud does not see it.": "Предыдущая переписка в этом чате осталась на телефоне — облако её не видит.",
  "The export is an open, unencrypted file with all your chats. Anyone or any app that gets the file can read it. Choose a place only you can reach, and do not put it in shared or synced folders.": "Экспорт — это открытый, не зашифрованный файл со всеми вашими чатами. Его может прочитать любой человек или приложение, к которому он попадёт. Выберите место, доступное только вам, и не кладите файл в общие или синхронизируемые папки.",
  "The file could not be opened": "Не удалось открыть файл",
  "The file on the server is not the expected one; nothing was connected.": "Файл на сервере не тот, что ожидался; ничего не подключено.",
