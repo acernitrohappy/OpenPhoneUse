@@ -24,8 +24,8 @@ android {
         applicationId = "com.golosai.app"
         minSdk = 30
         targetSdk = 36
-        versionCode = 89
-        versionName = "0.6.29"
+        versionCode = 90
+        versionName = "0.6.30"
         // GOLOS K20 (audit finding 8): tool calls and their results (typed text, screens, messages) go to logcat
         // (tag PU_TRACE) only in a build made with -Pgolos.trace=true; off in every other build, debug ones too.
         buildConfigField("boolean", "PU_TRACE", (project.findProperty("golos.trace")?.toString() == "true").toString())
