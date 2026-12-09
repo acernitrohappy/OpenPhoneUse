@@ -254,6 +254,11 @@ if ($modelsDir) {
         [Environment]::SetEnvironmentVariable("OLLAMA_MODELS", $modelsDir, "User")
     }
     Set-Item -Path "Env:OLLAMA_MODELS" -Value $modelsDir
+    # GOLOS: Ollama по умолчанию держит 4096 токенов, экран телефона с инструкцией не влезает и модель теряет задачу.
+    foreach ($kv in @(@("OLLAMA_CONTEXT_LENGTH", "16384"), @("OLLAMA_FLASH_ATTENTION", "1"), @("OLLAMA_KV_CACHE_TYPE", "q8_0"))) {
+        if (-not [Environment]::GetEnvironmentVariable($kv[0], "User")) { [Environment]::SetEnvironmentVariable($kv[0], $kv[1], "User") }
+        Set-Item -Path ("Env:" + $kv[0]) -Value ([Environment]::GetEnvironmentVariable($kv[0], "User"))
+    }
 } else {
     Say "Скачанных моделей Ollama не нашёл. Если модель — файл .gguf (например из LM Studio), её можно добавить командой: ollama create имя -f Modelfile (в Modelfile строка FROM путь\к\файлу.gguf)." "Yellow"
 }
