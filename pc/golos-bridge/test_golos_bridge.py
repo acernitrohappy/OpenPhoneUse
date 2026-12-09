@@ -627,3 +627,18 @@ class PairLinkTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_k83_pictures_are_dropped_for_a_text_only_model():
+    req = {"model": "qwen2.5:7b", "messages": [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": [{"type": "text", "text": "screen as text"}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}]},
+        {"role": "user", "content": "plain", "images": ["AAAA"]},
+    ]}
+    assert gb.has_images(req)
+    out = gb.strip_images(req)
+    assert not gb.has_images(out)
+    assert out["messages"][1]["content"] == "screen as text"
+    assert out["messages"][2]["content"] == "plain" and "images" not in out["messages"][2]
+    assert out["model"] == "qwen2.5:7b" and out["messages"][0] == {"role": "system", "content": "s"}
+    assert not gb.has_images({"messages": [{"role": "user", "content": "hi"}]})

@@ -173,6 +173,38 @@ def is_cloud_show(info):
     return isinstance(info, dict) and bool(info.get("remote_host") or info.get("remote_model"))
 
 
+def has_images(req):
+    """K83: whether an OpenAI-style chat request carries a picture (an image_url part, or Ollama's own "images")."""
+    for m in req.get("messages") or []:
+        if not isinstance(m, dict):
+            continue
+        if m.get("images"):
+            return True
+        content = m.get("content")
+        if isinstance(content, list) and any(isinstance(p, dict) and p.get("type") in ("image_url", "image") for p in content):
+            return True
+    return False
+
+
+def strip_images(req):
+    """K83: the request without its pictures: each message keeps its text parts (joined), nothing else changes."""
+    out = dict(req)
+    msgs = []
+    for m in req.get("messages") or []:
+        if not isinstance(m, dict):
+            msgs.append(m)
+            continue
+        m = dict(m)
+        m.pop("images", None)
+        content = m.get("content")
+        if isinstance(content, list):
+            texts = [p.get("text", "") for p in content if isinstance(p, dict) and p.get("type") == "text"]
+            m["content"] = "\n".join(t for t in texts if t)
+        msgs.append(m)
+    out["messages"] = msgs
+    return out
+
+
 def cloud_refusal(model):
     return (f"GOLOS PC: модель «{model}» — облачная (её выполняет не этот компьютер, а ollama.com). "
             "Мост не отправляет данные телефона в облако. Выберите локальную модель (например, ollama pull qwen2.5:7b) "
@@ -819,6 +851,7 @@ class Bridge(ThreadingHTTPServer):
         # K80: Ollama's cloud models only with the owner's explicit flag (serve --allow-cloud-models).
         self.allow_cloud = bool(cfg.get("allow_cloud_models", False))
         self.cloud_seen = {}  # model -> whether /api/show called it remote
+        self.vision_seen = {}  # K83: model -> whether /api/show lists "vision"
         if ctx is None:
             ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ctx.minimum_version = ssl.TLSVersion.TLSv1_2
@@ -1031,12 +1064,40 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.cloud_seen[model] = known
         return model if known else None
 
+    def sees_images(self, model):
+        """K83: whether Ollama says [model] reads pictures (/api/show "capabilities" has "vision"); cached. Unknown: True."""
+        with self.server.lock:
+            known = self.server.vision_seen.get(model)
+        if known is not None:
+            return known
+        try:
+            status, info = self.upstream_json("POST", "/api/show", json.dumps({"model": model}).encode())
+        except (OSError, ValueError, http.client.HTTPException):
+            return True
+        if status != 200 or not isinstance(info, dict):
+            return True
+        caps = info.get("capabilities")
+        known = not isinstance(caps, list) or "vision" in caps
+        with self.server.lock:
+            self.server.vision_seen[model] = known
+        return known
+
     def forward(self, method, path):
         data = self.body() if method == "POST" else None
         if path == "/v1/chat/completions" and not self.server.allow_cloud:
             cloud = self.cloud_model(data)
             if cloud:
                 return self.reply(403, {"error": cloud_refusal(cloud), "cloud_model": cloud})
+        if path == "/v1/chat/completions" and data:
+            # K83: a text-only model (qwen2.5:7b) answers a picture of the screen with "model does not support
+            # multimodal requests" and the whole step fails. The phone sends the screen as text too: keep that.
+            try:
+                req = json.loads(data)
+                model = req.get("model") if isinstance(req, dict) else None
+                if isinstance(model, str) and model and has_images(req) and not self.sees_images(model):
+                    data = json.dumps(strip_images(req)).encode()
+            except (ValueError, AttributeError):
+                pass
         host, port = self.server.upstream
         if not is_loopback_address(host):
             raise OSError("the bridge talks to Ollama on loopback only")
