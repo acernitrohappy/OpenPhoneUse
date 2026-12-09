@@ -635,6 +635,7 @@ internal object LangRuData {
         m["I did not find a post to like in the feed: no «Like» button on the screen. Nothing was liked."] = "Не нашёл в ленте поста для лайка: на экране нет кнопки «Нравится». Лайков не ставил."
         m["I did not find stories at the top of the feed. No 🔥 was put."] = "Не нашёл истории вверху ленты. 🔥 не ставил."
         m["I did not find the reactions of a story (🔥). No 🔥 was put."] = "Не нашёл реакции истории (🔥). 🔥 не ставил."
+        m["I did not open Settings: this is known without them."] = "Настройки не открывал: это видно и без них."
         m["I do not write comments or follow anyone."] = "Комментарии не пишу и ни на кого не подписываюсь."
         m["I found no more posts to like, so I stopped."] = "Больше постов для лайка не нашёл — остановился."
         m["I play the first video only in YouTube for now: choose one on the screen."] = "Включать первое видео пока умею только в YouTube — выберите на экране."
@@ -648,10 +649,10 @@ internal object LangRuData {
         m["Ideas for this screen"] = "Идеи для этого экрана"
         m["If GOLOS is grey in the list (Xiaomi, Redmi, POCO): Settings › Apps › Manage apps › GOLOS › ⋮ at the top right › Allow restricted settings. Then turn the service on again."] = "Если ГОЛОС в списке серый (Xiaomi, Redmi, POCO): Настройки › Приложения › Все приложения › ГОЛОС › ⋮ справа вверху › «Разрешить ограниченные настройки». Затем снова включите службу."
         m["If GOLOS is grey in the list (realme, OPPO, OnePlus): Settings › Apps › App management › GOLOS › ⋮ at the top right › Allow restricted settings. Then turn the service on again."] = "Если ГОЛОС в списке серый (realme, OPPO, OnePlus): Настройки › Приложения › Управление приложениями › ГОЛОС › ⋮ справа вверху › «Разрешить ограниченные настройки». Затем снова включите службу."
-        m["If GOLOS is grey in the list: Settings › Apps › GOLOS › ⋮ at the top right › Allow restricted settings. Then turn the service on again."] = "Если ГОЛОС в списке серый: Настройки › Приложения › ГОЛОС › ⋮ справа вверху › «Разрешить ограниченные настройки». Затем снова включите службу."
     }
 
     private fun exact5(m: HashMap<String, String>) {
+        m["If GOLOS is grey in the list: Settings › Apps › GOLOS › ⋮ at the top right › Allow restricted settings. Then turn the service on again."] = "Если ГОЛОС в списке серый: Настройки › Приложения › ГОЛОС › ⋮ справа вверху › «Разрешить ограниченные настройки». Затем снова включите службу."
         m["If GOLOS is greyed out in the list: Settings › Apps › GOLOS › top-right ⋮ › Allow restricted settings, then turn it on again."] = "Если ГОЛОС в списке неактивен: Настройки › Приложения › ГОЛОС › ⋮ вверху справа › Разрешить ограниченные настройки, затем включите снова."
         m["If the headset gives no sound, the phone's microphone listens instead. While it listens through a Bluetooth headset, music in it pauses."] = "Если гарнитура не даёт звука, слушает микрофон телефона. Пока ГОЛОС слушает через Bluetooth-гарнитуру, музыка в ней на паузе."
         m["If the phone is locked, it doesn't run and sends a 'Run after unlocking' notification instead."] = "Если телефон заблокирован, рутина не запустится, а придёт уведомление «Запустить после разблокировки»."
@@ -771,10 +772,10 @@ internal object LangRuData {
         m["Microphone: not allowed"] = "Микрофон: не разрешён"
         m["Model"] = "Модель"
         m["Model ID"] = "ID модели"
-        m["Model answered"] = "Модель ответила"
     }
 
     private fun exact6(m: HashMap<String, String>) {
+        m["Model answered"] = "Модель ответила"
         m["Model on the computer"] = "Модель на компьютере"
         m["Model ready: "] = "Модель готова: "
         m["Model removed"] = "Модель удалена"
@@ -894,10 +895,10 @@ internal object LangRuData {
         m["Notification analysis"] = "Анализ уведомлений"
         m["Notification analysis is off"] = "Анализ уведомлений выключен"
         m["Notification digest"] = "Сводка уведомлений"
-        m["Notification history"] = "История уведомлений"
     }
 
     private fun exact7(m: HashMap<String, String>) {
+        m["Notification history"] = "История уведомлений"
         m["Notification sorting works only with the local model. With a cloud provider notifications are not sorted and their text is not sent."] = "Разбор уведомлений работает только на локальной модели. С облачным поставщиком уведомления не разбираются и их текст не отправляется."
         m["Notification summary"] = "Сводка уведомлений"
         m["Notification text (doesn't call the model)"] = "Текст уведомления (без вызова модели)"
@@ -1017,10 +1018,10 @@ internal object LangRuData {
         m["Quick commands"] = "Быстрые команды"
         m["Quick commands without the model"] = "Быстрые команды без модели"
         m["Quick commands without the neural network"] = "Быстрые команды без нейросети"
-        m["Quick helper (light model for simple repeats)"] = "Быстрый помощник (лёгкая модель для простых повторов)"
     }
 
     private fun exact8(m: HashMap<String, String>) {
+        m["Quick helper (light model for simple repeats)"] = "Быстрый помощник (лёгкая модель для простых повторов)"
         m["Quiet hours"] = "Тихие часы"
         m["Quiet time"] = "Тихое время"
         m["Radius"] = "Радиус"
@@ -1140,10 +1141,10 @@ internal object LangRuData {
         m["Say here if you want it different"] = "Скажите здесь, если нужно иначе"
         m["Say it or type it"] = "Скажите или напишите"
         m["Say something"] = "Сказать"
-        m["Say what to do"] = "Скажите, что сделать"
     }
 
     private fun exact9(m: HashMap<String, String>) {
+        m["Say what to do"] = "Скажите, что сделать"
         m["Say what you want me to do"] = "Скажите, что сделать"
         m["Say «further» for more."] = "Скажите «дальше», чтобы слушать ещё."
         m["Say «open the first», «tap …» or «read all»."] = "Скажите «открой первый», «нажми …» или «прочитай всё»."
@@ -1263,10 +1264,10 @@ internal object LangRuData {
         m["Start navigation home in my map app"] = "Запусти навигацию домой в приложении карт"
         m["Start the check"] = "Начать проверку"
         m["Start timer: "] = "Таймер: "
-        m["Start: GOLOS's own screen in front (as a task typed in the app)"] = "Начало: впереди экран самого ГОЛОСа (как у задачи, набранной в приложении)"
     }
 
     private fun exact10(m: HashMap<String, String>) {
+        m["Start: GOLOS's own screen in front (as a task typed in the app)"] = "Начало: впереди экран самого ГОЛОСа (как у задачи, набранной в приложении)"
         m["Start: as a typed or spoken task (the model reads the screen itself)"] = "Начало: как задача текстом или голосом (экран модель читает сама)"
         m["Start: the screen was read before the first step"] = "Начало: экран прочитан до первого шага"
         m["Status: not done."] = "Статус: не выполнено."
@@ -1386,10 +1387,10 @@ internal object LangRuData {
         m["The code has 20 letters and digits, like ABCD-EFGH-JKMN-PQRS-TUVW"] = "В коде 20 букв и цифр, например ABCD-EFGH-JKMN-PQRS-TUVW"
         m["The computer does not answer. Is the GOLOS PC window open, and are the phone and the computer on the same Wi-Fi?"] = "Компьютер не отвечает. Открыто ли окно «ГОЛОС ПК» и в одной ли Wi-Fi-сети телефон и компьютер?"
         m["The computer has a new code: connect again"] = "На компьютере новый код: подключите заново"
-        m["The computer is forgotten. Tasks run on the phone's model."] = "Компьютер забыт. Задачи выполняет модель телефона."
     }
 
     private fun exact11(m: HashMap<String, String>) {
+        m["The computer is forgotten. Tasks run on the phone's model."] = "Компьютер забыт. Задачи выполняет модель телефона."
         m["The computer is not available — doing it on the phone."] = "Компьютер недоступен — делаю на телефоне."
         m["The computer is not available."] = "Компьютер недоступен."
         m["The computer is not used: \"Allow the cloud model\" is off in privacy settings."] = "Компьютер не используется: в настройках конфиденциальности выключено «Разрешить облачную модель»."
@@ -1509,10 +1510,10 @@ internal object LangRuData {
         m["This evening"] = "Сегодня вечером"
         m["This event is already saved. It was not saved again."] = "Это событие уже сохранено. Повторно не сохранено."
         m["This file is empty"] = "Этот файл пуст"
-        m["This is a banking app. GOLOS does not operate it — the user takes it from here."] = "Это банковское приложение. ГОЛОС не управляет им — дальше сам пользователь."
     }
 
     private fun exact12(m: HashMap<String, String>) {
+        m["This is a banking app. GOLOS does not operate it — the user takes it from here."] = "Это банковское приложение. ГОЛОС не управляет им — дальше сам пользователь."
         m["This is not a GOLOS PC pairing link (it starts with golos-pc://pair)"] = "Это не строка спаривания ГОЛОС ПК (она начинается с golos-pc://pair)"
         m["This is not a home network address. GOLOS talks to the computer only on your Wi-Fi (192.168.…, 10.…, 172.16–31.…)."] = "Это не адрес домашней сети. ГОЛОС связывается с компьютером только в вашей Wi-Fi (192.168.…, 10.…, 172.16–31.…)."
         m["This language isn't available for voice input"] = "Этот язык недоступен для голосового ввода"
@@ -1632,10 +1633,10 @@ internal object LangRuData {
         m["Voice input is busy. Try again in a moment"] = "Голосовой ввод занят. Попробуйте чуть позже"
         m["Voice input isn't available on this device"] = "Голосовой ввод недоступен на этом устройстве"
         m["Voice models"] = "Голосовые модели"
-        m["Voice on recordings"] = "Голос по записи"
     }
 
     private fun exact13(m: HashMap<String, String>) {
+        m["Voice on recordings"] = "Голос по записи"
         m["Voice reply"] = "Озвучка"
         m["Voice stays on this phone"] = "Голос остаётся на телефоне"
         m["Voice then goes back to the system's voice services, or stays off while Only local voice is on."] = "Тогда голос снова пойдёт через системные голосовые сервисы, а при включённом «Только локальный голос» останется выключенным."
@@ -1755,10 +1756,10 @@ internal object LangRuData {
         m["action is missing"] = "нет action"
         m["action.package is missing"] = "нет action.package"
         m["action.prompt is empty"] = "action.prompt пуст"
-        m["action.steps must be an array"] = "action.steps должен быть массивом"
     }
 
     private fun exact14(m: HashMap<String, String>) {
+        m["action.steps must be an array"] = "action.steps должен быть массивом"
         m["action.text is empty"] = "action.text пуст"
         m["after Back"] = "после «Назад»"
         m["all day"] = "весь день"
@@ -1828,6 +1829,7 @@ internal object LangRuData {
         m["model not available"] = "модель недоступна"
         m["native crash"] = "нативный сбой"
         m["needs setting up"] = "нужно настроить"
+        m["no"] = "нет"
         m["no 2nd pass"] = "без 2-го прохода"
         m["no access to the phone's files: the user has not allowed \"All files access\" for this app (Android Settings → Apps → this app → All files access). Nothing was done; tell the user so."] = "нет доступа к файлам телефона: пользователь не разрешил этому приложению «Доступ ко всем файлам» (Настройки Android → Приложения → это приложение → Доступ ко всем файлам). Ничего не сделано; скажите об этом пользователю."
         m["no calendar to save the event in. Ask the user to add an account in the calendar app."] = "нет календаря, в который можно сохранить событие. Попросите пользователя добавить аккаунт в приложении «Календарь»."
@@ -1877,11 +1879,11 @@ internal object LangRuData {
         m["right way"] = "путь верный"
         m["run_plan with context reuse"] = "run_plan с повторным использованием контекста"
         m["run_plan: the model plans the whole way once"] = "run_plan: модель планирует весь путь один раз"
-        m["running…"] = "выполняется…"
-        m["s"] = "с"
     }
 
     private fun exact15(m: HashMap<String, String>) {
+        m["running…"] = "выполняется…"
+        m["s"] = "с"
         m["screen command"] = "команда экрана"
         m["screen language: "] = "язык экранов: "
         m["search button"] = "кнопка поиска"
@@ -1963,6 +1965,7 @@ internal object LangRuData {
         m["works"] = "работает"
         m["wrong key"] = "неверный ключ"
         m["wrong way"] = "путь неверный"
+        m["yes"] = "да"
         m["you did not confirm it"] = "вы не подтвердили"
         m["your Google Drive files"] = "ваши файлы Google Диска"
         m["your calendar"] = "ваш календарь"
@@ -2016,6 +2019,9 @@ internal object LangRuData {
         l.add(arrayOf("Attached only the first {0} pages of the PDF", "Прикреплены только первые {0} стр. PDF", ""))
         l.add(arrayOf("Available for this key: {0}", "Доступна для этого ключа: {0}", ""))
         l.add(arrayOf("Back to the chat list: {0}", "Назад к списку чатов: {0}", ""))
+        l.add(arrayOf("Battery: {0}%, charging.", "Заряд {0}%, заряжается.", ""))
+        l.add(arrayOf("Battery: {0}%, not charging.", "Заряд {0}%, не заряжается.", ""))
+        l.add(arrayOf("Battery: {0}%.", "Заряд {0}%.", ""))
         l.add(arrayOf("Bottleneck: {0} — {1}% of the time measured", "Узкое место: {0} — {1}% измеренного времени", ""))
         l.add(arrayOf("Buttons: {0}.", "Кнопки: {0}.", ""))
         l.add(arrayOf("Call {0}", "Позвонить: {0}", ""))
@@ -2074,6 +2080,8 @@ internal object LangRuData {
         l.add(arrayOf("Forget: {0}", "Забыть: {0}", ""))
         l.add(arrayOf("Forgot: {0}", "Забыто: {0}", ""))
         l.add(arrayOf("Found several apps: {0}. Which one should I open?", "Нашёл несколько приложений: {0}. Какое открыть?", ""))
+        l.add(arrayOf("Free: {0} GB of {1} GB.", "Свободно {0} ГБ из {1} ГБ.", ""))
+        l.add(arrayOf("Free: {0} GB.", "Свободно {0} ГБ.", ""))
         l.add(arrayOf("From a chat on {0}/{1}", "Из чата {1}.{0}", ""))
         l.add(arrayOf("From ‘{0}’ chat today", "Из сегодняшнего чата «{0}»", ""))
         l.add(arrayOf("Goes from the notification, the app is not opened · {0} characters", "Уйдёт из уведомления, приложение не откроется · знаков: {0}", ""))
@@ -2094,14 +2102,14 @@ internal object LangRuData {
         l.add(arrayOf("Journal: {0} records in 24 h", "Журнал: записей за сутки — {0}", ""))
         l.add(arrayOf("Last run {0}", "Последний запуск {0}", ""))
         l.add(arrayOf("Leave at {0} to reach {1} by {2}", "Выходите в {0}, чтобы успеть на «{1}» к {2}", ""))
+    }
+
+    private fun templates1(l: ArrayList<Array<String>>) {
         l.add(arrayOf("Libraries · {0}", "Библиотеки · {0}", ""))
         l.add(arrayOf("License: {0}", "Лицензия: {0}", ""))
         l.add(arrayOf("List: {0}.", "Список: {0}.", ""))
         l.add(arrayOf("Look up a place on OpenStreetMap: \"{0}\"", "Найти место в OpenStreetMap: «{0}»", ""))
         l.add(arrayOf("MCP error: {0}", "Ошибка MCP: {0}", ""))
-    }
-
-    private fun templates1(l: ArrayList<Array<String>>) {
         l.add(arrayOf("MCP server error (HTTP {0})", "Ошибка MCP-сервера (HTTP {0})", ""))
         l.add(arrayOf("Make a routine: every day at {0}:00: {1}", "Создай рутину: каждый день в {0}:00: {1}", ""))
         l.add(arrayOf("Make a routine: {0}", "Создай рутину: {0}", ""))
@@ -2191,6 +2199,8 @@ internal object LangRuData {
         l.add(arrayOf("Put 🔥 on {0}: {1}.", "Поставил 🔥 на {0}: {1}.", ""))
         l.add(arrayOf("Queued: {0}", "В очереди: {0}", ""))
         l.add(arrayOf("Quick helper: {0}", "Быстрый помощник: {0}", ""))
+        l.add(arrayOf("RAM: {0} GB free of {1} GB.", "Оперативная память: свободно {0} ГБ из {1} ГБ.", ""))
+        l.add(arrayOf("RAM: {0} GB free.", "Оперативная память: свободно {0} ГБ.", ""))
         l.add(arrayOf("Ran in the cloud · {0}", "Выполнялось в облаке · {0}", ""))
         l.add(arrayOf("Reached the message field of «{0}» and stopped", "Дошёл до поля сообщения в «{0}» и остановился", ""))
         l.add(arrayOf("Recognised: {0} of {1}", "Распознано: {0} из {1}", ""))
@@ -2215,6 +2225,9 @@ internal object LangRuData {
         l.add(arrayOf("Result: {0}", "Итог: {0}", ""))
         l.add(arrayOf("Rewrite the draft: {0}", "Перепиши черновик: {0}", ""))
         l.add(arrayOf("Routine preview '{0}': ", "Предпросмотр рутины «{0}»: ", ""))
+    }
+
+    private fun templates2(l: ArrayList<Array<String>>) {
         l.add(arrayOf("Routine preview {0}", "Предпросмотр рутины {0}", ""))
         l.add(arrayOf("Routine · {0}", "Рутина · {0}", ""))
         l.add(arrayOf("Routines started by a notification or device that use the model wait at least {0} minutes between runs.", "Рутины, которые запускаются уведомлением или устройством и используют модель, выполняются не чаще раза в {0} мин.", ""))
@@ -2222,9 +2235,6 @@ internal object LangRuData {
         l.add(arrayOf("Runs after unlock · {0}", "Запуск после разблокировки · {0}", ""))
         l.add(arrayOf("Save a Gmail draft: {0} · \"{1}\" — \"{2}\"", "Сохранить черновик в Gmail: {0} · «{1}» — «{2}»", ""))
         l.add(arrayOf("Schedule reminder: {0} \"{1}\"", "Запланировать напоминание: {0} «{1}»", ""))
-    }
-
-    private fun templates2(l: ArrayList<Array<String>>) {
         l.add(arrayOf("Scroll to «{0}»", "Прокрутить до «{0}»", ""))
         l.add(arrayOf("Search the web for «{0}»? Yes or no.", "Найти в интернете «{0}»? Да или нет.", ""))
         l.add(arrayOf("Search the web: {0}", "Поиск в интернете: {0}", ""))
@@ -2338,6 +2348,9 @@ internal object LangRuData {
         l.add(arrayOf("Unread notifications today: {0}", "Непрочитанных уведомлений сегодня: {0}", ""))
         l.add(arrayOf("Up to {0} at a time, so {1} left out", "Не больше {0} за раз, поэтому не вошло: {1}", ""))
         l.add(arrayOf("Version: {0}", "Версия: {0}", ""))
+    }
+
+    private fun templates3(l: ArrayList<Array<String>>) {
         l.add(arrayOf("Volume set to {0}%.", "Громкость: {0}%.", ""))
         l.add(arrayOf("WER {0}", "WER {0}", ""))
         l.add(arrayOf("When '{0}' connects", "Когда подключится «{0}»", ""))
@@ -2345,9 +2358,6 @@ internal object LangRuData {
         l.add(arrayOf("When I leave {0}", "Когда я уйду из «{0}»", ""))
         l.add(arrayOf("When Wi-Fi '{0}' connects", "Когда подключится Wi-Fi «{0}»", ""))
         l.add(arrayOf("When a '{0}' notification arrives", "Когда придёт уведомление «{0}»", ""))
-    }
-
-    private fun templates3(l: ArrayList<Array<String>>) {
         l.add(arrayOf("When a '{0}' notification arrives · courier, expected arrival, what to do", "Когда придёт уведомление «{0}» · служба доставки, ожидаемое прибытие, что сделать", ""))
         l.add(arrayOf("When a {0} notification arrives", "Когда придёт уведомление {0}", ""))
         l.add(arrayOf("Where is parcel {0} under '{1}' in the notification summary?", "Где посылка {0} из раздела «{1}» в сводке уведомлений?", ""))
@@ -2379,6 +2389,7 @@ internal object LangRuData {
         l.add(arrayOf("and {0} more", "и ещё {0}", ""))
         l.add(arrayOf("conditions.cooldown_min must be 0–{0}", "conditions.cooldown_min должен быть от 0 до {0}", ""))
         l.add(arrayOf("connections since the app started: {0}", "подключений с запуска приложения: {0}", ""))
+        l.add(arrayOf("elements: {0}, global search section: {1}, same name but someone else's: {2}", "элементов: {0}, раздел «Глобальный поиск»: {1}, чужих с тем же названием: {2}", ""))
         l.add(arrayOf("end must be an ISO date and time ({0})", "end должен быть датой и временем в формате ISO ({0})", ""))
         l.add(arrayOf("field «{0}»", "поле «{0}»", ""))
         l.add(arrayOf("fuzzy ({0}): «{1}»", "нечётко ({0}): «{1}»", ""))
@@ -2460,6 +2471,9 @@ internal object LangRuData {
         l.add(arrayOf("{0} needed", "Нужно: {0}", ""))
         l.add(arrayOf("{0} needs reply →", "Ждут ответа: {0} →", ""))
         l.add(arrayOf("{0} notification · '{1}'", "Уведомление {0} · «{1}»", ""))
+    }
+
+    private fun templates4(l: ArrayList<Array<String>>) {
         l.add(arrayOf("{0} on", "Включено: {0}", "n"))
         l.add(arrayOf("{0} p.{1}", "{0}, стр. {1}", "n"))
         l.add(arrayOf("{0} parcel(s) on the way ({1}).", "Посылок в пути: {0} ({1}).", ""))
@@ -2468,9 +2482,6 @@ internal object LangRuData {
         l.add(arrayOf("{0} payments today · {1}", "Сегодня платежей: {0} · {1}", ""))
         l.add(arrayOf("{0} permission needed", "Нужно разрешение «{0}»", ""))
         l.add(arrayOf("{0} permission request", "Запрос разрешения «{0}»", ""))
-    }
-
-    private fun templates4(l: ArrayList<Array<String>>) {
         l.add(arrayOf("{0} permission wasn't allowed", "Разрешение «{0}» не выдано", ""))
         l.add(arrayOf("{0} permission wasn't turned on", "Разрешение «{0}» не включено", ""))
         l.add(arrayOf("{0} permissions", "Разрешения {0}", ""))

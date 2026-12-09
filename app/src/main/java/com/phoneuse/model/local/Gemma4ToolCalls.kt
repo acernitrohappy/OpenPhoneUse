@@ -27,6 +27,9 @@ import kotlinx.serialization.json.jsonObject
  * GOLOS K69 («Короткие ответы модели», [ShortReplies]): a model told to write the call alone may also drop `call:` —
  * `tap{index:6}`, the tool's name right before its braces: read for the offered names only, like the shapes above.
  * Gemma 4's thinking (<|channel>thought …<channel|>) that reached the text is split off first ([splitThinking]).
+ * GOLOS K84 (D2, from the phone 09.12: qwen2.5:7b on the computer through Ollama): a call in square brackets, as the screen's
+ * «[7] "Save"» lines look — `[scroll direction: up]`, `[tap index: 6]`, `[open_app name: Настройки]`, `[scroll(direction="up")]`,
+ * `[scroll {"direction":"up"}]`, also over several lines — read for the offered names only ([bracketCall]).
  */
 internal object Gemma4ToolCalls {
     private const val START = "<|tool_call>"
@@ -157,6 +160,27 @@ internal object Gemma4ToolCalls {
                 rest = rest.replaceFirst(m.value, "")
             }
         }
+        // 1b. K84: a call in square brackets: `[scroll direction: up]`, `[tap index: 6]`.
+        run {
+            val out = StringBuilder()
+            var i = 0
+            while (true) {
+                val m = BRACKET_START.find(rest, i) ?: break
+                val close = rest.indexOf(']', m.range.last + 1)
+                val nested = rest.indexOf('[', m.range.last + 1)
+                val call = if (close >= 0 && (nested < 0 || nested > close)) bracketCall(rest.substring(m.range.first, close + 1), known) else null
+                if (call == null) {
+                    out.append(rest, i, m.range.last + 1)
+                    i = m.range.last + 1
+                    continue
+                }
+                out.append(rest, i, m.range.first)
+                calls += call
+                i = close + 1
+            }
+            out.append(rest, minOf(i, rest.length), rest.length)
+            rest = out.toString()
+        }
         // 2. The native syntax without its tokens.
         run {
             val out = StringBuilder()
@@ -243,6 +267,66 @@ internal object Gemma4ToolCalls {
         }
         rest = lines.joinToString("\n")
         return calls to rest.trim()
+    }
+
+    /** K84: the tools a bracketed call may name without arguments. */
+    private val BARE_BRACKET = setOf("get_screen")
+
+    /** K84: `[name` of a bracketed call (the name right after the bracket). */
+    private val BRACKET_START = Regex("""\[\s*([A-Za-z_][A-Za-z0-9_]*)(?![A-Za-z0-9_])""")
+
+    /**
+     * `key: value` / `key=value` of a bracketed call: where each key starts (after the start, a comma, a space or a line
+     * break). Keys are lower case, as every tool's arguments are: «Google Play: Маркет» stays one value.
+     */
+    private val BRACKET_KEY = Regex("""(?:^|[\s,;]+)([a-z_][a-z0-9_]*)\s*[:=]\s*""")
+
+    /**
+     * K84: `[name key: value, key2: value2]` (also `key=value`, values quoted or bare, over several lines), `[name]`,
+     * `[name(key="value")]`, `[name {"key": "value"}]`, `[name: key=value]` as a call of an offered tool; null otherwise
+     * (an unknown name, a positional value, malformed arguments).
+     */
+    internal fun bracketCall(text: String, known: Set<String>): LocalCall? {
+        val t = text.trim()
+        if (!t.startsWith("[") || !t.endsWith("]")) return null
+        val inner = t.substring(1, t.length - 1).trim()
+        val name = Regex("""^[A-Za-z_][A-Za-z0-9_]*""").find(inner)?.value ?: return null
+        if (name !in known) return null
+        var args = inner.substring(name.length).trim()
+        // `[scroll: direction=up]`: a colon right after the name is only a separator.
+        if (args.startsWith(":") && !args.startsWith("::")) args = args.substring(1).trim()
+        // `[get_screen]`: only a tool that takes nothing; «[tap]» or «[finish]» in words is not a call.
+        if (args.isEmpty()) return if (name in BARE_BRACKET) LocalCall(name, "{}") else null
+        if (args.startsWith("(") && args.endsWith(")")) return pythonArgs(args.substring(1, args.length - 1))?.let { LocalCall(name, it) }
+        if (args.startsWith("{") && args.endsWith("}")) {
+            val obj = runCatching { json.parseToJsonElement(args).jsonObject }.getOrNull()
+                ?: toJson(args)?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+            return obj?.let { LocalCall(name, it.toString()) }
+        }
+        val keys = BRACKET_KEY.findAll(args).toList()
+        // Anything before the first key is a positional value: not a call we can read.
+        if (keys.isEmpty() || args.substring(0, keys.first().range.first).isNotBlank()) return null
+        val obj = LinkedHashMap<String, JsonElement>()
+        for ((k, m) in keys.withIndex()) {
+            val end = keys.getOrNull(k + 1)?.range?.first ?: args.length
+            val raw = args.substring(m.range.last + 1, end).trim().trimEnd(',', ';').trim()
+            val key = m.groupValues[1]
+            if (raw.isEmpty() || key in obj) return null
+            obj[key] = bracketValue(raw)
+        }
+        return LocalCall(name, JsonObject(obj).toString())
+    }
+
+    /** A bracketed call's value: a quoted string as it is, a number, true / false / null, else the bare text. */
+    private fun bracketValue(raw: String): JsonElement {
+        val quoted = listOf("\"" to "\"", "'" to "'", "«" to "»", "“" to "”").firstOrNull { (a, b) -> raw.length >= 2 && raw.startsWith(a) && raw.endsWith(b) }
+        if (quoted != null) return JsonPrimitive(raw.substring(1, raw.length - 1))
+        return when {
+            raw == "true" || raw == "false" -> JsonPrimitive(raw.toBoolean())
+            raw == "null" -> kotlinx.serialization.json.JsonNull
+            NUMBER.matches(raw) -> raw.toLongOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(raw.toDouble())
+            else -> JsonPrimitive(raw)
+        }
     }
 
     /** The calls in one fenced block's [body] (native, JSON or Python style), empty when any part of it is not one. */

@@ -159,13 +159,16 @@ object MessengerGuard {
         .filter { (i, n) -> x in n.bounds.left until n.bounds.right && y in n.bounds.top until n.bounds.bottom && labelOf(screen, i) != null }
         .minByOrNull { (_, n) -> (n.bounds.right - n.bounds.left).toLong() * (n.bounds.bottom - n.bounds.top) }?.key
 
-    /** Whether the recipient's chat is open on [screen]: its title in the header, and a message field to write in. */
+    /**
+     * Whether the recipient's chat is open on [screen]: its title in the header, and a message field to write in. K84: for
+     * Saved Messages, never a bot's or a channel's chat that only goes by the same name («Избранное» @IzdranoeBot: its
+     * header says «бот», a channel's its subscribers).
+     */
     fun chatOpen(task: Task, screen: CompressedScreen?): Boolean {
         if (screen == null || !task.app.owns(screen.packageName)) return false
-        val titled = screen.elements.any { (i, n) ->
-            !n.editable && FixedSend.isHeader(n.bounds.bottom, n.viewId, screen.displayHeight) &&
-                listOfNotNull(labelOf(screen, i), n.text, n.contentDescription).any(task::matches)
-        }
+        val header = screen.elements.filter { (_, n) -> !n.editable && FixedSend.isHeader(n.bounds.bottom, n.viewId, screen.displayHeight) }
+        val titled = header.any { (i, n) -> (listOfNotNull(labelOf(screen, i), n.text, n.contentDescription) + title(n)).any(task::matches) }
+        if (task.self && header.any { (i, n) -> foreignRow(screen, i, n) || listOfNotNull(n.text, n.contentDescription).any(::foreignMark) }) return false
         return titled && composer(screen) != null
     }
 
@@ -199,11 +202,103 @@ object MessengerGuard {
         return w.size <= 3 && w.firstOrNull() in SEARCH
     }
 
-    /** A row (not a text field) whose name is the recipient: a search result or the chat in the list. */
+    /**
+     * A row (not a text field) whose name is the recipient: a search result or the chat in the list ([isRecipient]).
+     *
+     * K84 (D3, from the phone 09.12): Telegram's newer search shows the user's own chats under «Чаты» and other people's
+     * under «Глобальный поиск», where a bot may be called «Избранное» too (@IzdranoeBot). The first matching row above the
+     * global section is taken; the name may be the row's text, its description or its first line of text inside it.
+     */
     fun row(task: Task, screen: CompressedScreen): Int? = screen.elements.entries
-        .filter { (i, n) -> !n.editable && task.matches(labelOf(screen, i)) }
-        .sortedBy { (_, n) -> if (n.clickable) 0 else 1 }
+        .filter { (i, _) -> isRecipient(task, screen, i) }
+        .sortedWith(compareBy<Map.Entry<Int, UiNode>> { (_, n) -> if (n.clickable) 0 else 1 }.thenBy { (_, n) -> n.bounds.top })
         .firstOrNull()?.key
+
+    /**
+     * K84: whether element [index] of [screen] is the recipient's row: not a field; its name (its full label, text,
+     * description, or the first text inside it, each up to its first separator) is the recipient's exactly; and it is
+     * not below a section of other people's results («Глобальный поиск», «Сообщения»). For Saved Messages also never a
+     * row that shows a username, a bot or a channel («Избранное, @IzdranoeBot», «бот», «подписчиков»): the user's own
+     * chat has none of them. The same test judges a model's tap ([Watch.check]) and the quick route's.
+     */
+    fun isRecipient(task: Task, screen: CompressedScreen, index: Int): Boolean {
+        val n = screen.elements[index] ?: return false
+        if (n.editable) return false
+        val names = listOfNotNull(labelOf(screen, index), n.text, n.contentDescription) + title(n)
+        if (names.none(task::matches)) return false
+        foreignFrom(screen)?.let { if (n.bounds.top >= it) return false }
+        if (task.self && foreignRow(screen, index, n)) return false
+        return true
+    }
+
+    /** K84: an element on [screen] that goes by the recipient's name but is not the recipient's row ([isRecipient]). */
+    fun lookalike(task: Task, screen: CompressedScreen): Boolean = lookalikes(task, screen) > 0
+
+    /** K84: how many elements of [screen] go by the recipient's name without being its row (for the field report). */
+    fun lookalikes(task: Task, screen: CompressedScreen): Int = screen.elements.entries.count { (i, n) ->
+        !n.editable && (listOfNotNull(labelOf(screen, i), n.text, n.contentDescription) + title(n)).any(task::matches) && !isRecipient(task, screen, i)
+    }
+
+    /** The first line of text inside [n] (its children, depth first): a row's title when the row itself has none. */
+    private fun title(n: UiNode): List<String> {
+        fun first(x: UiNode): String? {
+            for (c in x.children) {
+                if (!c.visibleToUser) continue
+                c.text?.takeIf { it.isNotBlank() }?.let { return it }
+                c.contentDescription?.takeIf { it.isNotBlank() }?.let { return it }
+                first(c)?.let { return it }
+            }
+            return null
+        }
+        return listOfNotNull(first(n))
+    }
+
+    /**
+     * K84: whether element [index] shows the marks of someone else's chat: right after its title («Избранное, @IzdranoeBot»,
+     * «Избранное, бот», «Избранное, 1 204 подписчика») or as a line of its own inside it. Only those places: a last
+     * message that merely mentions a bot or a @name does not count.
+     */
+    private fun foreignRow(screen: CompressedScreen, index: Int, n: UiNode): Boolean {
+        val own = listOfNotNull(labelOf(screen, index), n.text, n.contentDescription)
+        if (own.any { t -> t.split(PARTS).getOrNull(1)?.let(::foreignMark) == true }) return true
+        fun walk(x: UiNode): Boolean = x.children.any { c -> listOfNotNull(c.text, c.contentDescription).any(::foreignMark) || walk(c) }
+        return walk(n)
+    }
+
+    /** A username, a bot, a channel or a group, the whole of [text]: what the user's own Saved Messages never shows. */
+    private fun foreignMark(text: String): Boolean {
+        val t = text.trim()
+        if (USERNAME.matches(t)) return true
+        val w = norm(t)
+        return w in FOREIGN_WORDS || MEMBERS.matches(w)
+    }
+
+    private val USERNAME = Regex("@[A-Za-z0-9_]{3,}")
+    private val FOREIGN_WORDS = setOf("бот", "bot", "канал", "channel", "группа", "group", "чат бот", "публичный канал", "public channel")
+    private val MEMBERS = Regex("^[\\d\\s]*[kкмm]?\\s*(?:подписчик|subscriber|участник|member|абонент)\\p{L}*$")
+
+    /**
+     * Section titles of Telegram's search under which the results are not the user's own chats: the global search
+     * (public chats, channels, bots by name) and the found messages.
+     */
+    private val FOREIGN_SECTIONS = setOf(
+        "глобальный поиск", "global search", "сообщения", "messages", "глобальний пошук", "повідомлення", "глобално търсене", "съобщения",
+    )
+
+    /**
+     * The top of the first section of other people's results on [screen] (below the search field when there is one), or
+     * null when it has none (the older search, the chat list). A tab of the same name (narrow, clickable) is not one.
+     */
+    fun foreignFrom(screen: CompressedScreen): Int? {
+        val below = screen.elements.entries.filter { (i, n) -> n.editable && isSearch(screen, i, n) }.minOfOrNull { it.value.bounds.bottom } ?: 0
+        return screen.elements.entries
+            .filter { (i, n) ->
+                !n.editable && n.bounds.top >= below &&
+                    (!n.clickable || n.bounds.right - n.bounds.left >= screen.displayWidth / 2) &&
+                    listOfNotNull(labelOf(screen, i), n.text, n.contentDescription).any { norm(it) in FOREIGN_SECTIONS }
+            }
+            .minOfOrNull { it.value.bounds.top }
+    }
 
     /** The send button in an open chat ([RiskGuard.messengerSend]: always a strong SEND, so it asks on its card). */
     fun sendButton(screen: CompressedScreen): Int? = screen.elements.entries.firstOrNull { (_, n) ->
@@ -256,10 +351,13 @@ object MessengerGuard {
             if (touched.isEmpty()) return Verdict.Allow
             var progress = false
             for (a in touched) {
-                val (label, editable) = target(a, screen)
+                val (label, editable, index) = target(a, screen)
                 when {
                     editable -> Unit
-                    task.matches(label) -> progress = true
+                    // K84: an element is the recipient only as [isRecipient] says (never a bot of the global search).
+                    index != null && isRecipient(task, screen, index) -> progress = true
+                    // A label to look for (batch): for Saved Messages never while a bot or a global result goes by it too.
+                    index == null && task.matches(label) -> if (task.self && lookalike(task, screen)) return violation(label) else progress = true
                     label != null && (norm(label) in NAV || searchLabel(label)) -> Unit
                     else -> return violation(label)
                 }
@@ -304,17 +402,20 @@ object MessengerGuard {
             )
         }
 
-        /** The label [a] touches on [screen] (a batch target, an element by index, or the element under a point). */
-        private fun target(a: JsonObject, screen: CompressedScreen): Pair<String?, Boolean> {
-            (a["target"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let { return it to false }
+        /**
+         * The label [a] touches on [screen] (a batch target, an element by index, or the element under a point), whether
+         * it is a text field, and the element's index when there is one.
+         */
+        private fun target(a: JsonObject, screen: CompressedScreen): Triple<String?, Boolean, Int?> {
+            (a["target"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }?.let { return Triple(it, false, null) }
             val index = (a["index"] as? JsonPrimitive)?.intOrNull
                 ?: run {
                     val x = (a["x"] as? JsonPrimitive)?.intOrNull
                     val y = (a["y"] as? JsonPrimitive)?.intOrNull
                     if (x != null && y != null) at(screen, x, y) else null
                 }
-                ?: return null to false
-            return labelOf(screen, index) to (screen.elements[index]?.editable == true)
+                ?: return Triple(null, false, null)
+            return Triple(labelOf(screen, index), screen.elements[index]?.editable == true, index.takeIf { it in screen.elements })
         }
     }
 

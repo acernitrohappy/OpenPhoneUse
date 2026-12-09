@@ -694,6 +694,8 @@ class AgentRunner(
                 quickCommands = quickOn,
                 // K56: «какая версия андроида» is told from the system at once.
                 quickPhone = { PhoneFacts.read() },
+                // K84: «сколько свободной памяти», «сколько заряда»: the system's own levels, no screen and no model.
+                quickLevels = { PhoneFacts.levels(context) },
                 // K59: the skills (quick path) and run_plan; every step goes through this run's executor.
                 skills = com.phoneuse.agent.skills.SkillBooks.of(context),
                 // K65: «что на экране», «нажми …», «открой третий» without the model, through this run's executor.

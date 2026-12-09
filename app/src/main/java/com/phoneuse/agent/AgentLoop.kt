@@ -15,6 +15,7 @@ import com.phoneuse.model.ModelClient
 import com.phoneuse.model.ModelException
 import com.phoneuse.model.ModelTurn
 import com.phoneuse.model.PromptStyle
+import com.phoneuse.model.TextToolCalls
 import com.phoneuse.model.ToolSpec
 import com.phoneuse.model.WebSearchCall
 import com.phoneuse.model.promptStyle
@@ -207,6 +208,8 @@ class AgentLoop(
     private val quickClock: () -> java.time.ZonedDateTime = java.time.ZonedDateTime::now,
     /** GOLOS K56: the phone's facts for the quick «какая версия андроида» (the runner reads them; tests pass fixed ones). */
     private val quickPhone: () -> com.phoneuse.diagnostics.PhoneInfo? = { null },
+    /** GOLOS K84: the phone's storage, battery and RAM for the quick «сколько свободной памяти» (tests pass fixed ones). */
+    private val quickLevels: () -> DeviceLevels? = { null },
     /**
      * GOLOS K59: the skills (built-in and saved) for the quick path, and the run_plan tool with them; null (the default)
      * leaves both out. Every skill and plan step runs through [executor] and its guards.
@@ -262,6 +265,13 @@ class AgentLoop(
      * form. That list grows only when the user's words or the model's more_tools call ask for more.
      */
     private var tools: List<ToolSpec> = if (compactPrompt) emptyList() else allTools
+
+    /** K84: the tools a call written as words may name (every tool of this run that can work, and more_tools). */
+    private val textCallSpecs: List<ToolSpec> by lazy {
+        allTools.filter { it.name in compactNames && it.name != "delegate" } + CompactPrompt.moreToolsSpec
+    }
+
+    private val textCallNames: Set<String> by lazy { textCallSpecs.mapTo(LinkedHashSet()) { it.name } }
 
     /** Compact prompt: the names offered so far (see [offerCompact]). */
     private val offeredNames = LinkedHashSet<String>()
@@ -480,7 +490,7 @@ class AgentLoop(
             eyesFree?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(text) } }?.let { eyesFreeDone = true; return it }
             skills?.let { book -> with(com.phoneuse.agent.skills.SkillPath(executor, evidence, book)) { perform(text) } }?.let { return it }
             val i = QuickIntent.parse(text) ?: return null
-            return with(QuickPath(executor, evidence, quickClock, quickPhone)) { perform(i) }
+            return with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(i) }
         }
         if (quickCommands && images.isEmpty()) {
             // K71: «да» / «нет» to the fuzzy layer's question just asked («Найти в YouTube «кофе»? Да или нет»).
@@ -516,7 +526,7 @@ class AgentLoop(
             }
             val intent = QuickIntent.parse(message)
             if (intent != null) {
-                val done = with(QuickPath(executor, evidence, quickClock, quickPhone)) { perform(intent) }
+                val done = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(intent) }
                 if (done != null) {
                     quick = true
                     if (TRACE_ON) TRACE.info("quick=${intent::class.simpleName} status=${done.status}")
@@ -526,12 +536,12 @@ class AgentLoop(
             } else {
                 val compound = QuickIntent.compound(message)
                 if (compound != null) {
-                    opened = with(QuickPath(executor, evidence, quickClock, quickPhone)) { openFirst(compound) }
+                    opened = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { openFirst(compound) }
                     // K56: the rest is a quick command of its own («открой камеру и включи фонарик»): the code does it
                     // too, in the app it just opened, instead of handing it to the model.
                     val restIntent = if (opened != null) QuickIntent.parse(compound.rest) else null
                     if (restIntent != null) {
-                        val done = with(QuickPath(executor, evidence, quickClock, quickPhone)) { perform(restIntent) }
+                        val done = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(restIntent) }
                         if (done != null) {
                             quick = true
                             if (TRACE_ON) TRACE.info("quick open first, then quick=${restIntent::class.simpleName} status=${done.status}")
@@ -737,6 +747,15 @@ class AgentLoop(
                 watch = executor.takeWatch()
             }
             watch = null
+            // K84 (D2): the computer's model (qwen2.5 through Ollama, compact prompt) wrote its call as words
+            // («[scroll direction: up]»): read for this run's tools, each checked by its schema, and run as a real call.
+            if (compactPrompt && turn.calls.isEmpty()) {
+                TextToolCalls.recover(turn.text, textCallSpecs)?.let { (calls, rest) ->
+                    if (TRACE_ON) TRACE.info("step=$step calls read from the words: ${calls.joinToString { it.name }}")
+                    emit(AgentEvent.TextReset)
+                    turn = turn.copy(text = rest, calls = calls)
+                }
+            }
             // Attached photos go with the first model call only; later steps carry the model's own reading of them.
             if (step == 1) dropAttachedImages(input)
             val millis = (System.nanoTime() - started) / 1_000_000
@@ -776,7 +795,9 @@ class AgentLoop(
                 )
                 // K56 (D10): a call the parser could not read («<|call>call:tap{index:tap{…}<tool_call|>») is not an
                 // answer: once, the model is told nothing ran and how a call is written, and the step is asked again.
-                if (CallMarkers.has(text) && !leakRetried) {
+                // K84: so is a call of this run's tools written as words that could not be read («[tap index: шестой]»).
+                val rawCall = compactPrompt && TextToolCalls.looksLikeCall(text, textCallNames)
+                if ((CallMarkers.has(text) || rawCall) && !leakRetried) {
                     leakRetried = true
                     if (TRACE_ON) TRACE.info("step=$step broken tool call in the words: asking again with the format")
                     emit(AgentEvent.TextReset)
@@ -785,7 +806,7 @@ class AgentLoop(
                     continue
                 }
                 // Whatever reaches the user carries no service marks; a reply that was nothing else is not an answer.
-                val said = CallMarkers.scrub(text)
+                val said = CallMarkers.scrub(text).let { if (rawCall) TextToolCalls.scrub(it, textCallNames) else it }
                 if (said.isBlank()) {
                     emit(stopped(BROKEN_CALL_NOTE, ModelFault.NO_TOOL_CALL))
                     return

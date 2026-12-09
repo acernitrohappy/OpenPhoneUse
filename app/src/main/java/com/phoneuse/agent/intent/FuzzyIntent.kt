@@ -29,6 +29,8 @@ object FuzzyIntent {
     enum class Kind {
         OPEN_APP, APP_SEARCH, APP_PLAY, WEB_SEARCH, CALL, CALL_WHO, TIMER, ALARM, SETTINGS_PAGE, FLASHLIGHT_ON, FLASHLIGHT_OFF,
         LOUDER, QUIETER, READ_MESSAGES, TIME, DATE, SCREEN, READ_SCREEN, BACK, HOME,
+        /** K84: the phone's storage, battery and RAM, told from the system ([QuickIntent.PhoneStatus]). */
+        STORAGE_LEVEL, BATTERY_LEVEL, RAM_LEVEL,
     }
 
     enum class Level { HIGH, MEDIUM }
@@ -49,6 +51,7 @@ object FuzzyIntent {
     private val HARMLESS = setOf(
         Kind.OPEN_APP, Kind.APP_SEARCH, Kind.APP_PLAY, Kind.WEB_SEARCH, Kind.SETTINGS_PAGE, Kind.TIMER, Kind.FLASHLIGHT_ON,
         Kind.FLASHLIGHT_OFF, Kind.LOUDER, Kind.QUIETER, Kind.TIME, Kind.DATE, Kind.SCREEN, Kind.READ_SCREEN, Kind.BACK, Kind.HOME,
+        Kind.STORAGE_LEVEL, Kind.BATTERY_LEVEL, Kind.RAM_LEVEL,
     )
 
     // ---- the words of the examples -------------------------------------------------------------------------------------
@@ -106,6 +109,12 @@ object FuzzyIntent {
             Kind.BACK to "назад|вернись|вернуться|обратно назад?",
             Kind.BACK to "вернись|иди|шаг|верни назад|обратно",
             Kind.HOME to "домой|на главный|главную экран?",
+            // K84: «скока памити свободно», «сколко зарядки»: the level from the system, nothing is changed.
+            Kind.STORAGE_LEVEL to "сколько|скока|скоко осталось|есть? свободной|свободного|свободно? памяти|места|хранилища",
+            Kind.STORAGE_LEVEL to "сколько|скока|скоко памяти|места свободно|осталось",
+            Kind.BATTERY_LEVEL to "сколько|скока|скоко|какой осталось? заряда|зарядки|заряд|батареи|процентов",
+            Kind.BATTERY_LEVEL to "уровень|процент заряда|зарядки|батареи",
+            Kind.RAM_LEVEL to "сколько|скока|скоко свободной? оперативки|оперативной|озу памяти?",
         ).map { (kind, example) -> Template(kind, example) }
     }
 
@@ -195,6 +204,9 @@ object FuzzyIntent {
             Kind.READ_SCREEN -> "прочитай все"
             Kind.BACK -> "назад"
             Kind.HOME -> "домой"
+            Kind.STORAGE_LEVEL -> "сколько свободной памяти"
+            Kind.BATTERY_LEVEL -> "сколько заряда"
+            Kind.RAM_LEVEL -> "сколько оперативной памяти"
         }
     }
 
@@ -229,6 +241,9 @@ object FuzzyIntent {
         Kind.TIME -> QuickIntent.parse(phrase) == QuickIntent.Time
         Kind.DATE -> QuickIntent.parse(phrase) == QuickIntent.Date
         Kind.SCREEN, Kind.READ_SCREEN, Kind.BACK, Kind.HOME -> EyesFreeCommand.parse(phrase) != null
+        Kind.STORAGE_LEVEL -> (QuickIntent.parse(phrase) as? QuickIntent.PhoneStatus)?.fact == com.phoneuse.agent.StatusFact.STORAGE
+        Kind.BATTERY_LEVEL -> (QuickIntent.parse(phrase) as? QuickIntent.PhoneStatus)?.fact == com.phoneuse.agent.StatusFact.BATTERY
+        Kind.RAM_LEVEL -> (QuickIntent.parse(phrase) as? QuickIntent.PhoneStatus)?.fact == com.phoneuse.agent.StatusFact.RAM
     }
 
     /**

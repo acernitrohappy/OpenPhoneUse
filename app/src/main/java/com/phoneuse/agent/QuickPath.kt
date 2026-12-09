@@ -39,6 +39,8 @@ internal class QuickPath(
     private val now: () -> ZonedDateTime = ZonedDateTime::now,
     /** K56: the phone's own facts (Build and the skin's system properties, as the self-check reads them), or null. */
     private val phone: () -> PhoneInfo? = { null },
+    /** K84: the phone's storage, battery and RAM levels, or null (not read). */
+    private val levels: () -> DeviceLevels? = { null },
 ) {
     private var seq = 0
 
@@ -64,6 +66,8 @@ internal class QuickPath(
         // K56: told from the system; only without its facts the «О телефоне» page is opened instead (see [about]).
         QuickIntent.AboutPhone -> emptyList()
         is QuickIntent.SettingsPage -> listOf("open_uri")
+        // K84: told from the system; without its levels the Settings page is opened instead (see [status]).
+        is QuickIntent.PhoneStatus -> emptyList()
     }
 
     private fun has(tool: String): Boolean = tool !in executor.unavailable && executor.specs.any { it.name == tool }
@@ -81,6 +85,7 @@ internal class QuickPath(
         is QuickIntent.SendSelf -> if (intent.text.isBlank()) done(ASK_SELF_TEXT) else sendSelf(intent.text)
         QuickIntent.AboutPhone -> about()
         is QuickIntent.SettingsPage -> settingsPage(intent.page)
+        is QuickIntent.PhoneStatus -> status(intent)
     }
 
     // ---- the tools -------------------------------------------------------------------------------------------------
@@ -526,7 +531,12 @@ internal class QuickPath(
                     break
                 }
             }
-            if (!found) return failed(watch.notFoundNote() + selfDiag("чат «Избранное» не найден в результатах", screen))
+            if (!found) {
+                // K84: a bot or a global result of the same name is never taken; the report says how many there were.
+                val others = MessengerGuard.lookalikes(watch.task, screen)
+                val global = if (MessengerGuard.foreignFrom(screen) != null) "да" else "нет"
+                return failed(watch.notFoundNote() + selfDiag("чат «Избранное» не найден в результатах (глобальный поиск: $global, чужих с тем же именем: $others)", screen))
+            }
         }
         evidence.action(tr("Open chat: $shown", "채팅 열기: $shown"), true)
         val field = MessengerGuard.composer(screen) ?: return failed(watch.notFoundNote() + selfDiag("поле сообщения не найдено", screen))
@@ -563,6 +573,26 @@ internal class QuickPath(
         }
         if (p == null || p.android.isBlank()) return if (has("open_uri")) settingsPage(QuickSettings.DEVICE_INFO) else null
         return done(QuickFacts.aboutText(p))
+    }
+
+    /**
+     * K84 (D1): «сколько свободной памяти», «сколько заряда», «сколько оперативки»: the level from the system, at once.
+     * Without it (a build that cannot read it) the storage or battery page of Settings is opened instead, or (RAM, or no
+     * open_uri in this run) the model's route.
+     */
+    private suspend fun FlowCollector<AgentEvent>.status(intent: QuickIntent.PhoneStatus): AgentEvent.Finished? {
+        val l = try {
+            levels()
+        } catch (e: Exception) {
+            null
+        }
+        l?.let { QuickFacts.statusText(intent.fact, it, intent.viaSettings) }?.let { return done(it) }
+        val page = when (intent.fact) {
+            StatusFact.STORAGE -> QuickSettings.STORAGE
+            StatusFact.BATTERY -> QuickSettings.BATTERY
+            StatusFact.RAM -> null
+        }
+        return if (page != null && has("open_uri")) settingsPage(page) else null
     }
 
     /**

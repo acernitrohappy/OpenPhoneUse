@@ -19,7 +19,8 @@ data class WindowLine(val type: String, val packageName: String?, val nodes: Int
 
 /**
  * GOLOS K49, scenario S4: the «Избранное» route of K45 ([com.phoneuse.agent.QuickPath]'s note to oneself) run dry on
- * the phone, without the model. Telegram is opened, its screen read (windows, nodes, elements after compression, the
+ * the phone, without the model. K84: the result is the user's own «Избранное» under «Чаты», never a bot or a channel of the
+ * global search that goes by the same name ([MessengerGuard.isRecipient]). Telegram is opened, its screen read (windows, nodes, elements after compression, the
  * top bar's button labels), «назад» to the chat list when it reopened inside a chat, the search opened, «Избранное»
  * typed into the search field, the result found and opened, the message field found — and there it stops.
  *
@@ -136,7 +137,18 @@ class TelegramDryRun(
                 screen = read().second
                 row = MessengerGuard.row(watch.task, screen)
             }
-            if (row == null) return fail(tr("No «$saved» in the results", "결과에 «$saved»이(가) 없어요"))
+            if (row == null) {
+                // K84: what the results held, for the owner to send back: counts and the section only, never a name.
+                val global = if (MessengerGuard.foreignFrom(screen) != null) tr("yes", "예") else tr("no", "아니요")
+                val others = MessengerGuard.lookalikes(watch.task, screen)
+                return fail(
+                    tr("No «$saved» in the results", "결과에 «$saved»이(가) 없어요"),
+                    tr(
+                        "elements: ${screen.elements.size}, global search section: $global, same name but someone else's: $others",
+                        "요소: ${screen.elements.size}, 전체 검색 구역: $global, 같은 이름의 다른 대화: $others",
+                    ),
+                )
+            }
             ok(tr("Result «$saved» found", "결과 «$saved»을(를) 찾았어요"))
             screen = touch(row, screen, "row") ?: return fail(tr("The chat did not open", "채팅이 열리지 않았어요"))
             // The chat draws a moment after the tap.

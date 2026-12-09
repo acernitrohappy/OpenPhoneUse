@@ -193,6 +193,8 @@ class SelfCheck(
             Phrase("открой настройки", "settings"),
             Phrase("отправь в телеграме мне самому слово тест", "self"),
             Phrase("отправь мне в телеграм самому слово тест", "self"),
+            // K84 (D1): the fact itself, without scrolling Settings.
+            Phrase("открой настройки и найди сколько свободной памяти", "status"),
         )
 
         /** The kind of [intent] as S3 compares it. */
@@ -210,6 +212,7 @@ class SelfCheck(
             QuickIntent.Date -> "date"
             QuickIntent.AboutPhone -> "about"
             is QuickIntent.SettingsPage -> "page"
+            is QuickIntent.PhoneStatus -> "status"
         }
 
         /** What [intent] would do, in words for the report (the phrases are fixed test phrases, never the user's). */

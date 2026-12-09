@@ -70,6 +70,14 @@ sealed interface QuickIntent {
      */
     data class SettingsPage(val page: QuickSettings) : QuickIntent
 
+    /**
+     * GOLOS K84 (D1, from the phone 09.12): «сколько свободной памяти», «сколько заряда», «сколько оперативки»: told at once
+     * from the system ([DeviceLevels]), no screen, no model. Before, «открой настройки и найди сколько свободной памяти»
+     * took the computer's model 24 steps (~90 s) of scrolling Settings and found nothing. [viaSettings]: the user asked for
+     * it inside Settings («открой настройки и найди …»): the answer says Settings were not needed.
+     */
+    data class PhoneStatus(val fact: StatusFact, val viaSettings: Boolean = false) : QuickIntent
+
     companion object {
         /** The request in [message], or null: leave it to the model. */
         fun parse(message: String): QuickIntent? = QuickParser.parse(message)
@@ -122,8 +130,83 @@ enum class QuickSettings(val actions: List<String>) {
     }
 }
 
+/** GOLOS K84: what [QuickIntent.PhoneStatus] tells. */
+enum class StatusFact { STORAGE, BATTERY, RAM }
+
+/**
+ * GOLOS K84: the phone's levels as the system reports them (the runner reads them: StorageStatsManager / StatFs,
+ * BatteryManager, ActivityManager.MemoryInfo; tests pass fixed ones). Null: not read. Nothing leaves the phone.
+ */
+data class DeviceLevels(
+    val storageFreeBytes: Long? = null,
+    /** The storage's size as the phone advertises it (StorageStatsManager rounds it to the retail size, e.g. 256 GB). */
+    val storageTotalBytes: Long? = null,
+    val batteryPercent: Int? = null,
+    val charging: Boolean? = null,
+    val ramAvailableBytes: Long? = null,
+    val ramTotalBytes: Long? = null,
+)
+
 /** GOLOS K56: what the quick «какая версия андроида» says ([QuickIntent.AboutPhone]). */
 internal object QuickFacts {
+    /**
+     * K84: [fact] of [levels] in one line for the user, in human units: «Свободно 41 ГБ из 256 ГБ.», «Заряд 78%,
+     * заряжается.», «Оперативная память: свободно 3,2 ГБ из 8 ГБ.»; with [viaSettings] a note that Settings were not
+     * opened. Null when the system did not give that fact.
+     */
+    fun statusText(fact: StatusFact, levels: DeviceLevels, viaSettings: Boolean = false): String? {
+        val main = when (fact) {
+            StatusFact.STORAGE -> {
+                val free = levels.storageFreeBytes?.takeIf { it >= 0 } ?: return null
+                val f = gb(free, DECIMAL_GB)
+                val total = levels.storageTotalBytes?.takeIf { it > 0 && it >= free }
+                if (total != null) {
+                    val t = gb(total, DECIMAL_GB)
+                    tr("Free: $f GB of $t GB.", "남은 공간: $t GB 중 $f GB.")
+                } else {
+                    tr("Free: $f GB.", "남은 공간: $f GB.")
+                }
+            }
+            StatusFact.BATTERY -> {
+                val p = levels.batteryPercent?.takeIf { it in 0..100 } ?: return null
+                when (levels.charging) {
+                    true -> tr("Battery: $p%, charging.", "배터리: $p%, 충전 중.")
+                    false -> tr("Battery: $p%, not charging.", "배터리: $p%, 충전 중 아님.")
+                    null -> tr("Battery: $p%.", "배터리: $p%.")
+                }
+            }
+            StatusFact.RAM -> {
+                val free = levels.ramAvailableBytes?.takeIf { it >= 0 } ?: return null
+                val f = gb(free, BINARY_GB)
+                val total = levels.ramTotalBytes?.takeIf { it > 0 && it >= free }
+                if (total != null) {
+                    // The memory a phone is sold with: the kernel keeps some for itself, so 7.6 is an 8 GB phone.
+                    val t = kotlin.math.ceil(total / BINARY_GB).toLong().toString()
+                    tr("RAM: $f GB free of $t GB.", "RAM: $t GB 중 $f GB 사용 가능.")
+                } else {
+                    tr("RAM: $f GB free.", "RAM: $f GB 사용 가능.")
+                }
+            }
+        }
+        if (!viaSettings) return main
+        return main + " " + tr("I did not open Settings: this is known without them.", "설정은 열지 않았어요: 설정 없이도 알 수 있어요.")
+    }
+
+    private const val DECIMAL_GB = 1e9
+    private const val BINARY_GB = 1073741824.0
+
+    /**
+     * [bytes] in gigabytes as people say them: whole from 10 up («41»), one decimal below («3,2» in Russian, «3.2»
+     * otherwise), never «0» for something there («0,1»).
+     */
+    fun gb(bytes: Long, unit: Double): String {
+        val v = bytes / unit
+        if (v >= 10) return kotlin.math.round(v).toLong().toString()
+        val tenths = kotlin.math.round(v * 10).toLong().let { if (it == 0L && bytes > 0) 1L else it }
+        val s = if (tenths % 10 == 0L) (tenths / 10).toString() else "${tenths / 10}.${tenths % 10}"
+        return if (com.phoneuse.i18n.Lang.current == com.phoneuse.i18n.AppLanguage.RUSSIAN) s.replace('.', ',') else s
+    }
+
     /**
      * The phone in one line: «Этот телефон: realme RMX3851, Android 16 (SDK 36), ColorOS 16.0.» (the maker is not
      * repeated when the model's name already starts with it; no skin, no comma).
@@ -161,7 +244,7 @@ internal object QuickParser {
         if (t.isEmpty()) return null
         if (CORRECTION.containsMatchIn(t) || NEGATION.containsMatchIn(t) || FORBIDDEN.containsMatchIn(t)) return null
         if (MULTI.containsMatchIn(t)) return null
-        return time(t) ?: date(t) ?: about(t) ?: settingsPage(t) ?: flashlight(t) ?: volume(t) ?: timer(t) ?: alarm(t) ?: read(t) ?: call(t) ?: open(t)
+        return time(t) ?: date(t) ?: about(t) ?: status(t) ?: settingsPage(t) ?: flashlight(t) ?: volume(t) ?: timer(t) ?: alarm(t) ?: read(t) ?: call(t) ?: open(t)
     }
 
     /** Lower case, ё as е, quotes and end marks gone, "7.30" as "7:30", one space between words, commas kept apart. */
@@ -656,6 +739,87 @@ internal object QuickParser {
     /** K56: «какая версия андроида», «сведения о телефоне», «модель телефона», «что за телефон» → [QuickIntent.AboutPhone]. */
     fun about(t: String): QuickIntent? = if (ABOUT.matches(t)) QuickIntent.AboutPhone else null
 
+    // ---- K84: the phone's levels: storage, battery, RAM -----------------------------------------------------------
+
+    /** RAM: «оперативка», «оперативная память», «ОЗУ», «RAM». */
+    private val RAM_WORD = re("^(?:оперативк[а-я]*|оперативн[а-я]*|озу|ram|memory)$")
+
+    /** Storage: «память», «места», «хранилище», «накопитель», «storage», «space». */
+    private val STORAGE_WORD = re("^(?:памят[ьи]|памятью|места|место|хранилищ[а-я]*|накопител[а-я]*|storage|space)$")
+
+    /** The battery: «заряд», «зарядки», «батарея», «аккумулятор», «процентов», «battery». */
+    private val BATTERY_WORD = re(
+        "^(?:заряд[а-я]*|заряжа[а-я]*|зарядк[а-я]*|батаре[а-я]*|батарейк[а-я]*|аккумулятор[а-я]*|акб|battery|charge|charged|charging)$",
+    )
+
+    /** «процентов», «%»: the battery's percent, unless the storage or RAM is named («сколько процентов памяти»). */
+    private val PERCENT_WORD = re("^(?:процент[а-я]*|%|percent|percentage)$")
+
+    /**
+     * Words that make it a question about an amount or a level: «сколько», «какой», «уровень», «свободно», «осталось»,
+     * «how much», «level». «Найди память» alone is the Storage page ([PAGE_IN_SETTINGS]), not a question.
+     */
+    private val AMOUNT = re(
+        "^(?:сколько|скока|скоко|скольк[а-я]*|какой|какая|какое|каков[а-я]*|уровень|свободн[а-я]*|свободно|осталось|остаток|" +
+            "занято|доступн[а-я]*|заряжается|заряжен[а-я]*|how|much|level|free|left|remaining|available)$",
+    )
+
+    /**
+     * Every other word such a question may hold: «найди», «покажи», «скажи мне», «у меня», «на телефоне», «сейчас»,
+     * «ли», «есть», «еще», «всего», «внутренней». A word outside them all («сколько памяти занимает телеграм», «очисти
+     * память», «купи батарею») leaves the phrase to the other rules and the model.
+     */
+    private val STATUS_FILLER = re(
+        "^(?:найди|найти|покажи|скажи|подскажи|узнай|посмотри|проверь|глянь|назови|расскажи|мне|у|меня|на|в|во|моем|моего|" +
+            "моей|мой|моя|этом|этого|телефоне|телефона|телефон|смартфоне|смартфона|устройстве|устройства|сейчас|теперь|" +
+            "ли|есть|еще|всего|внутренней|внутренняя|внутреннего|встроенной|а|там|тут|" +
+            "the|my|is|of|on|phone|whats|what's|what|show|tell|me|check|find|do|i|have|there|this|in|battery's|it|now|still)$",
+    )
+
+    /**
+     * K84 (D1): «сколько свободной памяти», «сколько места осталось», «какой заряд», «сколько процентов батареи»,
+     * «телефон заряжается?», «сколько оперативки», «how much storage is left» → [QuickIntent.PhoneStatus]. Only short
+     * questions whose every word is known: an amount word ([AMOUNT], or «заряд» itself), one topic (RAM before storage:
+     * «оперативной памяти» is RAM), and nothing else.
+     */
+    fun status(t: String): QuickIntent? {
+        val words = t.replace(",", " ").split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty() || words.size > MAX_STATUS_WORDS) return null
+        var ram = false
+        var storage = false
+        var battery = false
+        var percent = false
+        var amount = false
+        for (w in words) {
+            when {
+                RAM_WORD.matches(w) -> ram = true
+                STORAGE_WORD.matches(w) -> storage = true
+                PERCENT_WORD.matches(w) -> percent = true
+                BATTERY_WORD.matches(w) -> {
+                    battery = true
+                    // «заряд», «заряжается»: the level itself is asked.
+                    if (w.startsWith("заряд") || w.startsWith("заряж") || w == "charging" || w == "charged") amount = true
+                }
+                AMOUNT.matches(w) -> Unit
+                STATUS_FILLER.matches(w) -> Unit
+                else -> return null
+            }
+            if (AMOUNT.matches(w)) amount = true
+        }
+        if (!amount && !(percent && battery)) return null
+        // Two topics in one («сколько памяти и заряда»): the model sorts it out. «Оперативной памяти» is one: RAM.
+        val fact = when {
+            ram && !battery -> StatusFact.RAM
+            storage && !battery -> StatusFact.STORAGE
+            // «сколько процентов»: the battery; «сколько процентов памяти»: the storage (above).
+            (battery || percent) && !ram && !storage -> StatusFact.BATTERY
+            else -> return null
+        }
+        return QuickIntent.PhoneStatus(fact)
+    }
+
+    private const val MAX_STATUS_WORDS = 10
+
     /** The words of each Settings page, as said (normalized: lower case, ё as е). */
     private val PAGES: List<Pair<QuickSettings, String>> = listOf(
         QuickSettings.WIFI to "wi-?fi|wi\\s+fi|вай-?фай|вай\\s+фай|вайфай[а-я]*|wlan",
@@ -713,7 +877,9 @@ internal object QuickParser {
         if (app.settings) {
             val r = strip(norm(rest))
             if (r.isEmpty() || CORRECTION.containsMatchIn(r) || NEGATION.containsMatchIn(r) || FORBIDDEN.containsMatchIn(r) || MULTI.containsMatchIn(r)) return null
-            return about(r) ?: PAGE_IN_SETTINGS.matchEntire(r)?.let(::pageOf)?.let { QuickIntent.SettingsPage(it) }
+            // K84: «открой настройки и найди сколько свободной памяти»: the fact itself, Settings are not needed for it.
+            return about(r) ?: (status(r) as? QuickIntent.PhoneStatus)?.copy(viaSettings = true)
+                ?: PAGE_IN_SETTINGS.matchEntire(r)?.let(::pageOf)?.let { QuickIntent.SettingsPage(it) }
         }
         if (TELEGRAM_APP.matches(app.name)) {
             val body = rest.trim().trimEnd('.', '!').trim()

@@ -166,6 +166,7 @@ class K43QuickCommandsTest {
         is QuickIntent.SendSelf -> "self:${i.text}"
         QuickIntent.AboutPhone -> "about"
         is QuickIntent.SettingsPage -> "page:${i.page.name.lowercase()}"
+        is QuickIntent.PhoneStatus -> "status:${i.fact.name.lowercase()}"
     }
 
     private val table = listOf(
