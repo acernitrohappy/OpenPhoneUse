@@ -116,7 +116,7 @@ internal class SkillEngine(
     private suspend fun FlowCollector<AgentEvent>.act(step: SkillStep, params: MutableMap<String, String>, shown: String) {
         when (step) {
             is SkillStep.OpenApp -> open(fill(step.app, params), shown).let { params[APP_PACKAGE] = it.packageName }
-            is SkillStep.Tap -> tap(step.find.with(params), step.optional, shown)
+            is SkillStep.Tap -> if (step.byPoint) tapAt(step.x!!, step.y!!, shown) else tap(step.find.with(params), step.optional, shown)
             is SkillStep.Type -> type(step.find.with(params), fill(step.text, params), step.submit, step.search, shown)
             is SkillStep.ScrollUntil -> scrollUntil(step.find.with(params), step.direction, step.max, shown)
             is SkillStep.Back -> {
@@ -176,6 +176,23 @@ internal class SkillEngine(
             guard("tap", retry, r.screen!!)
             r = tool("tap", retry, shown, r.screen)
         }
+        ending(r)
+        watch?.seen("tap", r.output, r.screen)
+        evidence?.action(shown, true)
+        screen = r.screen ?: on
+    }
+
+    /**
+     * K86: a recorded touch on an element with nothing to find it by: its point, through the same executor and checks
+     * (the point's element is classified by RiskGuard as a tap by index would be).
+     */
+    private suspend fun FlowCollector<AgentEvent>.tapAt(x: Int, y: Int, shown: String) {
+        if (screen == null) look()
+        refuseBank()
+        val on = screen ?: throw Stop(Why.NOT_FOUND, tr("the screen could not be read", "화면을 읽지 못했어요"))
+        val args = buildJsonObject { put("x", x); put("y", y) }
+        guard("tap", args, on)
+        val r = tool("tap", args, shown, on)
         ending(r)
         watch?.seen("tap", r.output, r.screen)
         evidence?.action(shown, true)
@@ -360,7 +377,11 @@ internal class SkillEngine(
         /** A step for the user, in their language («Нажать «Поиск»»). */
         fun describe(step: SkillStep, params: Map<String, String>): String = when (step) {
             is SkillStep.OpenApp -> tr("Open app: ${fill(step.app, params)}", "앱 열기: ${fill(step.app, params)}")
-            is SkillStep.Tap -> tr("Tap «${step.find.with(params).shown}»", "«${step.find.with(params).shown}» 누르기")
+            is SkillStep.Tap -> if (step.byPoint) {
+                tr("Tap the point ${step.x}, ${step.y}", "${step.x}, ${step.y} 지점 누르기")
+            } else {
+                tr("Tap «${step.find.with(params).shown}»", "«${step.find.with(params).shown}» 누르기")
+            }
             is SkillStep.Type -> tr("Type «${fill(step.text, params)}»", "«${fill(step.text, params)}» 입력")
             is SkillStep.ScrollUntil -> tr("Scroll to «${step.find.with(params).shown}»", "«${step.find.with(params).shown}»까지 스크롤")
             is SkillStep.Back -> tr("Back", "뒤로")

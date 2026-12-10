@@ -23,6 +23,15 @@ class SkillBook(private val store: SkillStore? = null) {
     /** The last run_plan that passed every step, for «запомни как навык …»; never written by itself. */
     @Volatile var lastPlan: Skill? = null
 
+    /**
+     * K86: [lastPlan] came from a run's journal or the owner's demonstration ([PathBuild]): its typed text is the
+     * placeholder `{текст}`, kept only on the owner's explicit «с текстом» ([PathBuild.forSave]).
+     */
+    @Volatile var lastFromPath: Boolean = false
+
+    /** K86: a question about a path waiting for «да» or «нет» (keep the one shown, forget one); memory only. */
+    @Volatile var pending: PathPending? = null
+
     /** K67: the parts of the document being read that are not said yet («читай дальше»); memory only. */
     @Volatile var reading: List<String> = emptyList()
 
@@ -39,12 +48,22 @@ class SkillBook(private val store: SkillStore? = null) {
 
     /** Keeps [lastPlan] as [title]; null when there is none (or no store). */
     fun saveLast(title: String): Skill? {
-        val plan = lastPlan ?: return null
+        val last = lastPlan ?: return null
+        // K86: a recorded path keeps no typed step without the owner's «с текстом».
+        val plan = if (lastFromPath) PathBuild.forSave(last, withText = false) ?: return null else last
         val st = store ?: return null
         val skill = Skill(title.trim(), plan.steps, plan.params)
         st.save(skill)
         lastPlan = null
+        lastFromPath = false
         return skill
+    }
+
+    /** K86: keeps [skill] as the owner's own (their explicit words or «да»); false without a store. */
+    fun keep(skill: Skill): Boolean {
+        val st = store ?: return false
+        st.save(skill)
+        return true
     }
 
     /** Deletes the saved skill [title]: true when there was one. Built-in skills are never deleted. */
@@ -213,7 +232,7 @@ class SkillStore(private val file: File) {
             val root = Json.parseToJsonElement(file.readText()) as JsonObject
             (root["skills"] as? JsonArray).orEmpty().mapNotNull { e ->
                 try {
-                    SkillJson.parse(e)
+                    SkillJson.parse(e, maxSteps = SkillJson.MAX_PATH_STEPS, points = true)
                 } catch (x: SkillJson.Bad) {
                     null
                 }

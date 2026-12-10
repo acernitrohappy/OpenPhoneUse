@@ -56,6 +56,7 @@ internal class RunPlan(
         val doneList = out.done.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
         if (out.ok) {
             book?.lastPlan = plan
+            book?.lastFromPath = false
             return Result("OK: plan done, all ${out.total} steps passed:\n$doneList\nCheck the result on the screen below, then finish.$screen", out.screen, true)
         }
         failed++

@@ -217,6 +217,12 @@ class AgentLoop(
     private val skills: com.phoneuse.agent.skills.SkillBook? = null,
     /** GOLOS K65: the «Глаза закрыты» screen commands on the quick path ([com.phoneuse.eyesfree.EyesFreePath]); null leaves them out. */
     private val eyesFree: com.phoneuse.eyesfree.EyesFreeOptions? = null,
+    /**
+     * GOLOS K86: no model is set up (the runner's [model] is a stand-in that is never called): the quick ways, the
+     * skills and the saved paths still work, and anything that needs a model ends with this honest reason instead.
+     * Null (the default): there is a model.
+     */
+    private val noModel: (suspend () -> String)? = null,
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
 
@@ -437,6 +443,8 @@ class AgentLoop(
         val sendsBefore = executor.sendsConfirmed
         // K59: the model's whole-chain plans of this run (one more after one that stopped on the way).
         val plans = skills?.let { com.phoneuse.agent.skills.RunPlan(executor, it) }
+        // K86: what this run does on the phone, for the path a done run offers to keep («запомни как …»).
+        var pathJournal: com.phoneuse.agent.skills.PathJournal? = if (skills != null) com.phoneuse.agent.skills.PathJournal() else null
 
         /**
          * K45: the end of a send task that claims success while the recipient's chat never opened, no notification
@@ -488,7 +496,7 @@ class AgentLoop(
         // K71: a phrase the fuzzy layer understood, done by the same quick ways (the screen, the skills, the quick commands).
         suspend fun FlowCollector<AgentEvent>.quickOf(text: String): AgentEvent.Finished? {
             eyesFree?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(text) } }?.let { eyesFreeDone = true; return it }
-            skills?.let { book -> with(com.phoneuse.agent.skills.SkillPath(executor, evidence, book)) { perform(text) } }?.let { return it }
+            skills?.let { book -> with(com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null)) { perform(text) } }?.let { return it }
             val i = QuickIntent.parse(text) ?: return null
             return with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(i) }
         }
@@ -517,14 +525,24 @@ class AgentLoop(
                 return
             }
             // K59: a skill's words («найди в ютубе …», «навык …», «запомни как навык …») are done by the skill engine.
-            val skilled = skills?.let { book -> with(com.phoneuse.agent.skills.SkillPath(executor, evidence, book)) { perform(message) } }
+            // K86: and the owner's saved paths, by their phrase; one that broke on the way goes on with the model.
+            val skillPath = skills?.let { book -> com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null) }
+            val skilled = skillPath?.let { p -> with(p) { perform(message) } }
             if (skilled != null) {
                 quick = true
                 if (TRACE_ON) TRACE.info("quick=skill status=${skilled.status}")
                 emit(skilled)
                 return
             }
-            val intent = QuickIntent.parse(message)
+            val handoff = skillPath?.handoff
+            if (handoff != null) {
+                if (TRACE_ON) TRACE.info("quick=path broke, handed to the model")
+                deviceUsed = true
+                pathJournal = null
+                executor.lastScreen?.let { current = it }
+                addOutput(InputItem.UserText(handoff), null)
+            }
+            val intent = if (handoff == null) QuickIntent.parse(message) else null
             if (intent != null) {
                 val done = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(intent) }
                 if (done != null) {
@@ -533,7 +551,7 @@ class AgentLoop(
                     emit(done)
                     return
                 }
-            } else {
+            } else if (handoff == null) {
                 val compound = QuickIntent.compound(message)
                 if (compound != null) {
                     opened = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { openFirst(compound) }
@@ -551,6 +569,7 @@ class AgentLoop(
                     }
                     opened?.let { o ->
                         if (TRACE_ON) TRACE.info("quick open first: reached=${o.reached}")
+                        pathJournal?.record("open_app", buildJsonObject { put("name", o.label) }, null, o.result.screen, o.reached, executor.lastLaunched)
                         deviceUsed = true
                         val screen = o.result.screen
                         if (screen != null) {
@@ -565,7 +584,7 @@ class AgentLoop(
             }
             // K71: live speech the exact rules missed («найди в ю тубе кофе», «открой инстограм»), understood without the
             // model; never two requests in one (K54 above), a send, a payment or a deletion (FuzzyIntent).
-            val guess = if (opened == null) com.phoneuse.agent.intent.FuzzyIntent.understand(message) else null
+            val guess = if (opened == null && handoff == null) com.phoneuse.agent.intent.FuzzyIntent.understand(message) else null
             if (guess != null) {
                 if (TRACE_ON) TRACE.info("quick=fuzzy kind=${guess.kind} level=${guess.level} score=${"%.2f".format(guess.score)}")
                 val asked = guess.question
@@ -582,6 +601,11 @@ class AgentLoop(
                     return
                 }
             }
+        }
+        // K86: no model is set up and the quick ways did not do it: the honest reason, never the stand-in's call.
+        noModel?.let { why ->
+            emit(AgentEvent.Failed(why()))
+            return
         }
         if (observeFirst && opened == null) {
             emit(AgentEvent.DeviceUse)
@@ -940,6 +964,7 @@ class AgentLoop(
                         continue
                     }
                     val r = runHelper(helper, call, step)
+                    pathJournal?.spoil()
                     looks.record(call.name, null)
                     addOutput(InputItem.FunctionOutput(call.callId, annotate(Helper.output(r), step, description, r.screen)), r.screen)
                     r.screen?.let { current = it; evidence.screen = it }
@@ -950,6 +975,9 @@ class AgentLoop(
                 if (call.name == com.phoneuse.agent.skills.RunPlan.NAME && plans != null) {
                     input += call
                     val r = with(plans) { run(parseArgs(call), evidence, messenger, current) }
+                    // K86: a plan that passed whole is part of the path; one that stopped on the way is not repeatable.
+                    val passed = skills?.lastPlan?.takeIf { r.ok }
+                    if (passed != null) pathJournal?.plan(passed.steps) else pathJournal?.spoil()
                     if (TRACE_ON) TRACE.info("step=$step call=run_plan -> ${r.output.take(600).replace('\n', '|')}")
                     addOutput(InputItem.FunctionOutput(call.callId, r.output), r.screen)
                     r.screen?.let { current = it; evidence.screen = it }
@@ -979,6 +1007,7 @@ class AgentLoop(
                 repeats.record(call, result.output, screenBefore, result.screen)
                 messenger?.seen(call.name, result.output, result.screen)
                 val wentThrough = !RepeatGuard.failed(call.name, result.output, screenBefore, result.screen)
+                pathJournal?.record(call.name, parseArgs(call), screenBefore, result.screen, wentThrough, if (call.name == "open_app") executor.lastLaunched else null)
                 when (call.name) {
                     in TIP_ACTIONS -> {
                         evidence.action(description, wentThrough)
@@ -1053,13 +1082,30 @@ class AgentLoop(
                         actions.entries.toList().asReversed().maxWithOrNull(compareBy { it.value.size })
                             ?.let { (pkg, list) -> emit(AgentEvent.DeviceTaskDone(pkg, list.toList(), result.finishedSummary)) }
                     }
-                    emit(done)
+                    emit(offerPath(done, pathJournal))
                     return
                 }
             }
             watch = executor.takeWatch()
             reportTimings()
         }
+    }
+
+    /**
+     * GOLOS K86: a done run's path is held in memory ([com.phoneuse.agent.skills.SkillBook.lastPlan]) and the reply gets
+     * one line: «Запомнить этот путь? Скажите: запомни как <фраза>». Nothing is saved without those words.
+     */
+    private fun offerPath(done: AgentEvent.Finished, journal: com.phoneuse.agent.skills.PathJournal?): AgentEvent.Finished {
+        val book = skills ?: return done
+        if (done.status != TaskStatus.COMPLETED) return done
+        val path = journal?.skill() ?: return done
+        // K59: a run that was one whole plan keeps that plan as it is (its words are the model's, typed text and all).
+        if (!journal.onlyPlans) {
+            book.lastPlan = path
+            book.lastFromPath = true
+        }
+        val offer = com.phoneuse.agent.skills.PathJournal.OFFER
+        return done.copy(summary = if (done.summary.isBlank()) offer else done.summary.trimEnd() + "\n" + offer)
     }
 
     /** Adds the user's instructions sent while the run works, as user messages; they count as the user's words. Returns how many. */

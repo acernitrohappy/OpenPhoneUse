@@ -356,6 +356,8 @@ class AgentRunner(
 
     fun stop() {
         job?.cancel()
+        // K86: the Stop button ends a demonstration being recorded too («смотри и запомни»).
+        com.phoneuse.agent.skills.PathDemo.halt()
     }
 
     /** Stops the run and waits until it has ended: its reply, memories and tips are written (or dropped) by then. */
@@ -457,7 +459,10 @@ class AgentRunner(
             val quickOn = QuickRun.allowed(settings.quickCommands.first(), source, suggested, attachments.size, routine != null, forced != null)
             // K85: with no own backend (brain «Мой компьютер» with only GOLOS PC paired) a quick request still needs one to run
             // the loop: then the computer is asked as usual, else «сколько памяти» failed with «модель не настроена».
+            // K86: no brain at all: the user's own words still go through the quick ways, the skills and the saved paths on a
+            // stand-in that is never called (anything that needs a model ends with the honest reason, see AgentLoop's noModel).
             val backend = forced?.backend ?: resolveBackend().let { own -> if (own != null && QuickRun.likely(quickOn, text)) own else pcOrOwn(st, own) }
+                ?: NoModelBackend.stub(quickOn)
             val pcNotice = st.notice
             // Privacy (K08): a cloud provider only with "Allow the cloud model" on, and never for a routine whose
             // prompt quotes a notification or a calendar event. Nothing goes to the model before this is checked.
@@ -702,6 +707,8 @@ class AgentRunner(
                 skills = com.phoneuse.agent.skills.SkillBooks.of(context),
                 // K65: «что на экране», «нажми …», «открой третий» without the model, through this run's executor.
                 eyesFree = eyes,
+                // K86: no model set up: the quick ways still run; the rest ends with why (the stand-in is never called).
+                noModel = if (backend === NoModelBackend) noModelWhy(st, pcNotice) else null,
                 appTips = if (policy.appTips) {
                     // Recorded in every run that keeps tips; shown to the model only on the phone (finding 9).
                     { pkg -> if (policy.tipHints) AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) else null }
@@ -946,7 +953,7 @@ class AgentRunner(
 
     /** K42: the place of a run that reached a model goes on its result, and a cloud run is counted (Settings › Privacy). */
     private suspend fun notePlace(st: RunState, backend: ModelBackend?, refusal: String?, forced: HybridCloud.Offer?) {
-        if (backend == null || refusal != null) return
+        if (backend == null || refusal != null || backend === NoModelBackend) return
         val place = RunPlace.of(backend.mode, backend is PcBackend)
         st.place = place
         // K47: the brain of the task, for the journal; K51: and the engine of the phone's model when it is loaded already.
@@ -1188,6 +1195,9 @@ class AgentRunner(
 
     /** The provider and sign-in the settings choose, or null when it has nothing configured (signed out, no key, no model file). */
     internal suspend fun resolveBackend(): ModelBackend? = settings.chosenBackend(planAuth, LocalModelSource.of(context))
+
+    /** K86: why a run on the stand-in ([NoModelBackend]) cannot go on, asked only when it needs a model. */
+    private fun noModelWhy(st: RunState, pcNotice: String?): suspend () -> String = { notReady(st, pcNotice) }
 
     /**
      * GOLOS K39: why the task got no brain (resolveBackend and GOLOS PC gave nothing), in the run's language. The fix

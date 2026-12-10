@@ -314,6 +314,11 @@ object FuzzyAsk {
     var clock: () -> Long = { System.currentTimeMillis() }
 
     /** Keeps [guess] (a [FuzzyIntent.Level.MEDIUM] one) for the next message. */
+    /** GOLOS K86: keeps [phrase] (the exact words of a saved path, «навык <фраза>») for the next «да». */
+    fun askPhrase(phrase: String) {
+        pending = phrase.takeIf { it.isNotBlank() }?.let { Pending(it, clock()) }
+    }
+
     fun ask(guess: FuzzyIntent.Guess) {
         pending = if (guess.level == FuzzyIntent.Level.MEDIUM && guess.phrase.isNotBlank()) Pending(guess.phrase, clock()) else null
     }

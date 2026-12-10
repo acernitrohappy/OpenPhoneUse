@@ -73,6 +73,10 @@ class PhoneUseAccessibilityService : AccessibilityService() {
             "connect.windows" to { refreshIgnoredWindows() },
         )
         connections.incrementAndGet()
+        // GOLOS K86: a note of the demonstration (a banking app is not recorded) is shown and read by TalkBack.
+        com.phoneuse.agent.skills.PathDemo.onNote = { note ->
+            android.os.Handler(mainLooper).post { Guard.run("path demo note") { android.widget.Toast.makeText(this, note, android.widget.Toast.LENGTH_LONG).show() } }
+        }
     }
 
     /**
@@ -118,6 +122,10 @@ class PhoneUseAccessibilityService : AccessibilityService() {
             }
             // IdleWaiter keeps only the event types that mean the app's screen changed.
             idleWaiter.onEvent(e.packageName, type, e.windowId, e.className)
+        }
+        // GOLOS K86: the owner's demonstration («смотри и запомни»), only while one is being recorded.
+        if (com.phoneuse.agent.skills.PathDemo.recording) {
+            Guard.run("path demo") { PathDemoEvents.of(e, packageName)?.let(com.phoneuse.agent.skills.PathDemo::feed) }
         }
     }
 
@@ -167,6 +175,7 @@ class PhoneUseAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         Guard.run("destroy") { clear() }
+        com.phoneuse.agent.skills.PathDemo.onNote = null
         Guard.run("destroy.scope") { scope.cancel() }
         super.onDestroy()
     }

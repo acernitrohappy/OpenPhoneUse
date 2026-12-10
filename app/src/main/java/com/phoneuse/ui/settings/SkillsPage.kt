@@ -59,8 +59,8 @@ internal fun SkillsPage(onBack: () -> Unit, modifier: Modifier) {
         ) {
             Text(
                 tr(
-                    "A skill is a known path the phone goes through without the model. To keep one, let GOLOS do the task, then say «remember as skill <name>». Sending, calls and payments still ask on a card.",
-                    "스킬은 모델 없이 휴대폰이 따라가는 알려진 경로예요. 저장하려면 작업을 시킨 뒤 «스킬로 기억해 <이름>»이라고 말해 주세요. 보내기, 전화, 결제는 여전히 카드로 물어봐요.",
+                    "A skill is a known path the phone goes through without the model. To keep one, say «watch and learn» and show it by hand, or let GOLOS do the task; then say «remember as <phrase>». Say the phrase to repeat it. Sending, calls and payments still ask on a card.",
+                    "스킬은 모델 없이 휴대폰이 따라가는 알려진 경로예요. 저장하려면 «보고 배워»라고 말하고 직접 보여 주거나 작업을 시킨 뒤 «<문구>로 기억해»라고 말해 주세요. 다시 하려면 그 문구를 말해 주세요. 보내기, 전화, 결제는 여전히 카드로 물어봐요.",
                 ),
                 Modifier.padding(horizontal = 6.dp, vertical = 4.dp), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub,
             )

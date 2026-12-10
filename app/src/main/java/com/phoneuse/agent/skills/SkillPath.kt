@@ -29,11 +29,23 @@ internal class SkillPath(
     private val lookWaitMs: Int = SkillEngine.LOOK_WAIT_MS,
     /** K70: the pause between two likes or reactions (tests pass a recorder). */
     private val pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+    /** K86: a model can take a task whose saved path broke (false: none is set up). */
+    modelReady: Boolean = true,
 ) {
+    /** K86: the owner's paths («смотри и запомни», «запомни как …», a saved path by its phrase). */
+    private val paths = SavedPaths(executor, evidence, book, lookWaitMs, modelReady)
+
+    /** K86: a saved path broke on the way and a model is there: the note for it (null: none did). */
+    val handoff: String? get() = paths.handoff
+
     suspend fun FlowCollector<AgentEvent>.perform(message: String): AgentEvent.Finished? {
+        // K86: the owner's own paths first: their words, and a path by its own phrase.
+        with(paths) { perform(message) }?.let { return it }
+        if (paths.handoff != null) return null
         // K70: likes in Instagram's feed, 🔥 on stories or on named Direct chats: one card for the series, then the code.
         ReactPhrases.parse(message)?.let { ask -> with(FeedReactPath(executor, evidence, lookWaitMs, pause)) { perform(ask) }?.let { return it } }
-        val ask = SkillPhrases.parse(message) ?: return null
+        // K86: a close wording of a saved path, where nothing else reads the message.
+        val ask = SkillPhrases.parse(message) ?: return with(paths) { close(message) }
         // The quick commands keep their own phrases (K43–K56): a built-in path only where none of them applies.
         if (ask.isBuiltin() && (QuickIntent.parse(message).let { it != null && it !is QuickIntent.OpenApp } || QuickIntent.compound(message) != null)) return null
         // K67: a web search, the map around, a reply from a notification, a document read: the system's own ways.
@@ -101,7 +113,8 @@ internal class SkillPath(
         // A built-in path needs its words («найди в настройках …»); by its name alone it has nothing to work with.
         if (skill.builtin) return failed(tr("«$title» is built in: say what to do, for example «find Bluetooth in settings».", "«$title»은(는) 기본 스킬이에요. 무엇을 할지 말해 주세요."))
         if (!has("open_app")) return null
-        return run(skill, emptyMap(), tr("Done: skill «${skill.title}», ${skill.steps.size} steps.", "완료: 스킬 «${skill.title}», ${skill.steps.size}단계."))
+        // K86: the owner's saved path (a demonstration or a run's) checks every step and says where it broke.
+        return with(paths) { runSaved(skill, null) }
     }
 
     // ---- the built-in paths ------------------------------------------------------------------------------------------

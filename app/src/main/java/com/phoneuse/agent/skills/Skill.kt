@@ -111,8 +111,21 @@ sealed interface SkillStep {
 
     data class OpenApp(val app: String, override val expect: Expect? = null) : SkillStep
 
-    /** Taps the element [find]; [optional]: not there is not a failure (a dialog that may or may not come up). */
-    data class Tap(val find: Selector, val optional: Boolean = false, override val expect: Expect? = null) : SkillStep
+    /**
+     * Taps the element [find]; [optional]: not there is not a failure (a dialog that may or may not come up). K86 [x], [y]:
+     * a point, only for a recorded touch on an element with no text, description or id ([find] then empty); a step
+     * with words is always found by them.
+     */
+    data class Tap(
+        val find: Selector,
+        val optional: Boolean = false,
+        override val expect: Expect? = null,
+        val x: Int? = null,
+        val y: Int? = null,
+    ) : SkillStep {
+        /** K86: a bare point (no words to find the element by). */
+        val byPoint: Boolean get() = find.empty && find.role == Selector.Role.ANY && x != null && y != null
+    }
 
     /**
      * Types [text] into the field [find] (any text field when it says nothing); [submit] presses Enter after it.
@@ -147,6 +160,9 @@ object SkillJson {
     /** Steps a plan or a skill may have (K59: a longer chain is a task for the model's own steps). */
     const val MAX_STEPS = 12
 
+    /** K86: steps a path the owner kept may have (a recorded one is longer than a model's plan). */
+    const val MAX_PATH_STEPS = 30
+
     /** Scrolls a scroll_until may take. */
     const val MAX_SCROLLS = 8
 
@@ -155,7 +171,7 @@ object SkillJson {
     fun slug(title: String): String = title.trim().lowercase().replace('ё', 'е').replace(Regex("[^\\p{L}\\p{N}]+"), "_").trim('_')
 
     /** A plan or a skill from [element] (an object, or a JSON string of one); throws [Bad] with the reason. */
-    fun parse(element: JsonElement?, title: String? = null, builtin: Boolean = false): Skill {
+    fun parse(element: JsonElement?, title: String? = null, builtin: Boolean = false, maxSteps: Int = MAX_STEPS, points: Boolean = false): Skill {
         val o = when {
             element is JsonObject -> element
             element is JsonPrimitive && element.isString -> try {
@@ -167,20 +183,26 @@ object SkillJson {
         } ?: throw Bad("the plan must be a JSON object with \"steps\"")
         val raw = o["steps"] as? JsonArray ?: throw Bad("\"steps\" must be a list")
         if (raw.isEmpty()) throw Bad("\"steps\" is empty")
-        if (raw.size > MAX_STEPS) throw Bad("at most $MAX_STEPS steps (got ${raw.size}); plan the first part only")
-        val steps = raw.mapIndexed { i, e -> step(e as? JsonObject ?: throw Bad("step ${i + 1} is not an object"), i + 1) }
+        if (raw.size > maxSteps) throw Bad("at most $maxSteps steps (got ${raw.size}); plan the first part only")
+        val steps = raw.mapIndexed { i, e -> step(e as? JsonObject ?: throw Bad("step ${i + 1} is not an object"), i + 1, points) }
         val name = title ?: str(o, "title") ?: ""
         val params = (o["params"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
         return Skill(name, steps, params, builtin)
     }
 
-    private fun step(o: JsonObject, n: Int): SkillStep {
+    /** [points]: a bare point may stand for a tap's element (K86: only in a path the owner kept, never in a model's plan). */
+    private fun step(o: JsonObject, n: Int, points: Boolean): SkillStep {
         val kind = (str(o, "do") ?: str(o, "op") ?: str(o, "action") ?: throw Bad("step $n has no \"do\""))
             .lowercase().replace('-', '_')
         val expect = (o["expect"] as? JsonObject)?.let(::expect)
         return when (kind) {
             "open_app", "open" -> SkillStep.OpenApp(str(o, "app") ?: str(o, "name") ?: str(o, "package") ?: throw Bad("step $n: open_app needs \"app\""), expect)
-            "tap", "find_tap", "click" -> SkillStep.Tap(selector(o["find"] ?: o["target"]) ?: throw Bad("step $n: tap needs \"find\""), bool(o, "optional") == true, expect)
+            "tap", "find_tap", "click" -> {
+                val x = (o["x"] as? JsonPrimitive)?.intOrNull
+                val y = (o["y"] as? JsonPrimitive)?.intOrNull
+                val find = selector(o["find"] ?: o["target"]) ?: if (points && x != null && y != null) Selector() else throw Bad("step $n: tap needs \"find\"")
+                SkillStep.Tap(find, bool(o, "optional") == true, expect, x.takeIf { points }, y.takeIf { points })
+            }
             "type", "type_text" -> SkillStep.Type(
                 selector(o["find"] ?: o["field"]) ?: Selector(role = Selector.Role.FIELD),
                 str(o, "text") ?: throw Bad("step $n: type needs \"text\""),
@@ -241,7 +263,10 @@ object SkillJson {
     fun encode(step: SkillStep): JsonObject = buildJsonObject {
         when (step) {
             is SkillStep.OpenApp -> { put("do", "open_app"); put("app", step.app) }
-            is SkillStep.Tap -> { put("do", "tap"); put("find", encode(step.find)); if (step.optional) put("optional", true) }
+            is SkillStep.Tap -> {
+                put("do", "tap"); put("find", encode(step.find)); if (step.optional) put("optional", true)
+                if (step.x != null && step.y != null) { put("x", step.x); put("y", step.y) }
+            }
             is SkillStep.Type -> {
                 put("do", "type"); put("find", encode(step.find)); put("text", step.text)
                 if (step.submit) put("submit", true)

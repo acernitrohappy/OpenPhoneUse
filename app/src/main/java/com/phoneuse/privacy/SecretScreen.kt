@@ -21,6 +21,12 @@ object SecretScreen {
             """|(?<!\d|\d[.,])\d{4,8}(?!\d|[.,]\d)[^\d\n]{0,25}(?<![a-zа-яё])(?:код|code|código|otp)(?![a-zа-яё]))""",
     )
 
+    /** GOLOS K86: whether a field so named ([names]: its hint, description, id or text) is a password's, PIN's or code's. */
+    fun secretField(vararg names: String?): Boolean = names.any { it != null && SECRET_FIELD.containsMatchIn(it) }
+
+    /** GOLOS K86: whether [text] reads as a one-time code («Код: 123456»). */
+    fun code(text: String): Boolean = ONE_TIME_CODE.containsMatchIn(text)
+
     fun shows(screen: CompressedScreen): Boolean {
         for (n in screen.elements.values) {
             if (n.password) return true
