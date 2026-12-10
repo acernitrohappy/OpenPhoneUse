@@ -537,7 +537,7 @@ object PathDemo {
         return p == OWN || p in SYSTEM || HOME_WORDS.any { it in p }
     }
 
-    private const val OWN = "com.golosai.app"
+    private const val OWN = com.phoneuse.BuildConfig.APPLICATION_ID
     private val SYSTEM = setOf("com.android.systemui", "android", "com.google.android.googlequicksearchbox")
     private val HOME_WORDS = listOf("launcher", "com.miui.home", "inputmethod", "keyboard", "honeyboard", "swiftkey", "gboard")
 
