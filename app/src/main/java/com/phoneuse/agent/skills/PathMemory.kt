@@ -534,7 +534,7 @@ object PathDemo {
     /** GOLOS's own app, the home screen, the system bar and the keyboard: not part of a path. */
     private fun ignored(pkg: String): Boolean {
         val p = pkg.lowercase()
-        return p == OWN || p.startsWith("com.phoneuse") || p in SYSTEM || HOME_WORDS.any { it in p }
+        return p == OWN || p in SYSTEM || HOME_WORDS.any { it in p }
     }
 
     private const val OWN = "com.golosai.app"
