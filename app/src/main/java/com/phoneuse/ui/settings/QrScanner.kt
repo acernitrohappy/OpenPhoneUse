@@ -99,7 +99,7 @@ internal fun QrScanner(accept: (String) -> Boolean, onResult: (String) -> Unit, 
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            tr("Point the camera at the QR code in the GOLOS PC window or page.", "GOLOS PC 창이나 페이지의 QR 코드에 카메라를 맞추세요."),
+            tr("Point the camera at the QR code in the Lucirion Voice PC window or page.", "Lucirion Voice PC 창이나 페이지의 QR 코드에 카메라를 맞추세요."),
             fontSize = 13.sp, color = c.textSub,
         )
         Box(Modifier.fillMaxWidth().aspectRatio(aspect).clip(RoundedCornerShape(14.dp)).background(Color.Black)) {

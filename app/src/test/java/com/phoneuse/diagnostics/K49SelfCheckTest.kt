@@ -167,7 +167,7 @@ class K49SelfCheckTest {
     @Test
     fun zeroElementsReasonInRussian() {
         Lang.current = AppLanguage.RUSSIAN
-        assertEquals("ГОЛОС не видит экран Telegram (возможно, открыт в окне «Связи с телефоном»)", TelegramDryRun.NOT_SEEN)
+        assertEquals("Lucirion Voice не видит экран Telegram (возможно, открыт в окне «Связи с телефоном»)", TelegramDryRun.NOT_SEEN)
     }
 
     @Test

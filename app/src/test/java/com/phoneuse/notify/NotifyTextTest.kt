@@ -68,8 +68,8 @@ class NotifyTextTest {
 
     @Test
     fun titleFallsBackAndDropsMarks() {
-        assertEquals("GOLOS", NotifyText.title(null, "GOLOS"))
-        assertEquals("GOLOS", NotifyText.title("  ", "GOLOS"))
+        assertEquals("Lucirion Voice", NotifyText.title(null, "Lucirion Voice"))
+        assertEquals("Lucirion Voice", NotifyText.title("  ", "Lucirion Voice"))
         assertEquals("택배 조회", NotifyText.title("**택배 조회**", "x"))
         assertEquals(NotifyText.TITLE_CHARS, NotifyText.title("가".repeat(80), "x").length)
     }

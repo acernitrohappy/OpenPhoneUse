@@ -206,7 +206,7 @@ def strip_images(req):
 
 
 def cloud_refusal(model):
-    return (f"GOLOS PC: модель «{model}» — облачная (её выполняет не этот компьютер, а ollama.com). "
+    return (f"Lucirion Voice PC: модель «{model}» — облачная (её выполняет не этот компьютер, а ollama.com). "
             "Мост не отправляет данные телефона в облако. Выберите локальную модель (например, ollama pull qwen2.5:7b) "
             "или, если вы осознанно этого хотите, запустите мост с флагом --allow-cloud-models.")
 
@@ -743,7 +743,7 @@ def pair_page(link, addresses, port, made=None):
 <html lang="ru"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
-<title>ГОЛОС ПК — спаривание</title>
+<title>Lucirion Voice PC — спаривание</title>
 <style>
 body{{font-family:Segoe UI,Arial,sans-serif;background:#f4f4f4;color:#111;margin:0;padding:24px;text-align:center}}
 .card{{background:#fff;max-width:560px;margin:0 auto;padding:24px;border-radius:16px;box-shadow:0 2px 12px #0002}}
@@ -751,21 +751,21 @@ body{{font-family:Segoe UI,Arial,sans-serif;background:#f4f4f4;color:#111;margin
 code{{display:block;word-break:break-all;background:#eee;padding:10px;border-radius:8px;font-size:13px;text-align:left}}
 button{{font-size:16px;padding:10px 18px;margin:8px;border-radius:10px;border:1px solid #888;background:#fff;cursor:pointer}}
 </style></head><body><div class="card" id="card">
-<h1>ГОЛОС ПК</h1>
-<p>На телефоне: ГОЛОС → Настройки → AI → «Мой компьютер» → <b>Сканировать QR</b>.</p>
+<h1>Lucirion Voice PC</h1>
+<p>На телефоне: Lucirion Voice → Настройки → AI → «Мой компьютер» → <b>Сканировать QR</b>.</p>
 <div class="qr">{qr_svg(qr_encode(link, "M"))}</div>
 <p>Адрес компьютера: {_html(shown)}</p>
 <p class="warn">Никому не показывайте этот QR-код и ссылку: в них код спаривания.<br>
 Страница удалится сама после спаривания или через 10 минут.</p>
 <details><summary>Без камеры: ссылка для телефона</summary>
 <p>Перешлите её себе (например, в «Избранное» Telegram) и нажмите на телефоне,
-или вставьте в ГОЛОС → «Мой компьютер» → «Вставить строку спаривания».</p>
+или вставьте в Lucirion Voice → «Мой компьютер» → «Вставить строку спаривания».</p>
 <code id="link">{_html(link)}</code>
 <button id="copy" type="button">Копировать ссылку</button></details>
 </div>
 <script>
 var until={until};
-function gone(){{document.getElementById("card").innerHTML="<h1>ГОЛОС ПК</h1><p>Срок QR-кода истёк. Новый: <b>golos-pc.bat qr</b></p>";}}
+function gone(){{document.getElementById("card").innerHTML="<h1>Lucirion Voice PC</h1><p>Срок QR-кода истёк. Новый: <b>golos-pc.bat qr</b></p>";}}
 if(Date.now()>until){{gone();}}else{{setTimeout(gone,until-Date.now());}}
 var b=document.getElementById("copy");
 if(b){{b.onclick=function(){{var t=document.getElementById("link").textContent;
@@ -979,7 +979,7 @@ class Handler(BaseHTTPRequestHandler):
         self._body = None
         ip = self.client_address[0]
         if not allowed_client(ip):
-            return self.reply(403, {"error": "only the home network may use GOLOS PC"})
+            return self.reply(403, {"error": "only the home network may use Lucirion Voice PC"})
         path = urlsplit(self.path).path
         try:
             self.body()
@@ -1145,14 +1145,14 @@ def cmd_init(d, args):
             save_config(d, cfg)
         if not os.path.isfile(cert_files(d)[0]):
             make_certificate(d)
-        print("GOLOS PC: already set up" + (" (settings updated)" if changed else ""))
+        print("Lucirion Voice PC: already set up" + (" (settings updated)" if changed else ""))
         return 0
     os.makedirs(d, exist_ok=True)
     remove_pair_page(d)
     cfg = {"code": new_code(), "port": args.port or DEFAULT_PORT, "model": args.model or DEFAULT_MODEL, "ollama": DEFAULT_OLLAMA}
     save_config(d, cfg)
     make_certificate(d)
-    print("GOLOS PC: code and certificate created in " + d)
+    print("Lucirion Voice PC: code and certificate created in " + d)
     return 0
 
 
@@ -1163,18 +1163,18 @@ def cmd_new_code(d, _args):
     cfg["code"] = new_code()
     save_config(d, cfg)
     remove_pair_page(d)  # K79: the old page carries the old code
-    print("GOLOS PC: new pairing code. Pair the phone again.")
+    print("Lucirion Voice PC: new pairing code. Pair the phone again.")
     return cmd_show(d, _args)
 
 
 def not_set_up(d):
-    print(f"GOLOS PC is not set up ({d}): run  golos_bridge.py init", file=sys.stderr)
+    print(f"Lucirion Voice PC is not set up ({d}): run  golos_bridge.py init", file=sys.stderr)
     return 2
 
 
 def pairing_text(cfg, addresses):
     port = cfg["port"]
-    lines = ["", "=" * 58, "  ГОЛОС ПК — данные для телефона", "  (ГОЛОС → Настройки → AI → Мой компьютер)", "=" * 58]
+    lines = ["", "=" * 58, "  Lucirion Voice PC — данные для телефона", "  (Lucirion Voice → Настройки → AI → Мой компьютер)", "=" * 58]
     if addresses:
         for ip in addresses:
             lines.append(f"  Адрес компьютера:  {ip}:{port}")
@@ -1204,7 +1204,7 @@ def cmd_show(d, args):
 def qr_block(cfg, d, addresses):
     """The pairing QR for the console, with its warning."""
     link = pair_link(addresses, cfg["port"], cfg["code"], cert_fingerprint(d))
-    return "\n".join(["", "  QR-код для телефона (ГОЛОС → «Мой компьютер» → «Сканировать QR»):", "",
+    return "\n".join(["", "  QR-код для телефона (Lucirion Voice → «Мой компьютер» → «Сканировать QR»):", "",
                       qr_text(qr_encode(link, "M")), "",
                       "  Никому не показывайте этот QR-код: в нём код спаривания.",
                       "  Не читается с экрана? golos-pc.bat qr — тот же QR в браузере.", ""])
@@ -1229,13 +1229,13 @@ def cmd_qr(d, args):
         return not_set_up(d)
     addresses = lan_addresses()
     if not addresses:
-        print("GOLOS PC: адрес компьютера не найден — подключите компьютер к Wi-Fi.", file=sys.stderr)
+        print("Lucirion Voice PC: адрес компьютера не найден — подключите компьютер к Wi-Fi.", file=sys.stderr)
     link = pair_link(addresses, cfg["port"], cfg["code"], cert_fingerprint(d))
     if not args.no_console:
         print(qr_block(cfg, d, addresses))
     path = write_pair_page(d, link, addresses, cfg["port"])
     print(f"  Страница с QR-кодом: {path}")
-    print("  Она удалится сама после спаривания или через 10 минут (пока открыто окно ГОЛОС ПК).", flush=True)
+    print("  Она удалится сама после спаривания или через 10 минут (пока открыто окно Lucirion Voice PC).", flush=True)
     if not args.no_open and not open_page(path):
         print("  Откройте её в браузере вручную.")
     return 0
@@ -1276,7 +1276,7 @@ def cmd_serve(d, args):
                 print("  ВНИМАНИЕ: облачные модели Ollama разрешены (--allow-cloud-models): данные телефона могут уйти на ollama.com.")
         except (OSError, ValueError, http.client.HTTPException):
             print("  ВНИМАНИЕ: Ollama не отвечает на 127.0.0.1:11434 — запустите Ollama.")
-        print(f"  Мост слушает {bind}:{port}. Не закрывайте это окно, пока пользуетесь ГОЛОС ПК.\n", flush=True)
+        print(f"  Мост слушает {bind}:{port}. Не закрывайте это окно, пока пользуетесь Lucirion Voice PC.\n", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -1288,7 +1288,7 @@ def cmd_serve(d, args):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="GOLOS PC bridge: the phone's paired gate to Ollama on this computer")
+    p = argparse.ArgumentParser(description="Lucirion Voice PC bridge: the phone's paired gate to Ollama on this computer")
     p.add_argument("--config-dir", default=None)
     sub = p.add_subparsers(dest="cmd")
     i = sub.add_parser("init")
@@ -1315,7 +1315,7 @@ def main(argv=None):
     try:
         return {"init": cmd_init, "show": cmd_show, "serve": cmd_serve, "new-code": cmd_new_code, "qr": cmd_qr}[cmd](d, args)
     except ValueError as e:
-        print(f"GOLOS PC: {e}", file=sys.stderr)
+        print(f"Lucirion Voice PC: {e}", file=sys.stderr)
         return 3
 
 

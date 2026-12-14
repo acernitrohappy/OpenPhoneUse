@@ -180,7 +180,7 @@ class CompactSafetyTest {
     @Test fun theCompactPromptSendsTheShortRulesAndTheSelectedTools() = runTest {
         val r = run(PromptStyle.COMPACT, chat, emptyList(), task = "Поставь будильник на 7:00")
         val sent = r.model.instructions.first()
-        assertTrue(sent, sent.startsWith("You are GOLOS"))
+        assertTrue(sent, sent.startsWith("You are Lucirion Voice"))
         val names = r.model.tools.first().map { it.name }
         assertEquals(CompactPrompt.select("Поставь будильник на 7:00", ToolExecutor(FakeDeviceController(listOf(chat)), FakeUserGate()).specs.map { it.name }), names)
         assertTrue(CompactPrompt.size(sent, r.model.tools.first()) <= CompactPrompt.MAX_CHARS)

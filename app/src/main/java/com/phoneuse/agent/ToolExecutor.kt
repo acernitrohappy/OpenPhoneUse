@@ -1391,14 +1391,14 @@ class ToolExecutor(
         private const val CAPTURE_FAILED = "Screen capture failed. Call get_screen to check again before acting."
 
         /** GOLOS K54: the «app:» line of GOLOS's own screen (see [OWN_APP]). */
-        const val OWN_APP_NAME = "GOLOS (this assistant itself)"
+        const val OWN_APP_NAME = "Lucirion Voice (this assistant itself)"
 
         /**
          * GOLOS K54 (D8): what the model gets when GOLOS's own chat is in front, in place of a screen it cannot read
          * (the tool protocol is English, like every other result).
          */
         const val OWN_APP =
-            "OWN APP: GOLOS (ГОЛОС), your own app, is on the screen; its screen is hidden from you and reading it again " +
+            "OWN APP: Lucirion Voice, your own app, is on the screen; its screen is hidden from you and reading it again " +
                 "shows nothing new. To do the task in another app, call open_app with that app's name now. Do not call " +
                 "get_screen again before that."
 
@@ -1407,7 +1407,7 @@ class ToolExecutor(
          * told (localized), and how the model goes on.
          */
         fun bankNotice(): String =
-            "BANK APP: " + BankAppPolicy.userMessage() + "\nThis is a banking or payment app, so GOLOS does not " +
+            "BANK APP: " + BankAppPolicy.userMessage() + "\nThis is a banking or payment app, so Lucirion Voice does not " +
                 "operate it: its screen is not read and taps, typing, swipes and scrolling in it are refused. Opening " +
                 "apps and links still works. Do not try other ways in. Finish now: tell the user the line above, and " +
                 "give them whatever else they asked for that you could do."

@@ -9,7 +9,7 @@ name: "K36 снимки - мастер (7 шагов), главный экран
     clearState: true
     stopApp: true
 - extendedWaitUntil:
-    visible: "Настроим ГОЛОС"
+    visible: "Настроим Lucirion Voice"
     timeout: 30000
 - extendedWaitUntil:
     visible: "Шаг 1 из 7"
@@ -97,7 +97,7 @@ name: "K36 снимки - мастер (7 шагов), главный экран
 - scroll
 - takeScreenshot: nastroyki-6
 - scrollUntilVisible:
-    element: "Мозг \\(где думает ГОЛОС\\)"
+    element: "Мозг \\(где думает Lucirion Voice\\)"
     direction: UP
     timeout: 30000
 - tapOn: "Настройки облака"

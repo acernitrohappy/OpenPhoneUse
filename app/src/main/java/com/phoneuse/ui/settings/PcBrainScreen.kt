@@ -146,10 +146,10 @@ fun PcBrainScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         ) {
             Text(
                 tr(
-                    "A computer with a graphics card thinks much faster than the phone. Install GOLOS PC on it (golos-pc.bat), " +
+                    "A computer with a graphics card thinks much faster than the phone. Install Lucirion Voice PC on it (golos-pc.bat), " +
                         "then type the address and the code its window shows. It works only on your home Wi-Fi; " +
                         "without the computer the phone's model does the work.",
-                    "그래픽카드가 있는 컴퓨터는 휴대폰보다 훨씬 빨리 생각해요. 컴퓨터에 GOLOS PC(golos-pc.bat)를 설치하고 " +
+                    "그래픽카드가 있는 컴퓨터는 휴대폰보다 훨씬 빨리 생각해요. 컴퓨터에 Lucirion Voice PC(golos-pc.bat)를 설치하고 " +
                         "창에 나온 주소와 코드를 입력하세요. 집 Wi-Fi에서만 작동하고, 컴퓨터가 없으면 휴대폰 모델이 일해요.",
                 ),
                 fontSize = 13.sp, lineHeight = 19.5.sp, color = c.textSub,

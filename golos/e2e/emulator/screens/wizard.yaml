@@ -8,5 +8,5 @@ name: "Экран - мастер первого запуска"
     clearState: true
     stopApp: true
 - extendedWaitUntil:
-    visible: "Настроим ГОЛОС"
+    visible: "Настроим Lucirion Voice"
     timeout: 30000

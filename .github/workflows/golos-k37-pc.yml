@@ -74,7 +74,7 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File pc\install-golos-pc.ps1 -Unattended -SkipOllama -NoPull -NoFirewall
           if ($LASTEXITCODE -ne 0) { throw "installer exit $LASTEXITCODE" }
           $desktop = [Environment]::GetFolderPath("Desktop")
-          $lnk = Join-Path $desktop "ГОЛОС ПК.lnk"
+          $lnk = Join-Path $desktop "Lucirion Voice PC.lnk"  # K87: the shortcut's new name
           Get-ChildItem $desktop -Filter *.lnk | ForEach-Object { "desktop: $($_.Name)" }
           if (-not (Test-Path $lnk)) { throw "no desktop shortcut $lnk" }
           # WScript.Shell reads only paths in the system code page (en-US here): read a copy under an ASCII name.

@@ -64,7 +64,7 @@ internal class RunPlan(
         val before = if (doneList.isEmpty()) "No step before it." else "Done before it:\n$doneList"
         val next = when {
             out.why == SkillEngine.Why.CANCELLED -> "CANCELLED by user. Do not retry: finish and say so."
-            out.why == SkillEngine.Why.BANK -> "This is a banking app: GOLOS does not operate it. Finish and tell the user."
+            out.why == SkillEngine.Why.BANK -> "This is a banking app: Lucirion Voice does not operate it. Finish and tell the user."
             failed >= MAX_FAILED -> "Go on with single steps from the screen below (run_plan is off for this task now)."
             else -> "Plan again from the screen below with one more run_plan, or go on with single steps."
         }

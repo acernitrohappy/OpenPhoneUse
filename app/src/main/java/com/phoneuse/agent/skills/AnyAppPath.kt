@@ -112,7 +112,7 @@ internal class AnyAppPath(
         val read = tool(READ, JsonObject(emptyMap()), tr("Read the notifications", "알림 읽기"))
         val out = read.output.trim()
         if (out.startsWith("권한 필요") || read.card != null) {
-            return failed(tr("GOLOS cannot read notifications yet. Allow it on the card below and ask again.", "아직 알림을 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+            return failed(tr("Lucirion Voice cannot read notifications yet. Allow it on the card below and ask again.", "아직 알림을 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
         }
         val root = try {
             Json.parseToJsonElement(out) as? JsonObject

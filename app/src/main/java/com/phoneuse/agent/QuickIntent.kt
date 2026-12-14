@@ -266,7 +266,7 @@ internal object QuickParser {
     }
 
     private val LEAD = re(
-        "^(?:слушай|послушай|скажи|подскажи|ну|окей|ок|эй|голос|алло|пожалуйста|будь\\s+добр[аы]?|будь\\s+любез[ен][а]?|" +
+        "^(?:слушай|послушай|скажи|подскажи|ну|окей|ок|эй|голос|(?:люцирион|лусирион|lucirion)(?:\\s+(?:войс|voice))?|алло|пожалуйста|будь\\s+добр[аы]?|будь\\s+любез[ен][а]?|" +
             "можешь|можно|ты\\s+можешь|давай|please|hey|ok|okay|can\\s+you|could\\s+you|would\\s+you)(?:\\s+|\\s*,\\s*)",
     )
     private val POLITE = re("$B(?:пожалуйста|плиз|please)$E")
@@ -637,7 +637,7 @@ internal object QuickParser {
     private const val SELF_OBJECT =
         "(?:слово|текст|сообщение|заметку|запись|фразу|напоминание|the\\s+word|the\\s+text|a\\s+note|note|a\\s+message|message|word)"
 
-    private val SELF_LEAD = re("^(?:(?:слушай|послушай|ну|окей|ок|голос|пожалуйста|давай|please|hey|ok|okay)[\\s,]+)*")
+    private val SELF_LEAD = re("^(?:(?:слушай|послушай|ну|окей|ок|голос|(?:люцирион|лусирион|lucirion)(?:\\s+(?:войс|voice))?|пожалуйста|давай|please|hey|ok|okay)[\\s,]+)*")
 
     /**
      * K50: one word of the head, in any order: the verb (1), the recipient (2), Telegram (3), «слово» / «текст» (4), a

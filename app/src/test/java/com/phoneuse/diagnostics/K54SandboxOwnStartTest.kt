@@ -76,7 +76,7 @@ class K54SandboxOwnStartTest {
     @Test fun theReportSaysTheModelOpenedTheAppAndReachedTheAnswer() {
         val r = ModelSandbox.ownStartResult(outcome("Версия Android 14", null), 5000, ModelSandbox.OwnStart(opened = true, reads = 1))
         assertEquals(CheckMark.OK, r.mark)
-        assertTrue(r.lines.first().text.contains("GOLOS's own screen"))
+        assertTrue(r.lines.first().text.contains("Lucirion Voice's own screen"))
         assertTrue(r.lines.any { it.mark == CheckMark.OK && it.text.contains("open_app") && it.text.contains("1 reads") })
         assertTrue(r.lines.none { it.text.contains("loop guard") })
     }
@@ -101,7 +101,7 @@ class K54SandboxOwnStartTest {
         assertEquals(10_000, both.ms)
         assertEquals(CheckMark.WARN, both.mark)
         assertEquals(main.lines, both.lines.take(main.lines.size))
-        assertTrue(both.lines[main.lines.size].text.contains("from GOLOS's screen"))
+        assertTrue(both.lines[main.lines.size].text.contains("from Lucirion Voice's screen"))
         assertEquals(own.lines, both.lines.drop(main.lines.size + 1))
     }
 

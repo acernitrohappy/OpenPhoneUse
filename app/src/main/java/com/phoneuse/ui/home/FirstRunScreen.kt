@@ -96,7 +96,7 @@ import kotlinx.coroutines.withContext
 
 /** The words of the setup screen that the e2e flows and TalkBack find it by. */
 object FirstRunText {
-    val TITLE: String get() = tr("Let's set up GOLOS", "GOLOS를 설정해요")
+    val TITLE: String get() = tr("Let's set up Lucirion Voice", "Lucirion Voice를 설정해요")
     val SKIP: String get() = tr("Skip setup", "설정 건너뛰기")
     val NEXT: String get() = tr("Next", "다음")
     val BACK: String get() = tr("Back", "뒤로")
@@ -314,7 +314,7 @@ private fun LanguageStep() {
     val c = pu
     val context = LocalContext.current
     var chosen by remember { mutableStateOf(AppLanguageChoice.current(context)) }
-    Body(tr("GOLOS speaks and listens in the language you choose. Russian is the main one.", "GOLOS는 고른 언어로 말하고 들어요. 기본은 러시아어예요."))
+    Body(tr("Lucirion Voice speaks and listens in the language you choose. Russian is the main one.", "Lucirion Voice는 고른 언어로 말하고 들어요. 기본은 러시아어예요."))
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.fillMaxWidth().clip(shape).background(c.surface).border(1.dp, c.line, shape)) {
         for ((language, label) in AppLanguageChoice.OPTIONS) {
@@ -352,13 +352,13 @@ private fun ModelStep(facts: SetupFacts, onOpen: () -> Unit, onUsePhone: () -> U
             FirstRun.modelAdvice(profile.ramGb, pick?.title, pick?.sizeBytes?.let(ModelSizes::format))
         }.getOrDefault("")
     }
-    Body(tr("GOLOS thinks with a language model. On the phone nothing leaves it: no account, no internet after the download.", "GOLOS는 언어 모델로 생각해요. 휴대폰에서는 아무것도 밖으로 나가지 않아요. 계정도, 다운로드 후 인터넷도 필요 없어요."))
+    Body(tr("Lucirion Voice thinks with a language model. On the phone nothing leaves it: no account, no internet after the download.", "Lucirion Voice는 언어 모델로 생각해요. 휴대폰에서는 아무것도 밖으로 나가지 않아요. 계정도, 다운로드 후 인터넷도 필요 없어요."))
     if (advice.isNotEmpty()) Body(advice)
     StatusLine(
         FirstRun.done(SetupStep.MODEL, facts),
         when {
-            facts.modelInstalled && facts.brainIsPhone -> tr("the model is on the phone and GOLOS thinks with it", "모델이 휴대폰에 있고 GOLOS가 그것으로 생각해요")
-            facts.modelInstalled -> tr("the model is on the phone, but GOLOS thinks elsewhere", "모델은 휴대폰에 있지만 GOLOS가 다른 곳에서 생각해요")
+            facts.modelInstalled && facts.brainIsPhone -> tr("the model is on the phone and Lucirion Voice thinks with it", "모델이 휴대폰에 있고 Lucirion Voice가 그것으로 생각해요")
+            facts.modelInstalled -> tr("the model is on the phone, but Lucirion Voice thinks elsewhere", "모델은 휴대폰에 있지만 Lucirion Voice가 다른 곳에서 생각해요")
             else -> tr("no model on the phone yet", "아직 휴대폰에 모델이 없어요")
         },
     )
@@ -374,9 +374,9 @@ private fun VoiceStep(facts: SetupFacts, onOpen: () -> Unit) {
     val context = LocalContext.current
     // GOLOS K41: on phones with 8 GB or more, GigaAM is suggested too (accurate second pass after Vosk).
     val ramGb = remember { runCatching { DeviceProfile.read(context).ramGb }.getOrDefault(0) }
-    Body(tr("To understand speech without the internet, GOLOS needs a voice model: Vosk small-ru, 24 MB. Download it in the model manager under Speech recognition.", "인터넷 없이 말을 알아들으려면 음성 모델이 필요해요: Vosk small-ru, 24 MB. 모델 관리의 음성 인식에서 내려받으세요."))
+    Body(tr("To understand speech without the internet, Lucirion Voice needs a voice model: Vosk small-ru, 24 MB. Download it in the model manager under Speech recognition.", "인터넷 없이 말을 알아들으려면 음성 모델이 필요해요: Vosk small-ru, 24 MB. 모델 관리의 음성 인식에서 내려받으세요."))
     FirstRun.accurateSpeechAdvice(ramGb, ModelCatalog.STT_GIGAAM_RU.sizeBytes?.let(ModelSizes::format))?.let { Body(it) }
-    StatusLine(facts.voiceLocal, if (facts.voiceLocal) tr("GOLOS understands speech on the phone", "GOLOS가 휴대폰에서 말을 알아들어요") else tr("no voice model yet", "아직 음성 모델이 없어요"))
+    StatusLine(facts.voiceLocal, if (facts.voiceLocal) tr("Lucirion Voice understands speech on the phone", "Lucirion Voice가 휴대폰에서 말을 알아들어요") else tr("no voice model yet", "아직 음성 모델이 없어요"))
     OpenButton(onOpen)
 }
 
@@ -384,14 +384,14 @@ private fun VoiceStep(facts: SetupFacts, onOpen: () -> Unit) {
 private fun AccessibilityStep(facts: SetupFacts) {
     val context = LocalContext.current
     val skin = remember { FirstRun.skin(Build.MANUFACTURER.orEmpty(), Build.BRAND.orEmpty()) }
-    Body(tr("Through this service GOLOS sees the screen and taps for you. In the list open Downloaded apps › GOLOS and turn it on.", "이 서비스로 GOLOS가 화면을 보고 대신 눌러요. 목록에서 설치된 앱 › GOLOS를 열고 켜 주세요."))
+    Body(tr("Through this service Lucirion Voice sees the screen and taps for you. In the list open Downloaded apps › Lucirion Voice and turn it on.", "이 서비스로 Lucirion Voice가 화면을 보고 대신 눌러요. 목록에서 설치된 앱 › Lucirion Voice를 열고 켜 주세요."))
     StatusLine(facts.accessibility, if (facts.accessibility) tr("the service is on", "서비스가 켜져 있어요") else tr("the service is off", "서비스가 꺼져 있어요"))
     OpenButton({ Permissions.open(context, PermissionKey.ACCESSIBILITY) })
     if (!facts.accessibility) {
         Hint(FirstRun.restrictedHint(skin))
-        OpenButton({ openAppInfo(context) }, tr("Open GOLOS app info", "GOLOS 앱 정보 열기"), ButtonKind.OUTLINE)
+        OpenButton({ openAppInfo(context) }, tr("Open Lucirion Voice app info", "Lucirion Voice 앱 정보 열기"), ButtonKind.OUTLINE)
     }
-    StatusLine(facts.battery, if (facts.battery) tr("battery: unrestricted", "배터리: 제한 없음") else tr("battery: GOLOS may be stopped in the background", "배터리: 백그라운드에서 멈출 수 있어요"))
+    StatusLine(facts.battery, if (facts.battery) tr("battery: unrestricted", "배터리: 제한 없음") else tr("battery: Lucirion Voice may be stopped in the background", "배터리: 백그라운드에서 멈출 수 있어요"))
     if (!facts.battery) {
         Hint(FirstRun.batteryHint(skin))
         OpenButton({ Permissions.open(context, PermissionKey.BATTERY) }, tr("Battery: no restrictions", "배터리: 제한 없음"), ButtonKind.OUTLINE)
@@ -408,7 +408,7 @@ private fun NotificationsStep(facts: SetupFacts, reread: () -> Unit) {
         reread()
     }
     // GOLOS K44: two separate permissions, two statuses. 1) Showing notifications.
-    Body(tr("GOLOS tells you the result even when it is closed, and shows Stop while it works in another app.", "GOLOS를 닫아도 결과를 알려 주고, 다른 앱에서 작업하는 동안 중단 버튼을 보여 줘요."))
+    Body(tr("Lucirion Voice tells you the result even when it is closed, and shows Stop while it works in another app.", "Lucirion Voice를 닫아도 결과를 알려 주고, 다른 앱에서 작업하는 동안 중단 버튼을 보여 줘요."))
     StatusLine(status.showing, FirstRun.showingLine(status.showing))
     OpenButton(
         {
@@ -422,7 +422,7 @@ private fun NotificationsStep(facts: SetupFacts, reread: () -> Unit) {
         if (status.showing) ButtonKind.OUTLINE else ButtonKind.PRIMARY,
     )
     // 2) Reading messenger notifications: Notification access, a different system screen. Re-read on return (resumeTick).
-    Body(tr("To answer “who wrote to me on WhatsApp”, GOLOS needs Notification access. In the list find GOLOS and turn it on. The text of notifications stays on the phone.", "“WhatsApp에서 누가 메시지 보냈어?”에 답하려면 GOLOS에 알림 읽기 권한이 필요해요. 목록에서 GOLOS를 찾아 켜 주세요. 알림 내용은 휴대폰 안에만 있어요."))
+    Body(tr("To answer “who wrote to me on WhatsApp”, Lucirion Voice needs Notification access. In the list find Lucirion Voice and turn it on. The text of notifications stays on the phone.", "“WhatsApp에서 누가 메시지 보냈어?”에 답하려면 Lucirion Voice에 알림 읽기 권한이 필요해요. 목록에서 Lucirion Voice를 찾아 켜 주세요. 알림 내용은 휴대폰 안에만 있어요."))
     StatusLine(status.reading, FirstRun.readingLine(status.reading))
     OpenButton(
         { Permissions.open(context, PermissionKey.NOTIFICATION_ACCESS) },
@@ -439,7 +439,7 @@ private fun MicrophoneStep(facts: SetupFacts, reread: () -> Unit) {
         if (!granted) openAppInfo(context)
         reread()
     }
-    Body(tr("GOLOS listens only while the mic button is on. What you say is recognised on the phone when a voice model is downloaded.", "GOLOS는 마이크 버튼이 켜져 있을 때만 들어요. 음성 모델을 내려받았다면 말은 휴대폰에서 인식돼요."))
+    Body(tr("Lucirion Voice listens only while the mic button is on. What you say is recognised on the phone when a voice model is downloaded.", "Lucirion Voice는 마이크 버튼이 켜져 있을 때만 들어요. 음성 모델을 내려받았다면 말은 휴대폰에서 인식돼요."))
     StatusLine(facts.microphone, if (facts.microphone) tr("the microphone is allowed", "마이크가 허용됐어요") else tr("the microphone is not allowed", "마이크가 허용되지 않았어요"))
     OpenButton({ runCatching { ask.launch(Manifest.permission.RECORD_AUDIO) }.onFailure { openAppInfo(context) } })
 }
@@ -448,7 +448,7 @@ private fun MicrophoneStep(facts: SetupFacts, reread: () -> Unit) {
 private fun CheckStep(facts: SetupFacts, onHeard: (String) -> Unit, onGoTo: (SetupStep) -> Unit, onRun: (String) -> Unit) {
     val c = pu
     val voice = rememberVoiceInput(onText = { onHeard(it.trim()) })
-    Body(tr("Press the mic and say: “Open settings”. GOLOS will open the phone's Settings by itself.", "마이크를 누르고 “설정 열어줘”라고 말해 보세요. GOLOS가 휴대폰 설정을 직접 열어요."))
+    Body(tr("Press the mic and say: “Open settings”. Lucirion Voice will open the phone's Settings by itself.", "마이크를 누르고 “설정 열어줘”라고 말해 보세요. Lucirion Voice가 휴대폰 설정을 직접 열어요."))
     val missing = FirstRun.missingForTasks(facts)
     if (missing.isNotEmpty()) {
         Hint(tr("Not set up yet, a task can't work without it:", "아직 설정되지 않았어요. 이게 없으면 작업이 안 돼요:"))

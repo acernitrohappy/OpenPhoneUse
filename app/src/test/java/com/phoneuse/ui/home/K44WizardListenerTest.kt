@@ -47,9 +47,9 @@ class K44WizardListenerTest {
         Lang.choose(AppLanguage.RUSSIAN)
         assertEquals("Готово: показ уведомлений разрешён", FirstRunText.status(true, FirstRun.showingLine(true)))
         assertEquals("Не готово: показ уведомлений выключен", FirstRunText.status(false, FirstRun.showingLine(false)))
-        assertEquals("Готово: ГОЛОС может читать уведомления мессенджеров", FirstRunText.status(true, FirstRun.readingLine(true)))
+        assertEquals("Готово: Lucirion Voice может читать уведомления мессенджеров", FirstRunText.status(true, FirstRun.readingLine(true)))
         assertEquals(
-            "Не готово: чтение уведомлений мессенджеров выключено: ГОЛОС не скажет, кто вам написал",
+            "Не готово: чтение уведомлений мессенджеров выключено: Lucirion Voice не скажет, кто вам написал",
             FirstRunText.status(false, FirstRun.readingLine(false)),
         )
         // The old wording "уведомления разрешены" no longer claims more than it checks.

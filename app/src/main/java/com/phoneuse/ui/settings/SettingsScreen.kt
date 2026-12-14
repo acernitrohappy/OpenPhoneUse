@@ -348,7 +348,7 @@ fun SettingsScreen(
                 // The model manager (K11): suggests a model for this phone, downloads it on the user's yes.
                 SubRow(tr("Download a model", "모델 다운로드"), tr("Gemma 4 for this phone, from Hugging Face", "이 휴대폰에 맞는 Gemma 4, Hugging Face에서"), onClick = { modelManagerOpen = true })
                 // GOLOS K37: the owner's computer as the model (pc/README.md); the phone's model when it is away.
-                SubRow(com.phoneuse.app.PcBrain.LABEL, tr("GOLOS PC on your Wi-Fi: a faster brain", "집 Wi-Fi의 GOLOS PC: 더 빠른 두뇌"), onClick = { pcBrainOpen = true })
+                SubRow(com.phoneuse.app.PcBrain.LABEL, tr("Lucirion Voice PC on your Wi-Fi: a faster brain", "집 Wi-Fi의 Lucirion Voice PC: 더 빠른 두뇌"), onClick = { pcBrainOpen = true })
                 // GOLOS K31: the agent prompt (compact for local models by default).
                 ValueRow(tr("Instruction", "지시문"), label(INSTRUCTION_LABELS, instructionMode), onClick = { choice = Choice.INSTRUCTION })
                 SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
@@ -610,7 +610,7 @@ fun SettingsScreen(
             ) { v -> scope.launch { settings.setSummaryMinute(v) } }
             Choice.QUIET -> ChoiceDialog(
                 tr("Quiet hours", "방해하지 않는 시간"), QUIET_OPTIONS.map { it to quietLabel(it) }, if (quiet.on) quiet else QUIET_OPTIONS.first(), close,
-                note = tr("During this time, GOLOS notifications arrive without sound or vibration.", "이 시간에는 GOLOS 알림이 소리와 진동 없이 와요."),
+                note = tr("During this time, Lucirion Voice notifications arrive without sound or vibration.", "이 시간에는 Lucirion Voice 알림이 소리와 진동 없이 와요."),
             ) { v -> scope.launch { settings.setQuietHours(v) } }
             Choice.FONT -> ChoiceDialog(tr("Text size", "글자 크기"), FONT_LABELS, fontSize, close) { v -> scope.launch { settings.setFontSize(v) } }
             Choice.UNFOLDED -> ChoiceDialog(tr("On the unfolded screen", "펼친 화면에서"), UNFOLDED_LABELS, unfolded, close) { v -> scope.launch { settings.setUnfoldedLayout(v) } }
@@ -1534,7 +1534,7 @@ object CloudText {
 
     /** The cloud page while the brain is the phone or the computer. */
     fun notChosen(brain: Brain): String =
-        tr("GOLOS now thinks: ", "지금 GOLOS가 생각하는 곳: ") + brain.title + tr(". Choose a provider above to think in the cloud.", ". 클라우드에서 생각하려면 위에서 제공자를 고르세요.")
+        tr("Lucirion Voice now thinks: ", "지금 Lucirion Voice가 생각하는 곳: ") + brain.title + tr(". Choose a provider above to think in the cloud.", ". 클라우드에서 생각하려면 위에서 제공자를 고르세요.")
 
     val PHONE_INTRO: String
         get() = tr("The model works on this phone: nothing leaves it, no account, no internet.", "모델이 이 휴대폰에서 작동해요. 아무것도 밖으로 나가지 않고, 계정도 인터넷도 필요 없어요.")
@@ -1552,7 +1552,7 @@ object CloudText {
     /** GOLOS K42: the "Auto (hybrid)" brain. */
     val AUTO_INTRO: String
         get() = tr(
-            "Tasks start on the phone (or on your computer when it is paired). When the phone cannot do one, GOLOS asks whether to do that one task in the cloud: each time, only with your yes.",
+            "Tasks start on the phone (or on your computer when it is paired). When the phone cannot do one, Lucirion Voice asks whether to do that one task in the cloud: each time, only with your yes.",
             "작업은 휴대폰에서(연결된 컴퓨터가 있으면 컴퓨터에서) 시작해요. 휴대폰이 해내지 못하면 그 작업만 클라우드에서 할지 매번 물어보고, 허락할 때만 보내요.",
         )
 

@@ -5,11 +5,11 @@ import com.phoneuse.i18n.tr
 /** The words of Settings › Check and log › Self-check (GOLOS K49). */
 object SelfCheckText {
     val title: String get() = tr("Self-check", "자체 점검")
-    val entrySub: String get() = tr("GOLOS tries itself on this phone and writes a report", "GOLOS가 이 휴대폰에서 스스로 점검하고 보고서를 써요")
+    val entrySub: String get() = tr("Lucirion Voice tries itself on this phone and writes a report", "Lucirion Voice가 이 휴대폰에서 스스로 점검하고 보고서를 써요")
     val intro: String
         get() = tr(
-            "GOLOS goes through the scenarios below on this phone by itself: it opens Settings and Telegram, reads their screens and stops before sending anything. While it runs, your touches are blocked; the Stop button ends it. The report holds no message text, chat names, contacts or numbers and stays on the phone until you share it.",
-            "GOLOS가 이 휴대폰에서 아래 시나리오를 스스로 해 봐요: 설정과 텔레그램을 열고 화면을 읽고, 무언가 보내기 전에 멈춰요. 실행 중에는 화면 터치가 막히고, 중지 버튼으로 끝낼 수 있어요. 보고서에는 메시지 내용, 채팅 이름, 연락처, 번호가 없고, 공유하기 전까지 휴대폰에만 있어요.",
+            "Lucirion Voice goes through the scenarios below on this phone by itself: it opens Settings and Telegram, reads their screens and stops before sending anything. While it runs, your touches are blocked; the Stop button ends it. The report holds no message text, chat names, contacts or numbers and stays on the phone until you share it.",
+            "Lucirion Voice가 이 휴대폰에서 아래 시나리오를 스스로 해 봐요: 설정과 텔레그램을 열고 화면을 읽고, 무언가 보내기 전에 멈춰요. 실행 중에는 화면 터치가 막히고, 중지 버튼으로 끝낼 수 있어요. 보고서에는 메시지 내용, 채팅 이름, 연락처, 번호가 없고, 공유하기 전까지 휴대폰에만 있어요.",
         )
     val start: String get() = tr("Run", "실행")
     val again: String get() = tr("Run again", "다시 실행")
@@ -17,7 +17,7 @@ object SelfCheckText {
     val copy: String get() = tr("Copy the report", "보고서 복사")
     val copied: String get() = tr("Report copied", "보고서를 복사했어요")
     val share: String get() = tr("Share", "공유")
-    val shareTitle: String get() = tr("GOLOS self-check report", "GOLOS 자체 점검 보고서")
+    val shareTitle: String get() = tr("Lucirion Voice self-check report", "Lucirion Voice 자체 점검 보고서")
     val back: String get() = tr("Back", "뒤로")
     val waiting: String get() = tr("waiting", "대기")
     val running: String get() = tr("running…", "실행 중…")

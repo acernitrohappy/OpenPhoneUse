@@ -217,8 +217,8 @@ class TelegramDryRun(
         /** The reason of a Telegram screen GOLOS cannot read (a virtual display such as Phone Link's mirror). */
         val NOT_SEEN: String
             get() = tr(
-                "GOLOS cannot see the Telegram screen (maybe it is open in the Phone Link window)",
-                "GOLOS가 텔레그램 화면을 보지 못해요 (휴대폰과 연결 창에서 열려 있을 수 있어요)",
+                "Lucirion Voice cannot see the Telegram screen (maybe it is open in the Phone Link window)",
+                "Lucirion Voice가 텔레그램 화면을 보지 못해요 (휴대폰과 연결 창에서 열려 있을 수 있어요)",
             )
 
         fun count(n: UiNode): Int = 1 + n.children.sumOf { count(it) }

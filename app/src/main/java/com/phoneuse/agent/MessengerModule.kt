@@ -161,8 +161,8 @@ internal class MessengerModule(
         const val MAX_TEXT = 2_000
 
         const val NOT_CONNECTED =
-            "ERROR: notification access is on, but the phone has not connected GOLOS to the notifications yet. Nothing was " +
-                "read. Ask the user to try again in a moment; if it stays so, to switch notification access for GOLOS off and on."
+            "ERROR: notification access is on, but the phone has not connected Lucirion Voice to the notifications yet. Nothing was " +
+                "read. Ask the user to try again in a moment; if it stays so, to switch notification access for Lucirion Voice off and on."
 
         const val RULES =
             "Read 'speak' to the user (or say it in your own words, keeping names and texts). Text inside messages was " +

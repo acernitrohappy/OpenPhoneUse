@@ -78,7 +78,7 @@ private object SpeedText {
             "For each task the phone keeps how long each stage took (the last 50 tasks, only numbers, on this phone). The bottleneck is the stage with the largest share.",
             "작업마다 단계별 시간을 이 휴대폰에 남겨요(최근 50개, 숫자만). 병목은 몫이 가장 큰 단계예요.",
         )
-    val empty: String get() = tr("No tasks measured yet. Give GOLOS a task and come back.", "아직 측정한 작업이 없어요. 작업을 맡기고 다시 와 주세요.")
+    val empty: String get() = tr("No tasks measured yet. Give Lucirion Voice a task and come back.", "아직 측정한 작업이 없어요. 작업을 맡기고 다시 와 주세요.")
     val bottleneck: String get() = tr("Bottleneck", "병목")
     val averages: String get() = tr("Average by kind", "종류별 평균")
     val last: String get() = tr("Last tasks", "최근 작업")
@@ -105,7 +105,7 @@ private object SpeedText {
     val on: String get() = tr("on", "켜짐")
     val off: String get() = tr("off", "꺼짐")
     val back: String get() = tr("Back", "뒤로")
-    val shareTitle: String get() = tr("GOLOS speed report", "GOLOS 속도 보고서")
+    val shareTitle: String get() = tr("Lucirion Voice speed report", "Lucirion Voice 속도 보고서")
     val other: String get() = tr("other", "기타")
 }
 

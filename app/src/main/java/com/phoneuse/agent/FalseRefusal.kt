@@ -63,13 +63,13 @@ object FalseRefusal {
 
     /** In place of an earlier false refusal in the next task's input (the conversation history). */
     const val HISTORY_MARK =
-        "[An earlier reply here wrongly said it had no access to the user's apps or account. That was a mistake: GOLOS " +
+        "[An earlier reply here wrongly said it had no access to the user's apps or account. That was a mistake: Lucirion Voice " +
             "operates the apps through the screen. Do not repeat it or refer to it.]"
 
     /** The run's end when the model refuses again after the reminder: said plainly, its false words never shown. */
     fun note(): String = tr(
-        "The model wrongly refused, citing «account access». In fact GOLOS works in apps through the screen. Nothing was done. Try again or say it more simply, for example «open Instagram».",
-        "모델이 «계정 접근»을 이유로 잘못 거절했어요. 실제로 GOLOS는 화면으로 앱을 조작해요. 아무것도 하지 않았어요. 다시 말하거나 «인스타그램 열어 줘»처럼 더 간단히 말해 주세요.",
+        "The model wrongly refused, citing «account access». In fact Lucirion Voice works in apps through the screen. Nothing was done. Try again or say it more simply, for example «open Instagram».",
+        "모델이 «계정 접근»을 이유로 잘못 거절했어요. 실제로 Lucirion Voice는 화면으로 앱을 조작해요. 아무것도 하지 않았어요. 다시 말하거나 «인스타그램 열어 줘»처럼 더 간단히 말해 주세요.",
     )
 
     /**

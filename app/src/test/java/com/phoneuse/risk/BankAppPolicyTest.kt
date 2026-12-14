@@ -103,9 +103,9 @@ class BankAppPolicyTest {
 
     @Test fun userLineIsLocalized() {
         Lang.choose(AppLanguage.RUSSIAN)
-        assertEquals("Это банковское приложение. ГОЛОС не управляет им — дальше сам пользователь.", BankAppPolicy.userMessage())
+        assertEquals("Это банковское приложение. Lucirion Voice не управляет им — дальше сам пользователь.", BankAppPolicy.userMessage())
         Lang.choose(AppLanguage.ENGLISH)
-        assertEquals("This is a banking app. GOLOS does not operate it — the user takes it from here.", BankAppPolicy.userMessage())
+        assertEquals("This is a banking app. Lucirion Voice does not operate it — the user takes it from here.", BankAppPolicy.userMessage())
     }
 
     /** K3: the list lives in the code; the policy reaches nothing on the network and reports nothing. */

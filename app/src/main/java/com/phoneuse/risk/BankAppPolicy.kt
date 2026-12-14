@@ -79,8 +79,8 @@ object BankAppPolicy {
 
     /** What the user is told when the agent reaches such an app: it opens it, the user goes on. */
     fun userMessage(): String = tr(
-        "This is a banking app. GOLOS does not operate it — the user takes it from here.",
-        "은행 앱이에요. GOLOS는 이 앱을 조작하지 않아요 — 여기서부터는 직접 해 주세요.",
+        "This is a banking app. Lucirion Voice does not operate it — the user takes it from here.",
+        "은행 앱이에요. Lucirion Voice는 이 앱을 조작하지 않아요 — 여기서부터는 직접 해 주세요.",
     )
 
     /** Whether the agent must not operate or read the app [packageName] (launcher [label], when known). */

@@ -129,7 +129,7 @@ class PcPairLinkTest {
     }
 
     @Test fun theScreenSaysWhyALinkWasNotTaken() {
-        assertEquals("Это не строка спаривания ГОЛОС ПК (она начинается с golos-pc://pair)", PcBrainText.link(PcPairLink.Parsed.NotALink))
+        assertEquals("Это не строка спаривания Lucirion Voice PC (она начинается с golos-pc://pair)", PcBrainText.link(PcPairLink.Parsed.NotALink))
         assertEquals("В ссылке нет верного отпечатка сертификата", PcBrainText.link(PcPairLink.Parsed.BadFingerprint))
         assertTrue(PcBrainText.link(PcPairLink.Parsed.PublicAddress).startsWith("Это не адрес домашней сети"))
         assertEquals("Подключаюсь к 192.168.0.108:11500…", PcBrainText.link(PcPairLink.parse("golos-pc://pair?a=192.168.0.108:11500&c=$code&fp=$fp&v=1")))

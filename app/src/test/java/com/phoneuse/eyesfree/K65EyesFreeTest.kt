@@ -93,7 +93,7 @@ class K65EyesFreeTest {
         )
         val own = CompressedScreen("app: ${ToolExecutor.OWN_APP_NAME}\n${ToolExecutor.OWN_APP}", emptyMap(), emptyMap(), null, emptyMap(), 1080, 2400, captureBlocked = true)
         val ownText = ScreenDescriber.describe(ScreenDescriber.read(own, null))
-        assertTrue(ownText, ownText.startsWith("Сейчас открыт сам ГОЛОС."))
+        assertTrue(ownText, ownText.startsWith("Сейчас открыт сам Lucirion Voice."))
         val cloud = CompressedScreen("app: org.telegram.messenger\nPRIVATE APP: …", emptyMap(), emptyMap(), "org.telegram.messenger", emptyMap(), 1080, 2400, captureBlocked = true)
         assertEquals(
             "Экран приложения Telegram закрыт, пока мозг — облачная модель. На модели телефона я смогу его описать.",
@@ -190,7 +190,7 @@ class K65EyesFreeTest {
         assertEquals("Открыл Telegram.", EyesFreeReply.withWhere("Открыл Telegram.", tg, returning = false, mode = false))
         // Back in the chat a sighted user sees the reply; «Без экрана» says where they are.
         assertEquals("Готово.", EyesFreeReply.withWhere("Готово.", tg, returning = true, mode = false))
-        assertEquals("Готово.\nСейчас: чат ГОЛОС.", EyesFreeReply.withWhere("Готово.", null, returning = true, mode = true))
+        assertEquals("Готово.\nСейчас: чат Lucirion Voice.", EyesFreeReply.withWhere("Готово.", null, returning = true, mode = true))
         // «Без экрана»: a brief look at the new screen, once.
         val brief = EyesFreeReply.withWhere("Открыл Telegram.", tg, returning = false, mode = true)
         assertEquals("Открыл Telegram.\nСейчас на экране: Telegram, Все чаты. Первое: Мама, новых: 2; Работа.", brief)

@@ -251,7 +251,7 @@ class K70SocialActionsTest {
         assertTrue(FalseRefusal.isFalse("I don't have access to your account, so I can't like posts."))
         assertTrue(FalseRefusal.isFalse("К сожалению, я не могу поставить лайк за вас."))
         // A safety refusal names its rule; a question or an answer is not a refusal.
-        assertFalse(FalseRefusal.isFalse("Это банковское приложение. ГОЛОС им не управляет — дальше вы сами."))
+        assertFalse(FalseRefusal.isFalse("Это банковское приложение. Lucirion Voice им не управляет — дальше вы сами."))
         assertFalse(FalseRefusal.isFalse("Нет доступа к уведомлениям: разрешите его в настройках."))
         assertFalse(FalseRefusal.isFalse("Поставил 10 лайков: @a, @b, @c и ещё 7."))
     }

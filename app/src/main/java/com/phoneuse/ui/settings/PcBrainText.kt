@@ -13,8 +13,8 @@ internal object PcBrainText {
 
     val PUBLIC_ADDRESS: String
         get() = tr(
-            "This is not a home network address. GOLOS talks to the computer only on your Wi-Fi (192.168.…, 10.…, 172.16–31.…).",
-            "집 네트워크 주소가 아니에요. GOLOS는 Wi-Fi 안에서만 컴퓨터와 연결해요(192.168.…, 10.…, 172.16–31.…).",
+            "This is not a home network address. Lucirion Voice talks to the computer only on your Wi-Fi (192.168.…, 10.…, 172.16–31.…).",
+            "집 네트워크 주소가 아니에요. Lucirion Voice는 Wi-Fi 안에서만 컴퓨터와 연결해요(192.168.…, 10.…, 172.16–31.…).",
         )
 
     val CLOUD_OFF_HINT: String
@@ -69,7 +69,7 @@ internal object PcBrainText {
             (if (r.health?.ollamaUp == false) "\n" + tr("Ollama is not running on the computer", "컴퓨터에서 Ollama가 실행 중이 아니에요") else "")
         PcPairResult.BadCode -> tr("The code has 20 letters and digits, like ABCD-EFGH-JKMN-PQRS-TUVW", "코드는 글자와 숫자 20자예요. 예: ABCD-EFGH-JKMN-PQRS-TUVW")
         PcPairResult.WrongCode -> tr("Wrong code: check it against the computer's window", "코드가 맞지 않아요. 컴퓨터 창의 코드와 비교해 주세요")
-        PcPairResult.NotGolos -> tr("Something answered at this address, but not GOLOS PC", "이 주소에서 응답이 왔지만 GOLOS PC가 아니에요")
+        PcPairResult.NotGolos -> tr("Something answered at this address, but not Lucirion Voice PC", "이 주소에서 응답이 왔지만 Lucirion Voice PC가 아니에요")
         is PcPairResult.Unreachable -> NO_ANSWER
         PcPairResult.WrongCertificate -> tr(
             "Not connected: the computer at this address is not the one in the QR code (another certificate). Open a new QR code on your computer: golos-pc.bat qr",
@@ -80,8 +80,8 @@ internal object PcBrainText {
     /** K79: why a scanned, tapped or pasted link was not taken. */
     fun link(p: PcPairLink.Parsed): String = when (p) {
         is PcPairLink.Parsed.Ok -> connectingTo(p.link)
-        PcPairLink.Parsed.NotALink -> tr("This is not a GOLOS PC pairing link (it starts with golos-pc://pair)", "GOLOS PC 페어링 링크가 아니에요(golos-pc://pair로 시작해요)")
-        PcPairLink.Parsed.Unsupported -> tr("This link is from a newer GOLOS PC: update GOLOS on the phone", "더 새로운 GOLOS PC의 링크예요. 휴대폰의 GOLOS를 업데이트하세요")
+        PcPairLink.Parsed.NotALink -> tr("This is not a Lucirion Voice PC pairing link (it starts with golos-pc://pair)", "Lucirion Voice PC 페어링 링크가 아니에요(golos-pc://pair로 시작해요)")
+        PcPairLink.Parsed.Unsupported -> tr("This link is from a newer Lucirion Voice PC: update Lucirion Voice on the phone", "더 새로운 Lucirion Voice PC의 링크예요. 휴대폰의 Lucirion Voice를 업데이트하세요")
         PcPairLink.Parsed.NoAddress -> tr("The link has no computer address: connect the computer to Wi-Fi and open a new QR code", "링크에 컴퓨터 주소가 없어요. 컴퓨터를 Wi-Fi에 연결하고 새 QR 코드를 여세요")
         PcPairLink.Parsed.PublicAddress -> PUBLIC_ADDRESS
         PcPairLink.Parsed.BadAddress -> tr("The link has a broken computer address", "링크의 컴퓨터 주소가 잘못됐어요")
@@ -120,7 +120,7 @@ internal object PcBrainText {
 
     private val NO_ANSWER: String
         get() = tr(
-            "The computer does not answer. Is the GOLOS PC window open, and are the phone and the computer on the same Wi-Fi?",
-            "컴퓨터가 응답하지 않아요. GOLOS PC 창이 열려 있고, 휴대폰과 컴퓨터가 같은 Wi-Fi에 있나요?",
+            "The computer does not answer. Is the Lucirion Voice PC window open, and are the phone and the computer on the same Wi-Fi?",
+            "컴퓨터가 응답하지 않아요. Lucirion Voice PC 창이 열려 있고, 휴대폰과 컴퓨터가 같은 Wi-Fi에 있나요?",
         )
 }

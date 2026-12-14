@@ -51,8 +51,8 @@ import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
 import java.time.ZoneId
 
-/** The conversation list's title: the app's name as GOLOS shows it ("ГОЛОС" in Russian; GOLOS K21). */
-val DRAWER_TITLE get() = tr("GOLOS", "GOLOS")
+/** The conversation list's title: the app's name, "Lucirion Voice" in every language (GOLOS K21, K87). */
+val DRAWER_TITLE get() = tr("Lucirion Voice", "Lucirion Voice")
 
 /**
  * The Drawer board: app name + 새 대화, conversations grouped by day, settings with the sign-in line.

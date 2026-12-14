@@ -172,7 +172,7 @@ class K36InterfaceTest {
         for (mode in listOf(AuthMode.CHATGPT, AuthMode.API_KEY, AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI)) assertEquals(Brain.CLOUD, Brain.of(mode))
         assertEquals(AuthMode.entries.toSet(), (Brain.CLOUD_MODES + AuthMode.LOCAL + AuthMode.COMPATIBLE).toSet())
         Lang.choose(AppLanguage.RUSSIAN)
-        assertEquals("Мозг (где думает ГОЛОС)", Brain.SECTION)
+        assertEquals("Мозг (где думает Lucirion Voice)", Brain.SECTION)
         assertEquals("На телефоне · Gemma 4 E2B", Brain.chip(AuthMode.LOCAL, "Gemma 4 E2B", cloudAllowed = false))
         assertEquals("Мой компьютер", Brain.chip(AuthMode.COMPATIBLE, "", cloudAllowed = false))
         // The cloud without permission: no provider name, no sign-in nag.
@@ -192,7 +192,7 @@ class K36InterfaceTest {
         )
         Lang.choose(AppLanguage.RUSSIAN)
         assertEquals("Шаг 4 из 7", FirstRun.counter(SetupStep.ACCESSIBILITY))
-        assertEquals("Настроим ГОЛОС", FirstRunText.TITLE)
+        assertEquals("Настроим Lucirion Voice", FirstRunText.TITLE)
         assertEquals("Пропустить", FirstRunText.SKIP)
         assertEquals("Открыть нужный экран", FirstRunText.OPEN_SCREEN)
         assertEquals("Дальше", FirstRunText.NEXT)
@@ -307,6 +307,6 @@ class K36InterfaceTest {
         Lang.choose(AppLanguage.RUSSIAN)
         assertEquals("Облако", CloudText.PAGE_TITLE)
         assertEquals("Выключено · ChatGPT, Claude, Grok, Gemini — по разрешению", CloudText.rowSub(AuthMode.CHATGPT, allowed = false))
-        assertEquals("Сейчас ГОЛОС думает: На телефоне. Чтобы думать в облаке, выберите поставщика выше.", CloudText.notChosen(Brain.PHONE))
+        assertEquals("Сейчас Lucirion Voice думает: На телефоне. Чтобы думать в облаке, выберите поставщика выше.", CloudText.notChosen(Brain.PHONE))
     }
 }

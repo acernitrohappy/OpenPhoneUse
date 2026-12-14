@@ -149,7 +149,7 @@ class SelfCheck(
         if (snap.packageName == pkg) device.globalAction(GlobalAction.BACK)
         val mark = CheckMark.worst(lines.mapNotNull { it.mark })
         val summary = when {
-            screen.elements.isEmpty() -> tr("GOLOS cannot see the Settings screen (elements: 0)", "GOLOS가 설정 화면을 보지 못해요 (요소: 0)")
+            screen.elements.isEmpty() -> tr("Lucirion Voice cannot see the Settings screen (elements: 0)", "Lucirion Voice가 설정 화면을 보지 못해요 (요소: 0)")
             snap.packageName != pkg -> tr("Another app was in front", "다른 앱이 앞에 있었어요")
             else -> tr("Settings read: ${screen.elements.size} elements", "설정을 읽었어요: 요소 ${screen.elements.size}개")
         }

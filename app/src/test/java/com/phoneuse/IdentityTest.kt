@@ -13,8 +13,8 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * GOLOS K25: the app's own identity. An application id of its own (so the original OpenPhoneUse, com.phoneuse,
- * installs beside it), the name GOLOS / ГОЛОС on screen, its own launcher icon, and test scripts that address the
- * new id. The original's MIT notice stays (licenses screen, LICENSE).
+ * installs beside it), the name on screen (K87: Lucirion Voice in every language, formerly GOLOS / ГОЛОС), its own
+ * launcher icon, and test scripts that address the new id. The original's MIT notice stays (licenses screen, LICENSE).
  */
 class IdentityTest {
     private val app = listOf(File("."), File("app")).first { File(it, "src/main/res").isDirectory }
@@ -47,14 +47,38 @@ class IdentityTest {
     }
 
     @Test fun nameOnScreen() {
-        assertEquals("GOLOS", strings("values")["app_name"])
-        assertEquals("ГОЛОС", strings("values-ru")["app_name"])
-        assertEquals("GOLOS", strings("values-ko")["app_name"])
+        assertEquals("Lucirion Voice", strings("values")["app_name"])
+        assertEquals("Lucirion Voice", strings("values-ru")["app_name"])
+        assertEquals("Lucirion Voice", strings("values-ko")["app_name"])
         val manifest = File(app, "src/main/AndroidManifest.xml").readText()
         // The application and its accessibility service are both labelled with app_name.
         val service = manifest.substringAfter(".service.PhoneUseAccessibilityService").substringBefore("</service>")
         assertTrue(service.contains("android:label=\"@string/app_name\""))
         assertTrue(manifest.substringAfter("<application").substringBefore(">").contains("android:label=\"@string/app_name\""))
+    }
+
+    /** K87: every values* folder, present and future, names the app Lucirion Voice, untranslated. */
+    @Test fun appNameIsLucirionVoiceInEveryLanguage() {
+        val dirs = res.listFiles()!!.filter { it.name.startsWith("values") && File(it, "strings.xml").isFile }
+        assertTrue(dirs.map { it.name }.toString(), dirs.map { it.name }.containsAll(listOf("values", "values-ru", "values-ko")))
+        for (dir in dirs) {
+            val strings = strings(dir.name)
+            strings["app_name"]?.let { assertEquals(dir.name, "Lucirion Voice", it) }
+            strings.forEach { (name, text) ->
+                assertFalse("${dir.name}/$name: $text", text.contains("ГОЛОС") || Regex("(?<![A-Za-z0-9_-])GOLOS(?![A-Za-z0-9_-])").containsMatchIn(text))
+            }
+        }
+    }
+
+    /** K87: no Russian text shows the former name (the Russian values of tools/i18n/ru.json, and its English keys). */
+    @Test fun ruJsonHasNoFormerName() {
+        val ru = File(root, "tools/i18n/ru.json").readLines().filter { "\": \"" in it }
+        assertTrue(ru.size > 1000)
+        val values = ru.map { it.substringAfter("\": \"") }
+        assertEquals(values.filter { "ГОЛОС" in it }.toString(), 0, values.count { "ГОЛОС" in it })
+        val former = Regex("(?<![A-Za-z0-9_-])GOLOS(?![A-Za-z0-9_-])")
+        assertEquals(ru.filter { former.containsMatchIn(it) }.toString(), 0, ru.count { former.containsMatchIn(it) })
+        assertTrue(values.any { it.startsWith("Lucirion Voice основан на OpenPhoneUse (MIT)") })
     }
 
     @Test fun noOldNameInVisibleResources() {
@@ -65,7 +89,7 @@ class IdentityTest {
         val old = ru.filter { it.contains("OpenPhoneUse") }
         // Only the MIT notice of the licenses screen still names the original.
         assertEquals(old.toString(), 1, old.size)
-        assertTrue(old.single().startsWith("ГОЛОС основан на OpenPhoneUse (MIT), © авторы OpenPhoneUse."))
+        assertTrue(old.single().startsWith("Lucirion Voice основан на OpenPhoneUse (MIT), © авторы OpenPhoneUse."))
         assertTrue(File(root, "LICENSE").readText().contains("MIT License"))
     }
 

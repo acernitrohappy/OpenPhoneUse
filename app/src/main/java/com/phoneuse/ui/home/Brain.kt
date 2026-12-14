@@ -45,7 +45,7 @@ enum class Brain {
         val CLOUD_MODES = listOf(AuthMode.CHATGPT, AuthMode.API_KEY, AuthMode.CLAUDE, AuthMode.GROK, AuthMode.GEMINI)
 
         /** Settings' section title. */
-        val SECTION: String get() = tr("Brain (where GOLOS thinks)", "두뇌 (GOLOS가 생각하는 곳)")
+        val SECTION: String get() = tr("Brain (where Lucirion Voice thinks)", "두뇌 (Lucirion Voice가 생각하는 곳)")
 
         /**
          * The home screen's chip: "On the phone · Gemma 4 E2B", "My computer", "Cloud · Claude", or "Cloud is off"

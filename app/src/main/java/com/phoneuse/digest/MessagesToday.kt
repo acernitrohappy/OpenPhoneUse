@@ -322,8 +322,8 @@ object MessagesToday {
 
     val NO_ACCESS: String
         get() = tr(
-            "GOLOS has no notification access, so the journal gets no messages. Allow it in Settings → Notification access.",
-            "GOLOS에 알림 읽기 권한이 없어 기록에 메시지가 쌓이지 않아요. 설정 → 알림 접근에서 허용해 주세요.",
+            "Lucirion Voice has no notification access, so the journal gets no messages. Allow it in Settings → Notification access.",
+            "Lucirion Voice에 알림 읽기 권한이 없어 기록에 메시지가 쌓이지 않아요. 설정 → 알림 접근에서 허용해 주세요.",
         )
 
     const val MAX_CHARS = 5_000

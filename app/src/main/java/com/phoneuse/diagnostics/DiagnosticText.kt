@@ -37,7 +37,7 @@ object DiagnosticText {
             "지난 점검이 ${at.ordinal + 1}단계(${step(at)})에서 멈췄어요. GPU 없이 점검하는 것을 권해요",
         )
 
-    val shareTitle: String get() = tr("GOLOS check report", "GOLOS 점검 보고서")
+    val shareTitle: String get() = tr("Lucirion Voice check report", "Lucirion Voice 점검 보고서")
     val stopped: String get() = tr("The check stopped: ", "점검이 멈췄어요: ")
 
     /** The labels above, for the accessibility test. */
@@ -71,7 +71,7 @@ object DiagnosticText {
     /** A short readable summary of [r]; the JSON with every figure goes after it when shared. */
     fun summary(r: DiagnosticReport): String = buildString {
         val d = r.device
-        appendLine(tr("GOLOS check of model and voice", "GOLOS 모델·음성 점검"))
+        appendLine(tr("Lucirion Voice check of model and voice", "Lucirion Voice 모델·음성 점검"))
         appendLine("${d.manufacturer} ${d.model}, Android ${d.androidRelease} (API ${d.sdk})" + (d.soc?.let { ", $it" } ?: ""))
         appendLine(tr("Memory: ${d.memoryTotalMb} MB, free ${d.memoryAvailableMb} MB; storage free ${d.storageFreeMb} MB", "메모리: ${d.memoryTotalMb} MB, 여유 ${d.memoryAvailableMb} MB; 저장공간 여유 ${d.storageFreeMb} MB"))
         appendLine("OpenCL: " + if (d.openClLibraries.isEmpty()) tr("not found", "없음") else tr("found", "있음"))

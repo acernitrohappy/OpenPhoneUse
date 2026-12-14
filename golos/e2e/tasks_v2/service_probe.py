@@ -65,9 +65,9 @@ def state():
     return {
         "t": round(time.time(), 1),
         "pid": e2e.sh(f"pidof {PKG}").strip(),
-        "bound": "ГОЛОС" in bound or "GOLOS" in bound or "golosai" in bound,
+        "bound": "Lucirion Voice" in bound or "ГОЛОС" in bound or "GOLOS" in bound or "golosai" in bound,
         "enabled": "com.golosai.app" in enabled,
-        "crashed": "golosai" in crashed or "ГОЛОС" in crashed,
+        "crashed": "golosai" in crashed or "Lucirion Voice" in crashed or "ГОЛОС" in crashed,
         "hook_service": bool(st and st[-1].get("service")),
         "crash_files": len([l for l in e2e.sh(f"ls /data/data/{PKG}/files/crash").split() if l.endswith(".txt")]),
         "fatal": e2e.adb("logcat", "-d", "-b", "crash").count(f"Process: {PKG}"),

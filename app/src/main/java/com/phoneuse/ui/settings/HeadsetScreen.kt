@@ -65,19 +65,19 @@ object HeadsetText {
     )
     val BUTTON: String get() = tr("Call with the headphone button", "이어폰 버튼으로 부르기")
     val BUTTON_SUB: String get() = tr(
-        "Your headset's voice command opens GOLOS. On a locked phone it only answers questions; for anything else, unlock the phone",
-        "이어폰의 음성 명령으로 GOLOS를 열어요. 잠긴 휴대폰에서는 질문에만 답해요. 다른 일은 잠금을 풀어 주세요",
+        "Your headset's voice command opens Lucirion Voice. On a locked phone it only answers questions; for anything else, unlock the phone",
+        "이어폰의 음성 명령으로 Lucirion Voice를 열어요. 잠긴 휴대폰에서는 질문에만 답해요. 다른 일은 잠금을 풀어 주세요",
     )
     val BUTTON_NOTE: String get() = tr(
-        "While GOLOS answers or listens, a press of the headphone button stops the answer or ends your phrase.",
-        "GOLOS가 답하거나 듣는 동안 이어폰 버튼을 누르면 답을 멈추거나 말을 끝내요.",
+        "While Lucirion Voice answers or listens, a press of the headphone button stops the answer or ends your phrase.",
+        "Lucirion Voice가 답하거나 듣는 동안 이어폰 버튼을 누르면 답을 멈추거나 말을 끝내요.",
     )
 
     // GOLOS K66: «Непрерывный разговор».
     val CONVERSATION: String get() = tr("Conversation", "대화")
     val CONV_HEADPHONES: String get() = tr("Keep talking in headphones", "이어폰으로 계속 대화")
     val CONV_HEADPHONES_SUB: String get() = tr(
-        "After an answer GOLOS beeps and listens again, until you say \"enough\" or \"thanks, that's all\" or stay silent",
+        "After an answer Lucirion Voice beeps and listens again, until you say \"enough\" or \"thanks, that's all\" or stay silent",
         "답한 뒤 신호음이 울리고 다시 들어요. \"그만\", \"고마워, 됐어\"라고 하거나 말이 없으면 끝나요",
     )
     val CONV_SPEAKER: String get() = tr("Keep talking on the speaker", "스피커로 계속 대화")
@@ -90,8 +90,8 @@ object HeadsetText {
     fun seconds(n: Int): String = tr("$n sec", "${n}초")
 
     val CONV_NOTE: String get() = tr(
-        "While GOLOS answers, a press of the headphone button or of Interrupt stops it and listens. During a task, say \"stop\" to stop it; a new request is asked about: finish first, cancel or add.",
-        "GOLOS가 답하는 동안 이어폰 버튼이나 '끊고 말하기'를 누르면 멈추고 들어요. 작업 중에는 \"멈춰\"라고 하면 멈춰요. 새 요청은 먼저 끝낼지, 취소할지, 추가할지 물어봐요.",
+        "While Lucirion Voice answers, a press of the headphone button or of Interrupt stops it and listens. During a task, say \"stop\" to stop it; a new request is asked about: finish first, cancel or add.",
+        "Lucirion Voice가 답하는 동안 이어폰 버튼이나 '끊고 말하기'를 누르면 멈추고 들어요. 작업 중에는 \"멈춰\"라고 하면 멈춰요. 새 요청은 먼저 끝낼지, 취소할지, 추가할지 물어봐요.",
     )
 }
 

@@ -273,7 +273,8 @@ def wait_service(limit_s=30):
     """Until Android has bound the accessibility service; a run started before that only answers "turn it on"."""
     t0 = time.time()
     while time.time() - t0 < limit_s:
-        if "label=GOLOS" in shell("dumpsys accessibility | grep -m1 'Bound services'"):
+        bound = shell("dumpsys accessibility | grep -m1 'Bound services'")
+        if "label=Lucirion Voice" in bound or "label=GOLOS" in bound:  # K87: the app label, new name or an older build
             return True
         if time.time() - t0 > 10:  # still unbound: toggle it so the system binds it again
             shell("settings put secure enabled_accessibility_services ''")

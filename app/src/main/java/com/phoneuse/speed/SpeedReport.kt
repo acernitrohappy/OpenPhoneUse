@@ -117,7 +117,7 @@ object SpeedReport {
      * lines (the app's version, the phone's model) go first.
      */
     fun text(profiles: List<TaskProfile>, includePhrase: Boolean, header: List<String> = emptyList()): String = buildString {
-        appendLine(tr("GOLOS · Speed", "GOLOS · 속도"))
+        appendLine(tr("Lucirion Voice · Speed", "Lucirion Voice · 속도"))
         header.forEach { appendLine(it) }
         appendLine(tr("Tasks measured: ${profiles.size}", "측정한 작업: ${profiles.size}"))
         if (profiles.isEmpty()) return@buildString

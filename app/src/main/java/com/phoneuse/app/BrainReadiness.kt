@@ -70,8 +70,8 @@ sealed class BrainProblem(val fix: BrainFix) {
     data object PcUnavailable : BrainProblem(BrainFix.DOWNLOAD_MODEL) {
         override val text: String
             get() = tr(
-                "GOLOS PC on the computer does not answer, and the phone has no model yet. Turn on GOLOS PC (same Wi-Fi) or download the model: Settings → Download a model (over Wi-Fi)",
-                "컴퓨터의 GOLOS PC가 응답하지 않고 휴대폰에는 아직 모델이 없어요. GOLOS PC를 켜거나 (같은 Wi-Fi) 모델을 내려받으세요: 설정 → 모델 다운로드 (Wi-Fi로)",
+                "Lucirion Voice PC on the computer does not answer, and the phone has no model yet. Turn on Lucirion Voice PC (same Wi-Fi) or download the model: Settings → Download a model (over Wi-Fi)",
+                "컴퓨터의 Lucirion Voice PC가 응답하지 않고 휴대폰에는 아직 모델이 없어요. Lucirion Voice PC를 켜거나 (같은 Wi-Fi) 모델을 내려받으세요: 설정 → 모델 다운로드 (Wi-Fi로)",
             )
     }
 

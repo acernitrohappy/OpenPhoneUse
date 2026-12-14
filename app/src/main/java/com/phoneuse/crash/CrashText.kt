@@ -19,7 +19,7 @@ object CrashText {
     val clear: String get() = tr("Clear the journal", "기록 지우기")
     val copied: String get() = tr("The journal is copied", "기록을 복사했어요")
     val cleared: String get() = tr("The journal is cleared", "기록을 지웠어요")
-    val shareTitle: String get() = tr("GOLOS crash journal", "GOLOS 오류 기록")
+    val shareTitle: String get() = tr("Lucirion Voice crash journal", "Lucirion Voice 오류 기록")
     val crash: String get() = tr("the app closed", "앱이 닫힘")
     val caught: String get() = tr("caught, the app went on", "잡힘, 앱은 계속 동작")
     val exited: String get() = tr("reported by the system at the next start", "다음 시작 때 시스템이 알려 줌")

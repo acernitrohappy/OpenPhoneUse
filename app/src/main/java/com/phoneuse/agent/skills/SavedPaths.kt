@@ -104,7 +104,7 @@ internal class SavedPaths(
     }
 
     private fun notes(banks: List<String>, secret: Boolean, typedNotKept: Boolean, title: String?): List<String> = listOfNotNull(
-        if (banks.isNotEmpty()) tr("I did not record in the banking app: GOLOS does not operate banking apps.", "은행 앱에서는 기록하지 않았어요: GOLOS는 은행 앱을 조작하지 않아요.") else null,
+        if (banks.isNotEmpty()) tr("I did not record in the banking app: Lucirion Voice does not operate banking apps.", "은행 앱에서는 기록하지 않았어요: Lucirion Voice는 은행 앱을 조작하지 않아요.") else null,
         if (secret) tr("Passwords and codes were not recorded.", "비밀번호와 코드는 기록하지 않았어요.") else null,
         if (typedNotKept) {
             val name = title ?: tr("<phrase>", "<문구>")

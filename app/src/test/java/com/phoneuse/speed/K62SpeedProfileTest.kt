@@ -112,7 +112,7 @@ class K62SpeedProfileTest {
         val p = TaskProfile(
             at = 1_700_000_000_000, route = RouteKind.COMPUTER, end = TaskEnd.PARTIAL, totalMs = 33_000,
             stages = mapOf(Stage.ROUTE to 2_000L, Stage.MODEL to 25_000L, Stage.TTS to 900L), modelCalls = 4, steps = 4,
-            ttftMs = 1_100, tokensIn = 20_000, tokensOut = 400, brain = "ГОЛОС ПК (qwen3:14b)", chargeUah = 12_000,
+            ttftMs = 1_100, tokensIn = 20_000, tokensOut = 400, brain = "Lucirion Voice PC (qwen3:14b)", chargeUah = 12_000,
             peakMb = 1_800, voice = true, phrase = "открой\tнастройки\nи",
         )
         val back = TaskProfile.decode(p.encode())!!
@@ -164,7 +164,7 @@ class K62SpeedProfileTest {
         val plain = SpeedReport.text(list, includePhrase = false, header = listOf("0.6.14 (614)"))
         assertFalse(plain.contains("маме"))
         assertFalse(plain.contains("Ивану"))
-        assertTrue(plain.contains("ГОЛОС · Скорость"))
+        assertTrue(plain.contains("Lucirion Voice · Скорость"))
         assertTrue(plain.contains("Узкое место: Модель"))
         assertTrue(plain.contains("Модель телефона"))
         assertTrue(plain.contains("Быстрые команды"))

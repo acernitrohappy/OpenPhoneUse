@@ -7,7 +7,7 @@ name: "K36 снимки - крупный системный шрифт"
     clearState: true
     stopApp: true
 - extendedWaitUntil:
-    visible: "Настроим ГОЛОС"
+    visible: "Настроим Lucirion Voice"
     timeout: 30000
 - takeScreenshot: shrift130-master-1
 - tapOn: "Дальше"

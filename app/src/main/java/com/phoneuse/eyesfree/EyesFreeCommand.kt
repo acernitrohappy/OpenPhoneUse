@@ -49,7 +49,7 @@ internal object EyesFreeParser {
     private const val B = "(?<![$L])"
     private const val E = "(?![$L])"
 
-    private val FILLERS = Regex("^(?:(?:слушай|скажи|голос|ну|а|так|эй|пожалуйста|please|hey)[,\\s]+)+")
+    private val FILLERS = Regex("^(?:(?:слушай|скажи|голос|(?:люцирион|лусирион|lucirion)(?:\\s+(?:войс|voice))?|ну|а|так|эй|пожалуйста|please|hey)[,\\s]+)+")
     private val TAIL = Regex("(?:[,\\s]+(?:пожалуйста|please))+$")
 
     /** The message lower-cased, «ё» as «е», without the edge punctuation and polite fillers. */

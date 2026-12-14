@@ -83,7 +83,7 @@ class BrainReadinessTest {
         assertEquals(BrainProblem.PcUnavailable, p)
         assertEquals(BrainFix.DOWNLOAD_MODEL, p.fix)
         Lang.choose(AppLanguage.RUSSIAN)
-        assertTrue(p.text, p.text.startsWith("ГОЛОС ПК на компьютере не отвечает, а модели на телефоне ещё нет."))
+        assertTrue(p.text, p.text.startsWith("Lucirion Voice PC на компьютере не отвечает, а модели на телефоне ещё нет."))
         assertTrue(p.text.contains("Скачать модель (по Wi-Fi)"))
         // A download on the way says so first; GOLOS PC kept off by privacy is no "PC" reason.
         assertTrue(BrainReadiness.whyNot(phone(ModelStatus.Downloading(5), pcChosen = true, pcReachable = false, cloudAllowed = true)) is BrainProblem.PhoneModelDownloading)
@@ -138,8 +138,8 @@ class BrainReadinessTest {
         assertEquals(t.MIC_HINT, t.micHint(false))
         assertEquals(t.MIC, t.micName(false))
         // No examples of tasks while it cannot do them; the heading stays (the e2e flows find the home screen by it).
-        assertEquals("ГОЛОС пока не может выполнять поручения. Сначала сделайте то, что написано выше", t.micHint(true))
-        assertEquals("Скажите, что сделать. ГОЛОС пока не может выполнять поручения", t.micName(true))
+        assertEquals("Lucirion Voice пока не может выполнять поручения. Сначала сделайте то, что написано выше", t.micHint(true))
+        assertEquals("Скажите, что сделать. Lucirion Voice пока не может выполнять поручения", t.micName(true))
         assertFalse(t.micHint(true).contains("Например"))
     }
 

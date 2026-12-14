@@ -67,7 +67,7 @@ object ConversationWords {
 
     /** Words that may go with the others without changing what the phrase means. */
     private val FILLERS = words(
-        "ну", "пожалуйста", "голос", "golos", "на", "сегодня", "этом", "это", "ок", "окей", "ладно", "хорошо",
+        "ну", "пожалуйста", "голос", "golos", "люцирион", "лусирион", "lucirion", "войс", "voice", "на", "сегодня", "этом", "это", "ок", "окей", "ладно", "хорошо",
         "большое", "тебе", "вам", "уже", "же", "всё", "все", "так", "просто", "давай",
         "ok", "okay", "you", "it", "for", "now", "that", "is", "very", "much", "please", "for", "today",
         "por", "hoy", "es", "todo", "muchas", "vale", "ya",

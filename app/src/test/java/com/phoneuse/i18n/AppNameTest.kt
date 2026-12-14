@@ -7,8 +7,9 @@ import org.junit.Test
 import java.io.File
 
 /**
- * GOLOS K27: the product is called GOLOS (ГОЛОС in Russian) wherever the user or the model sees it. The original's
- * name, OpenPhoneUse, stays only in the MIT authorship notice; comments and technical ids are not text anyone sees.
+ * GOLOS K27, K87: the product is called Lucirion Voice (in every language, untranslated; formerly GOLOS / ГОЛОС)
+ * wherever the user or the model sees it. The original's name, OpenPhoneUse, stays only in the MIT authorship notice;
+ * comments and technical ids are not text anyone sees.
  */
 class AppNameTest {
     private val before = Lang.current
@@ -20,11 +21,11 @@ class AppNameTest {
 
     @Test fun nameInEveryLanguage() {
         Lang.choose(AppLanguage.ENGLISH)
-        assertEquals("GOLOS", APP_NAME)
+        assertEquals("Lucirion Voice", APP_NAME)
         Lang.choose(AppLanguage.KOREAN)
-        assertEquals("GOLOS", APP_NAME)
+        assertEquals("Lucirion Voice", APP_NAME)
         Lang.choose(AppLanguage.RUSSIAN)
-        assertEquals("ГОЛОС", APP_NAME)
+        assertEquals("Lucirion Voice", APP_NAME)
     }
 
     @Test fun noOldNameInMainCodeStrings() {
@@ -42,13 +43,27 @@ class AppNameTest {
         assertTrue("authorship notices: $notices", notices >= 4)
     }
 
+    /** K87: the old product name is gone from every string in the main code but technical ids nobody sees. */
+    @Test fun noFormerProductNameInMainCodeStrings() {
+        val src = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
+        val found = mutableListOf<String>()
+        src.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+            for (s in stringLiterals(file.readText())) {
+                if (FORMER.none { it.containsMatchIn(s) }) continue
+                if (TECHNICAL.any { it.containsMatchIn(s) }) continue
+                found += "${file.relativeTo(src)}: ${s.take(120)}"
+            }
+        }
+        assertTrue(found.joinToString("\n"), found.isEmpty())
+    }
+
     @Test fun theLicensesScreenNamesTheOriginal() {
         Lang.choose(AppLanguage.RUSSIAN)
         val notice = tr(
-            "GOLOS is based on OpenPhoneUse (MIT), © the OpenPhoneUse authors. Its own code is under the MIT License. This build also bundles the libraries below, each under its own license.",
+            "Lucirion Voice is based on OpenPhoneUse (MIT), © the OpenPhoneUse authors. Its own code is under the MIT License. This build also bundles the libraries below, each under its own license.",
             "",
         )
-        assertTrue(notice, notice.startsWith("ГОЛОС основан на OpenPhoneUse (MIT), © авторы OpenPhoneUse."))
+        assertTrue(notice, notice.startsWith("Lucirion Voice основан на OpenPhoneUse (MIT), © авторы OpenPhoneUse."))
     }
 
     @Test fun scannerSeesStringsNotComments() {
@@ -68,8 +83,17 @@ class AppNameTest {
     private companion object {
         const val OLD = "OpenPhoneUse"
 
+        /** K87: the former product name, as a word (golos-pc://, com.golosai.app and GOLOS-SANDBOX are ids, not names). */
+        val FORMER = listOf(Regex("ГОЛОС"), Regex("(?<![A-Za-z0-9_-])GOLOS(?![A-Za-z0-9_:-])"))
+
+        /**
+         * Strings no user sees: a model catalog's provenance note ("GOLOS K10 report"), wake lock tags ("GOLOS:run"),
+         * the media session's debug tag ("GOLOS") and a log line.
+         */
+        val TECHNICAL = listOf(Regex("^GOLOS K[0-9]"), Regex("^GOLOS$"), Regex("^self-check: could not bring GOLOS back$"))
+
         /** The only text that may name the original: its MIT authorship notice (en, ko, ru). */
-        val AUTHORSHIP = listOf("GOLOS is based on OpenPhoneUse (MIT)", "GOLOS는 OpenPhoneUse(MIT", "ГОЛОС основан на OpenPhoneUse (MIT)")
+        val AUTHORSHIP = listOf("Lucirion Voice is based on OpenPhoneUse (MIT)", "Lucirion Voice는 OpenPhoneUse(MIT", "Lucirion Voice основан на OpenPhoneUse (MIT)")
 
         /**
          * The contents of Kotlin string literals in [src] ("...", raw strings, string templates' nested strings),

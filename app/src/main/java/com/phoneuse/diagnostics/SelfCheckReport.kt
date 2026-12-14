@@ -89,7 +89,7 @@ data class SelfCheckReport(
 
     /** The report as the user copies or shares it. */
     fun text(): String = buildString {
-        append(tr("GOLOS — self-check", "GOLOS — 자체 점검")).append('\n')
+        append(tr("Lucirion Voice — self-check", "Lucirion Voice — 자체 점검")).append('\n')
         append(tr("Version: $appVersion", "버전: $appVersion")).append('\n')
         val skin = phone.skin?.let { " · $it" }.orEmpty()
         append(tr("Phone: ${phone.manufacturer} ${phone.model} · Android ${phone.android} (SDK ${phone.sdk})$skin", "휴대폰: ${phone.manufacturer} ${phone.model} · Android ${phone.android} (SDK ${phone.sdk})$skin")).append('\n')

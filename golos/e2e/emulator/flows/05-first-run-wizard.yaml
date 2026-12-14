@@ -10,7 +10,7 @@ name: "05 Мастер первого запуска - семь шагов с п
     clearState: true
     stopApp: true
 - extendedWaitUntil:
-    visible: "Настроим ГОЛОС"
+    visible: "Настроим Lucirion Voice"
     timeout: 30000
 # The one-time notices wait while the setup is open.
 - assertNotVisible: "Голос остаётся на телефоне"
@@ -88,7 +88,7 @@ name: "05 Мастер первого запуска - семь шагов с п
 - extendedWaitUntil:
     visible: "Скажите, что сделать"
     timeout: 10000
-- assertNotVisible: "Настроим ГОЛОС"
+- assertNotVisible: "Настроим Lucirion Voice"
 
 # Again from Settings.
 - runFlow: ../common/open-settings.yaml
@@ -99,7 +99,7 @@ name: "05 Мастер первого запуска - семь шагов с п
     centerElement: true
 - tapOn: "Мастер первого запуска"
 - extendedWaitUntil:
-    visible: "Настроим ГОЛОС"
+    visible: "Настроим Lucirion Voice"
     timeout: 10000
 - assertVisible: "Шаг 1 из 7"
 - tapOn: "Пропустить"

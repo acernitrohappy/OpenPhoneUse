@@ -136,7 +136,7 @@ internal class QuickPath(
             out.startsWith("ERROR: LOCKED") || out.startsWith("LOCKED") -> failed(LOCKED)
             out.startsWith("CANCELLED") -> failed(tr("$what: you did not confirm it, nothing was done.", "$what: 확인하지 않아서 아무것도 하지 않았어요."))
             out.startsWith("권한 필요") || out.contains("PERMISSION", ignoreCase = false) ->
-                failed(tr("$what: GOLOS has no permission for it yet. Allow it on the card below and ask again.", "$what: 아직 권한이 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+                failed(tr("$what: Lucirion Voice has no permission for it yet. Allow it on the card below and ask again.", "$what: 아직 권한이 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
             out.startsWith("ERROR") || out.startsWith("STOPPED") || out.startsWith("REFUSED") ->
                 failed(listOfNotNull(tr("$what did not work.", "$what 하지 못했어요."), readable(out)).joinToString(" "))
             else -> null
@@ -321,7 +321,7 @@ internal class QuickPath(
         return when {
             speak != null -> done(speak)
             out.startsWith("권한 필요") || r.card != null ->
-                failed(tr("GOLOS cannot read notifications yet. Allow it on the card below and ask again.", "아직 알림을 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+                failed(tr("Lucirion Voice cannot read notifications yet. Allow it on the card below and ask again.", "아직 알림을 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
             out.contains("unknown tool") || out.contains("not available") ->
                 failed(tr("Reading messages is not available on this phone.", "이 휴대폰에서는 메시지를 읽을 수 없어요."))
             else -> failed(tr("Could not read the messages now. Try again in a moment.", "지금은 메시지를 읽지 못했어요. 잠시 뒤 다시 해 주세요."))
@@ -340,7 +340,7 @@ internal class QuickPath(
             val out = r.output.trim()
             if (out.startsWith("ERROR: LOCKED") || out.startsWith("LOCKED")) return failed(LOCKED)
             if (out.startsWith("권한 필요") || r.card != null) {
-                return failed(tr("GOLOS cannot read the contacts yet. Allow it on the card below and ask again.", "아직 연락처를 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+                return failed(tr("Lucirion Voice cannot read the contacts yet. Allow it on the card below and ask again.", "아직 연락처를 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
             }
             val list = contacts(out)
             if (list.isNotEmpty()) {
@@ -646,10 +646,10 @@ internal class QuickPath(
          */
         fun handoff(label: String, reached: Boolean, rest: String): String =
             if (reached) {
-                "GOLOS has already opened «$label» for the first part of the user's request (open_app is done: do not " +
+                "Lucirion Voice has already opened «$label» for the first part of the user's request (open_app is done: do not " +
                     "open it again). Now do the rest of the request: «$rest». The screen of «$label» is below."
             } else {
-                "GOLOS asked the phone to open «$label» for the first part of the user's request, but its screen did not " +
+                "Lucirion Voice asked the phone to open «$label» for the first part of the user's request, but its screen did not " +
                     "come up. Look at the screen below; if «$label» is not on it, call open_app for it. Then do the rest " +
                     "of the request: «$rest»."
             }

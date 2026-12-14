@@ -241,7 +241,7 @@ class K86PathMemoryTest {
         PathDemo.feed(click(tg, "Продолжить"))
         val done = say(dev, book, "готово")
         assertEquals(done.toString(), TaskStatus.COMPLETED, done.status)
-        assertTrue(done.summary, "В банковском приложении не записывал: ГОЛОС не работает с банковскими приложениями." in done.summary)
+        assertTrue(done.summary, "В банковском приложении не записывал: Lucirion Voice не работает с банковскими приложениями." in done.summary)
         assertTrue(done.summary, "Пароли и коды не записаны." in done.summary)
         val skill = book.lastPlan!!
         assertEquals(listOf(SkillStep.OpenApp(tg), SkillStep.Tap(Selector(text = listOf("Войти"))), SkillStep.Tap(Selector(text = listOf("Продолжить")))), skill.steps)

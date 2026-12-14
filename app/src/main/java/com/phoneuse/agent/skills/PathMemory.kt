@@ -543,8 +543,8 @@ object PathDemo {
 
     val BANK_NOTE: String
         get() = tr(
-            "I don't record in banking apps: GOLOS does not operate them. Do this part yourself.",
-            "은행 앱에서는 기록하지 않아요: GOLOS는 은행 앱을 조작하지 않아요. 이 부분은 직접 해 주세요.",
+            "I don't record in banking apps: Lucirion Voice does not operate them. Do this part yourself.",
+            "은행 앱에서는 기록하지 않아요: Lucirion Voice는 은행 앱을 조작하지 않아요. 이 부분은 직접 해 주세요.",
         )
 }
 

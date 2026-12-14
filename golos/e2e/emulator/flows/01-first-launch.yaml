@@ -2,9 +2,9 @@
 # setup (skipped here, see 05) and, as 0.2.1 does on a clean install ("Только локальный голос" on, no voice model),
 # offers the voice models once; "Позже" downloads nothing and the offer does not come back. The home screen is
 # GOLOS's own (K36): the large mic "Скажите, что сделать", the latest tasks, no quick-action cards. The conversation
-# list is titled "ГОЛОС".
+# list is titled "Lucirion Voice" (K87; formerly "ГОЛОС").
 appId: com.golosai.app
-name: "01 Первый запуск - русский интерфейс, предложение голосовых моделей один раз, заголовок ГОЛОС"
+name: "01 Первый запуск - русский интерфейс, предложение голосовых моделей один раз, заголовок Lucirion Voice"
 ---
 - runFlow: ../common/start-clean.yaml
 # The one-time offer (voice/VoiceModelsNotice.kt): what it says and both answers.
@@ -35,12 +35,12 @@ name: "01 Первый запуск - русский интерфейс, пре�
 - assertNotVisible: "Ask me anything"
 - assertNotVisible: "무엇이든 말해 주세요"
 - assertNotVisible: "Say what to do"
-# The conversation list is in Russian too, titled "ГОЛОС", and empty on a clean start.
+# The conversation list is in Russian too, titled "Lucirion Voice", and empty on a clean start.
 - tapOn: "Разговоры"
 - extendedWaitUntil:
     visible: "Чатов пока нет"
     timeout: 10000
-- assertVisible: "ГОЛОС"
+- assertVisible: "Lucirion Voice"
 - assertNotVisible: "OpenPhoneUse"
 - assertVisible: "Настройки"
 - assertVisible: "Рутины"
@@ -56,4 +56,4 @@ name: "01 Первый запуск - русский интерфейс, пре�
     timeout: 5000
 - assertNotVisible: "Голос остаётся на телефоне"
 # The setup was skipped: it does not open again by itself.
-- assertNotVisible: "Настроим ГОЛОС"
+- assertNotVisible: "Настроим Lucirion Voice"

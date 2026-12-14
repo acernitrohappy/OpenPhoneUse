@@ -58,9 +58,9 @@ object FirstRun {
     /** The status line of reading messenger notifications; when off, says what will not work. */
     fun readingLine(reading: Boolean): String =
         if (reading) {
-            tr("GOLOS can read messenger notifications", "GOLOS가 메신저 알림을 읽을 수 있어요")
+            tr("Lucirion Voice can read messenger notifications", "Lucirion Voice가 메신저 알림을 읽을 수 있어요")
         } else {
-            tr("reading messenger notifications is off: GOLOS can't tell who wrote to you", "메신저 알림 읽기가 꺼져 있어요: 누가 메시지를 보냈는지 GOLOS가 알려 줄 수 없어요")
+            tr("reading messenger notifications is off: Lucirion Voice can't tell who wrote to you", "메신저 알림 읽기가 꺼져 있어요: 누가 메시지를 보냈는지 Lucirion Voice가 알려 줄 수 없어요")
         }
 
     /** The steps a task by voice cannot do without; the check step lists them and goes back to them. */
@@ -114,32 +114,32 @@ object FirstRun {
      */
     fun restrictedHint(skin: Skin): String = when (skin) {
         Skin.COLOROS -> tr(
-            "If GOLOS is grey in the list (realme, OPPO, OnePlus): Settings › Apps › App management › GOLOS › ⋮ at the top right › Allow restricted settings. Then turn the service on again.",
-            "목록에서 GOLOS가 회색이면(realme, OPPO, OnePlus): 설정 › 앱 › 앱 관리 › GOLOS › 오른쪽 위 ⋮ › 제한된 설정 허용. 그다음 서비스를 다시 켜 주세요.",
+            "If Lucirion Voice is grey in the list (realme, OPPO, OnePlus): Settings › Apps › App management › Lucirion Voice › ⋮ at the top right › Allow restricted settings. Then turn the service on again.",
+            "목록에서 Lucirion Voice가 회색이면(realme, OPPO, OnePlus): 설정 › 앱 › 앱 관리 › Lucirion Voice › 오른쪽 위 ⋮ › 제한된 설정 허용. 그다음 서비스를 다시 켜 주세요.",
         )
         Skin.MIUI -> tr(
-            "If GOLOS is grey in the list (Xiaomi, Redmi, POCO): Settings › Apps › Manage apps › GOLOS › ⋮ at the top right › Allow restricted settings. Then turn the service on again.",
-            "목록에서 GOLOS가 회색이면(Xiaomi, Redmi, POCO): 설정 › 앱 › 앱 관리 › GOLOS › 오른쪽 위 ⋮ › 제한된 설정 허용. 그다음 서비스를 다시 켜 주세요.",
+            "If Lucirion Voice is grey in the list (Xiaomi, Redmi, POCO): Settings › Apps › Manage apps › Lucirion Voice › ⋮ at the top right › Allow restricted settings. Then turn the service on again.",
+            "목록에서 Lucirion Voice가 회색이면(Xiaomi, Redmi, POCO): 설정 › 앱 › 앱 관리 › Lucirion Voice › 오른쪽 위 ⋮ › 제한된 설정 허용. 그다음 서비스를 다시 켜 주세요.",
         )
         Skin.ONE_UI, Skin.OTHER -> tr(
-            "If GOLOS is grey in the list: Settings › Apps › GOLOS › ⋮ at the top right › Allow restricted settings. Then turn the service on again.",
-            "목록에서 GOLOS가 회색이면: 설정 › 애플리케이션 › GOLOS › 오른쪽 위 ⋮ › 제한된 설정 허용. 그다음 서비스를 다시 켜 주세요.",
+            "If Lucirion Voice is grey in the list: Settings › Apps › Lucirion Voice › ⋮ at the top right › Allow restricted settings. Then turn the service on again.",
+            "목록에서 Lucirion Voice가 회색이면: 설정 › 애플리케이션 › Lucirion Voice › 오른쪽 위 ⋮ › 제한된 설정 허용. 그다음 서비스를 다시 켜 주세요.",
         )
     }
 
     /** Where "Unrestricted" battery use is set on this kind of phone. */
     fun batteryHint(skin: Skin): String = when (skin) {
         Skin.COLOROS -> tr(
-            "Battery: in GOLOS's app info › Battery usage, allow background activity (Unrestricted). Otherwise ColorOS stops a long task.",
-            "배터리: GOLOS 앱 정보 › 배터리 사용에서 백그라운드 활동 허용(제한 없음). 그렇지 않으면 ColorOS가 긴 작업을 멈춰요.",
+            "Battery: in Lucirion Voice's app info › Battery usage, allow background activity (Unrestricted). Otherwise ColorOS stops a long task.",
+            "배터리: Lucirion Voice 앱 정보 › 배터리 사용에서 백그라운드 활동 허용(제한 없음). 그렇지 않으면 ColorOS가 긴 작업을 멈춰요.",
         )
         Skin.MIUI -> tr(
-            "Battery: in GOLOS's app info › Battery saver, choose No restrictions. Otherwise MIUI stops a long task.",
-            "배터리: GOLOS 앱 정보 › 배터리 절약에서 제한 없음을 고르세요. 그렇지 않으면 MIUI가 긴 작업을 멈춰요.",
+            "Battery: in Lucirion Voice's app info › Battery saver, choose No restrictions. Otherwise MIUI stops a long task.",
+            "배터리: Lucirion Voice 앱 정보 › 배터리 절약에서 제한 없음을 고르세요. 그렇지 않으면 MIUI가 긴 작업을 멈춰요.",
         )
         Skin.ONE_UI, Skin.OTHER -> tr(
-            "Battery: in GOLOS's app info › Battery, choose Unrestricted, so a long task is not cut off.",
-            "배터리: GOLOS 앱 정보 › 배터리에서 제한 없음을 고르면 긴 작업이 끊기지 않아요.",
+            "Battery: in Lucirion Voice's app info › Battery, choose Unrestricted, so a long task is not cut off.",
+            "배터리: Lucirion Voice 앱 정보 › 배터리에서 제한 없음을 고르면 긴 작업이 끊기지 않아요.",
         )
     }
 

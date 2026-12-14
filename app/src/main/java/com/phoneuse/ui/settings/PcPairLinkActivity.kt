@@ -109,8 +109,8 @@ private fun PairLinkSheet(gate: PcPairLinkGate, onDone: () -> Unit) {
                     )
                     Text(
                         tr(
-                            "This link pairs GOLOS with GOLOS PC. Connect only if you opened the QR code or the link on your own computer just now.",
-                            "이 링크는 GOLOS를 GOLOS PC와 연결해요. 방금 내 컴퓨터에서 QR 코드나 링크를 연 경우에만 연결하세요.",
+                            "This link pairs Lucirion Voice with Lucirion Voice PC. Connect only if you opened the QR code or the link on your own computer just now.",
+                            "이 링크는 Lucirion Voice를 Lucirion Voice PC와 연결해요. 방금 내 컴퓨터에서 QR 코드나 링크를 연 경우에만 연결하세요.",
                         ),
                         fontSize = 13.sp, lineHeight = 19.sp, color = c.textSub,
                     )

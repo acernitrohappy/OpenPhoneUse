@@ -155,7 +155,7 @@ object HybridBrain {
     /** The line on the local result when no cloud provider is set up. */
     val SETUP_HINT: String
         get() = tr(
-            "You can connect the cloud in Settings: then GOLOS can do such a task there, each time with your yes.",
+            "You can connect the cloud in Settings: then Lucirion Voice can do such a task there, each time with your yes.",
             "설정에서 클라우드를 연결할 수 있어요. 그러면 이런 작업을 매번 허락을 받아 클라우드에서 할 수 있어요.",
         )
 

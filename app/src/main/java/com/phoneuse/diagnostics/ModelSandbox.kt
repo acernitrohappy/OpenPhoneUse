@@ -279,11 +279,11 @@ object ModelSandbox {
         val notes = listOf(com.phoneuse.agent.ObserveGuard.stopNote(false), com.phoneuse.agent.ObserveGuard.stopNote(true))
         val stopped = listOfNotNull(o.failure, o.answer).any { text -> notes.any { it in text } }
         val lines = ArrayList<CheckLine>()
-        lines += CheckLine(tr("Start: GOLOS's own screen in front (as a task typed in the app)", "시작: GOLOS 자체 화면이 앞에 있어요 (앱에서 입력한 작업처럼)"))
+        lines += CheckLine(tr("Start: Lucirion Voice's own screen in front (as a task typed in the app)", "시작: Lucirion Voice 자체 화면이 앞에 있어요 (앱에서 입력한 작업처럼)"))
         lines += if (own.opened) {
-            CheckLine(tr("The model opened the app (open_app) from GOLOS's screen after ${own.reads} reads of it", "모델이 GOLOS 화면을 ${own.reads}번 읽은 뒤 앱을 열었어요 (open_app)"), CheckMark.OK)
+            CheckLine(tr("The model opened the app (open_app) from Lucirion Voice's screen after ${own.reads} reads of it", "모델이 Lucirion Voice 화면을 ${own.reads}번 읽은 뒤 앱을 열었어요 (open_app)"), CheckMark.OK)
         } else {
-            CheckLine(tr("The model did not open the app: it read GOLOS's screen ${own.reads} times", "모델이 앱을 열지 않았어요: GOLOS 화면을 ${own.reads}번 읽었어요"), CheckMark.WARN)
+            CheckLine(tr("The model did not open the app: it read Lucirion Voice's screen ${own.reads} times", "모델이 앱을 열지 않았어요: Lucirion Voice 화면을 ${own.reads}번 읽었어요"), CheckMark.WARN)
         }
         if (stopped) {
             lines += CheckLine(
@@ -301,7 +301,7 @@ object ModelSandbox {
     fun merge(main: ScenarioResult, own: ScenarioResult): ScenarioResult = main.copy(
         mark = CheckMark.worst(listOf(main.mark, own.mark)),
         ms = main.ms + own.ms,
-        lines = main.lines + CheckLine(tr("S5 from GOLOS's screen:", "GOLOS 화면에서 시작한 S5:")) + own.lines,
+        lines = main.lines + CheckLine(tr("S5 from Lucirion Voice's screen:", "Lucirion Voice 화면에서 시작한 S5:")) + own.lines,
     )
 }
 

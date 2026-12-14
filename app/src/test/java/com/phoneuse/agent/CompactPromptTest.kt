@@ -161,7 +161,7 @@ class CompactPromptTest {
         val noAuto = CompactPrompt.instructions(AgentPrompt.build(p, memoryOn = true, autoRemember = false))
         assertFalse(noAuto, "save it with remember" in noAuto)
         // Instructions without the full rules (a test's own) get the rules alone.
-        assertTrue(CompactPrompt.instructions("custom").startsWith("You are GOLOS"))
+        assertTrue(CompactPrompt.instructions("custom").startsWith("You are Lucirion Voice"))
         // English app: English named.
         Lang.choose(AppLanguage.ENGLISH)
         assertTrue("in English" in CompactPrompt.instructions(AgentPrompt.build(Personalization(), false, false)))

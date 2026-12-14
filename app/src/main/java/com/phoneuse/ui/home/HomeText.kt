@@ -18,7 +18,7 @@ object HomeText {
     val MIC_HINT: String get() = tr("For example: “Open settings” or “Set an alarm for 7”", "예: “설정 열어줘”, “7시에 알람 맞춰줘”")
 
     /** GOLOS K39: while the brain is not ready the mic promises nothing: no examples under it, but this. */
-    val MIC_NOT_READY: String get() = tr("GOLOS cannot do tasks yet", "GOLOS는 아직 작업을 할 수 없어요")
+    val MIC_NOT_READY: String get() = tr("Lucirion Voice cannot do tasks yet", "Lucirion Voice는 아직 작업을 할 수 없어요")
 
     /** GOLOS K39: after it: the banner above says why and what to do. */
     val MIC_NOT_READY_HINT: String get() = tr("First do what the message above says", "먼저 위의 안내대로 해 주세요")
@@ -37,7 +37,7 @@ object HomeText {
     val TODAY: String get() = tr("Today", "오늘 챙길 것")
 
     /** The setup reminder on the home screen while the wizard was skipped and something important is missing. */
-    val SETUP_LEFT: String get() = tr("Finish setting up GOLOS", "GOLOS 설정 마치기")
+    val SETUP_LEFT: String get() = tr("Finish setting up Lucirion Voice", "Lucirion Voice 설정 마치기")
 
     val STOP: String get() = tr("Stop", "중단")
     val STOP_LABEL: String get() = tr("Stop the task", "작업 중단")

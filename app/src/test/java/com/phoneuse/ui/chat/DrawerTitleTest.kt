@@ -20,9 +20,9 @@ class DrawerTitleTest {
 
     @Test fun titleIsGolos() {
         Lang.choose(AppLanguage.RUSSIAN)
-        assertEquals("ГОЛОС", DRAWER_TITLE)
+        assertEquals("Lucirion Voice", DRAWER_TITLE)
         Lang.choose(AppLanguage.ENGLISH)
-        assertEquals("GOLOS", DRAWER_TITLE)
+        assertEquals("Lucirion Voice", DRAWER_TITLE)
     }
 
     @Test fun theDrawerShowsTheTitleNotTheOldName() {

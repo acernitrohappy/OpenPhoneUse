@@ -1,4 +1,6 @@
-﻿# GOLOS K37: "ГОЛОС ПК" — установка и запуск мозга ГОЛОСА на компьютере владельца (Windows 10/11).
+﻿# GOLOS K37: "Lucirion Voice PC" (ранее «ГОЛОС ПК») — установка и запуск мозга Lucirion Voice на компьютере владельца
+# (Windows 10/11). K87: новое имя только в том, что видно человеку; пути GOLOS-PC, имена файлов и правило
+# брандмауэра прежние — на них завязана уже установленная система.
 #
 # Двойной щелчок по golos-pc.bat запускает этот файл. Что он делает:
 #   1. Проверяет Ollama. Если нет — открывает официальную страницу ollama.com/download и останавливается
@@ -10,7 +12,7 @@
 #   5. Ставит мост golos-bridge в %LOCALAPPDATA%\GOLOS-PC: HTTPS, код спаривания, только домашняя сеть.
 #      Код и ключ сертификата — в %APPDATA%\GOLOS-PC (ваш профиль), не в репозитории.
 #   6. Правило брандмауэра: вход на порт моста только из ЧАСТНОЙ сети (спросит права администратора один раз).
-#   7. Ярлык "ГОЛОС ПК" на рабочем столе со своей иконкой; показывает адрес и код для телефона.
+#   7. Ярлык "Lucirion Voice PC" на рабочем столе (старый ярлык "ГОЛОС ПК" убирается) со своей иконкой; показывает адрес и код для телефона.
 #
 #   powershell -ExecutionPolicy Bypass -File install-golos-pc.ps1            установка (или запуск, если уже установлено)
 #   ... -Run           запустить мост и показать код            ... -Install   установить заново
@@ -131,7 +133,7 @@ function Bridge([string[]]$arguments) {
 function Installed { return (Test-Path (Join-Path $AppDir "installed.txt")) -and (Test-Path (Join-Path $AppDir "python.txt")) }
 
 function Start-Bridge {
-    $Host.UI.RawUI.WindowTitle = "ГОЛОС ПК"
+    $Host.UI.RawUI.WindowTitle = "Lucirion Voice PC"
     $o = Find-Ollama
     if ($o -and -not (Test-Port "127.0.0.1" 11434)) {
         Say "Запускаю Ollama…"
@@ -141,7 +143,7 @@ function Start-Bridge {
     }
     foreach ($ip in Lan-Addresses) {
         if (Test-Port $ip 11434) {
-            Say "ВНИМАНИЕ: Ollama видна в сети по адресу ${ip}:11434 (без пароля). Закройте Ollama в трее и запустите ГОЛОС ПК снова." "Yellow"
+            Say "ВНИМАНИЕ: Ollama видна в сети по адресу ${ip}:11434 (без пароля). Закройте Ollama в трее и запустите Lucirion Voice PC снова." "Yellow"
         }
     }
     $rc = Bridge @("serve")
@@ -150,25 +152,25 @@ function Start-Bridge {
 
 # ---------------------------------------------------------------------------------------------------------------
 if ($NewCode) {
-    if (-not (Installed)) { Fail "ГОЛОС ПК ещё не установлен: запустите golos-pc.bat." }
+    if (-not (Installed)) { Fail "Lucirion Voice PC ещё не установлен: запустите golos-pc.bat." }
     $null = Bridge @("new-code")
     if (-not $Unattended) { Read-Host "Нажмите Enter, чтобы закрыть" | Out-Null }
     exit 0
 }
 if ($Qr) {
     # GOLOS K79: телефон сканирует QR — переписывать адрес и код не нужно.
-    if (-not (Installed)) { Fail "ГОЛОС ПК ещё не установлен: запустите golos-pc.bat." }
+    if (-not (Installed)) { Fail "Lucirion Voice PC ещё не установлен: запустите golos-pc.bat." }
     $null = Bridge @("qr")
     if (-not $Unattended) { Read-Host "Нажмите Enter, чтобы закрыть" | Out-Null }
     exit 0
 }
 if ($Run -or ((Installed) -and -not $Install)) {
-    if (-not (Installed)) { Fail "ГОЛОС ПК ещё не установлен: запустите golos-pc.bat." }
+    if (-not (Installed)) { Fail "Lucirion Voice PC ещё не установлен: запустите golos-pc.bat." }
     Start-Bridge
     exit 0
 }
 
-Say "ГОЛОС ПК — установка. Ничего не отправляется в интернет, кроме скачивания модели из библиотеки Ollama." "Green"
+Say "Lucirion Voice PC — установка. Ничего не отправляется в интернет, кроме скачивания модели из библиотеки Ollama." "Green"
 
 # 1. Ollama ------------------------------------------------------------------------------------------------------
 Step "1/7 Ollama"
@@ -271,7 +273,7 @@ if ($ollama) {
     for ($i = 0; $i -lt 30 -and -not (Test-Port "127.0.0.1" 11434); $i++) { Start-Sleep -Milliseconds 500 }
     if (-not (Test-Port "127.0.0.1" 11434)) { Fail "Ollama не запустилась. Запустите её из меню Пуск и повторите." }
     foreach ($ip in Lan-Addresses) {
-        if (Test-Port $ip 11434) { Say "ВНИМАНИЕ: Ollama всё ещё видна по ${ip}:11434. Перезагрузите компьютер и запустите ГОЛОС ПК." "Yellow" }
+        if (Test-Port $ip 11434) { Say "ВНИМАНИЕ: Ollama всё ещё видна по ${ip}:11434. Перезагрузите компьютер и запустите Lucirion Voice PC." "Yellow" }
     }
     Say "Готово: Ollama отвечает только на 127.0.0.1:11434."
 }
@@ -347,11 +349,11 @@ if ($NoFirewall) {
 }
 
 # 7. Ярлык -------------------------------------------------------------------------------------------------------
-Step "7/7 Ярлык «ГОЛОС ПК» на рабочем столе"
+Step "7/7 Ярлык «Lucirion Voice PC» на рабочем столе"
 $desktop = [Environment]::GetFolderPath("Desktop")
 if (-not $desktop) { $desktop = Join-Path $env:USERPROFILE "Desktop" }
 New-Item -ItemType Directory -Force -Path $desktop | Out-Null
-$lnk = Join-Path $desktop "ГОЛОС ПК.lnk"
+$lnk = Join-Path $desktop "Lucirion Voice PC.lnk"
 # WScript.Shell saves only to a path in the system code page: an ASCII name first, then renamed (Unicode-safe).
 $tmp = Join-Path $desktop "golos-pc-shortcut.lnk"
 $shell = New-Object -ComObject WScript.Shell
@@ -359,15 +361,18 @@ $s = $shell.CreateShortcut($tmp)
 $s.TargetPath = Join-Path $AppDir "golos-pc.bat"
 $s.WorkingDirectory = $AppDir
 $s.IconLocation = (Join-Path $AppDir "golos-pc.ico") + ",0"
-$s.Description = "GOLOS PC: the GOLOS brain on this computer"
+$s.Description = "Lucirion Voice PC: the Lucirion Voice brain on this computer"
 $s.Save()
 if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }
 Move-Item -LiteralPath $tmp -Destination $lnk -Force
+# K87: the desktop shortcut of the former name, made by an earlier install of this script, goes.
+$oldLnk = Join-Path $desktop "ГОЛОС ПК.lnk"
+if (Test-Path -LiteralPath $oldLnk) { Remove-Item -LiteralPath $oldLnk -Force -ErrorAction SilentlyContinue }
 Set-Content -Path (Join-Path $AppDir "installed.txt") -Value ("{0} {1}" -f (Get-Date -Format s), $Model) -Encoding UTF8
 Say "Ярлык: $lnk"
 
 Say ""
-Say "Установка закончена. Дальше на телефоне: ГОЛОС → Настройки → AI → «Мой компьютер» → «Сканировать QR»." "Green"
+Say "Установка закончена. Дальше на телефоне: Lucirion Voice → Настройки → AI → «Мой компьютер» → «Сканировать QR»." "Green"
 if ($Unattended) {
     $null = Bridge @("show")
     exit 0
