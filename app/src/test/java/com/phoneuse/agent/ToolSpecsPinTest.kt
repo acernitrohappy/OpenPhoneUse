@@ -119,9 +119,9 @@ class ToolSpecsPinTest {
         // K20: the risk argument of the screen tools gained "none" (the only judgment that clears a weak keyword
         // hit) and "call" (audit findings 1 and 2).
         // K27: finish.stay_in_app says the app returns to the GOLOS chat (was OpenPhoneUse); only the name changed.
-        const val BARE_HASH = "36dfbcfda956aecba31f9e0d5e4b63afc573e0d55c4bddb617b6ac3e145d496c"
+        const val BARE_HASH = "d137cc97b94d55d4b06f5d204c0649d71613fc254e5a5b8ed37485e6bae86b7b"
         // K12: the call tool's description says the confirmation card always comes (K09). K20: as BARE_HASH.
         // K27: as BARE_HASH.
-        const val FULL_HASH = "f2f90350b844bd5ec3f17145580543ed046bd812a4d52a8a27046b15115679bf"
+        const val FULL_HASH = "2a3b3b6d954b6992c6875695e45b017d8100da50a0e6833565d4a4e0837cd1a9"
     }
 }
