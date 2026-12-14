@@ -84,6 +84,8 @@ internal fun LicensesPage(onBack: () -> Unit, modifier: Modifier) {
                 ),
                 Modifier.padding(horizontal = 6.dp, vertical = 4.dp), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub,
             )
+            // K87: the MIT License asks for the copyright and permission notice in every copy: the full text, untranslated.
+            Text(OPENPHONEUSE_LICENSE, Modifier.padding(horizontal = 6.dp, vertical = 4.dp), fontSize = 11.sp, lineHeight = 15.sp, color = c.textSub)
             if (list == null) return@Column
             if (list.libraries.isEmpty()) {
                 Text(tr("Couldn't load the list.", "목록을 불러오지 못했어요."), Modifier.padding(6.dp), fontSize = 14.sp, color = c.textSub)
@@ -155,3 +157,28 @@ private fun LicenseGroup(content: @Composable ColumnScope.() -> Unit) {
 private fun LicenseDivider(first: Boolean) {
     if (!first) Box(Modifier.fillMaxWidth().height(1.dp).background(pu.lineSoft))
 }
+
+/** K87: OpenPhoneUse's LICENSE, word for word (MIT: the notice goes with every copy). */
+internal const val OPENPHONEUSE_LICENSE = """
+MIT License
+
+Copyright (c) 2026 joungminsung
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+"""
