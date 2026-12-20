@@ -11,7 +11,10 @@ object CompatibleEndpoints {
     /** A known server: [baseUrl] ends with a slash; [needsKey] false for local servers that take none. */
     data class Preset(val name: String, val baseUrl: String, val needsKey: Boolean = true)
 
+    const val NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1/"
+
     val PRESETS = listOf(
+        Preset("NVIDIA NIM", NVIDIA_BASE_URL),
         Preset("OpenRouter", "https://openrouter.ai/api/v1/"),
         Preset("Groq", "https://api.groq.com/openai/v1/"),
         Preset("Mistral", "https://api.mistral.ai/v1/"),
@@ -39,6 +42,7 @@ object CompatibleEndpoints {
         val text = raw.trim()
         if (text.isEmpty()) return Parsed.Invalid
         val url = text.toHttpUrlOrNull() ?: return Parsed.Invalid
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) return Parsed.Invalid
         if (url.scheme == "http" && url.host.lowercase() !in CLEARTEXT_HOSTS) return Parsed.NeedsHttps
         val segments = url.pathSegments.filter { it.isNotEmpty() }.toMutableList()
         when {
@@ -48,6 +52,12 @@ object CompatibleEndpoints {
         val path = segments.joinToString("/") { it }
         val base = url.newBuilder().query(null).fragment(null).encodedPath("/" + if (path.isEmpty()) "" else "$path/").build()
         return Parsed.Ok(base.toString())
+    }
+
+    /** Changing provider must not carry a previous server\'s API key into the new configuration. */
+    fun sameServer(old: String, new: String): Boolean {
+        val parsed = parse(old) as? Parsed.Ok ?: return false
+        return parsed == parse(new)
     }
 
     /** The host shown in Settings and the drawer ("openrouter.ai", "localhost:11434"). */

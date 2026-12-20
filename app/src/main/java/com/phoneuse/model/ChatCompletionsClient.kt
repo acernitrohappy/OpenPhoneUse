@@ -48,6 +48,10 @@ class ChatCompletionsClient(
      */
     data class Endpoint(val baseUrl: String, val unauthorizedMessage: String, val maxTokens: Int? = null)
 
+    // NVIDIA Super documents none/low/high, not medium, and supports serial tool requests.
+    private val nvidiaSuper = endpoint.baseUrl == com.phoneuse.app.CompatibleEndpoints.NVIDIA_BASE_URL &&
+        options.model == "nvidia/nemotron-3.5-super-vl-120b-a12b"
+
     private val json = Json { ignoreUnknownKeys = true }
 
     /** Which response each call came from, so a turn's calls go back as one assistant message. */
@@ -77,10 +81,13 @@ class ChatCompletionsClient(
         buildJsonObject {
             put("model", options.model)
             put("messages", messages(instructions, input))
-            if (tools.isNotEmpty()) put("tools", buildJsonArray { tools.forEach { add(it.toJson()) } })
+            if (tools.isNotEmpty()) {
+                put("tools", buildJsonArray { tools.forEach { add(it.toJson()) } })
+                if (nvidiaSuper) put("parallel_tool_calls", false)
+            }
             put("stream", true)
             put("stream_options", buildJsonObject { put("include_usage", true) })
-            effort?.let { put("reasoning_effort", it) }
+            effort?.let { put("reasoning_effort", if (nvidiaSuper && it == "medium") "low" else it) }
             endpoint.maxTokens?.let { put("max_tokens", it) }
         }.toString()
 

@@ -21,6 +21,7 @@ class NetworkAuditTest {
         "chatgpt.com" to "link the user opens in the browser to manage plan usage; never fetched by the app",
         "api.x.ai" to "Grok model calls",
         "generativelanguage.googleapis.com" to "Gemini model calls",
+        "integrate.api.nvidia.com" to "NVIDIA NIM preset (user-selected external model; cloud consent applies)",
         "openrouter.ai" to "OpenAI-compatible preset (used only if the user picks it)",
         "api.together.xyz" to "OpenAI-compatible preset (used only if the user picks it)",
         "api.mistral.ai" to "OpenAI-compatible preset (used only if the user picks it)",

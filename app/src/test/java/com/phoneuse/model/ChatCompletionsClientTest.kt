@@ -58,6 +58,20 @@ class ChatCompletionsClientTest {
         assertEquals("tap", fn["function"]!!.jsonObject["name"]!!.jsonPrimitive.content)
     }
 
+    @Test fun nvidiaSuperUsesDocumentedEffortAndSerialToolCalls() {
+        val c = ChatCompletionsClient(
+            com.phoneuse.app.ModelProviders.compatibleEndpoint(com.phoneuse.app.CompatibleEndpoints.NVIDIA_BASE_URL),
+            "test-key", ModelOptions("nvidia/nemotron-3.5-super-vl-120b-a12b", false, "medium"), http,
+        )
+        val body = Json.parseToJsonElement(c.body("i", listOf(InputItem.UserText("go")), listOf(tool), "medium")).jsonObject
+        assertEquals("low", body["reasoning_effort"]!!.jsonPrimitive.content)
+        assertEquals("false", body["parallel_tool_calls"]!!.jsonPrimitive.content)
+        assertEquals("tap", body["tools"]!!.jsonArray[0].jsonObject["function"]!!.jsonObject["name"]!!.jsonPrimitive.content)
+        val other = Json.parseToJsonElement(client().body("i", emptyList(), listOf(tool), "medium")).jsonObject
+        assertEquals("medium", other["reasoning_effort"]!!.jsonPrimitive.content)
+        assertFalse(other.containsKey("parallel_tool_calls"))
+    }
+
     @Test fun streamsTextAndAccumulatesToolCallsByIndexWithUsage() = runBlocking {
         server.enqueue(
             sse(

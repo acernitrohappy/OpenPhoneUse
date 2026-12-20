@@ -37,6 +37,16 @@ class CompatibleEndpointsTest {
         assertEquals(Parsed.Invalid, CompatibleEndpoints.parse("ftp://example.com"))
     }
 
+    @Test fun nvidiaPresetAndServerChanges() {
+        val nvidia = CompatibleEndpoints.PRESETS.single { it.name == "NVIDIA NIM" }
+        assertTrue(nvidia.needsKey)
+        assertEquals(Parsed.Ok(nvidia.baseUrl), CompatibleEndpoints.parse(nvidia.baseUrl + "chat/completions"))
+        assertTrue(CompatibleEndpoints.sameServer(nvidia.baseUrl, nvidia.baseUrl.trimEnd('/')))
+        assertFalse(CompatibleEndpoints.sameServer(nvidia.baseUrl, "https://api.groq.com/openai/v1/"))
+        assertFalse(CompatibleEndpoints.sameServer(nvidia.baseUrl, "https://integrate.api.nvidia.com.evil.example/v1/"))
+        assertEquals(Parsed.Invalid, CompatibleEndpoints.parse("https://user:secret@example.com/v1/"))
+    }
+
     @Test fun everyPresetParsesToItself() {
         for (p in CompatibleEndpoints.PRESETS) assertEquals(p.name, Parsed.Ok(p.baseUrl), CompatibleEndpoints.parse(p.baseUrl))
     }

@@ -1177,12 +1177,18 @@ private fun GeminiExtras(settings: SettingsStore, http: OkHttpClient, scope: Cor
 private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo, scope: CoroutineScope, onAccountChanged: () -> Unit) {
     val c = pu
     var urlText by rememberSaveable { mutableStateOf(account.compatibleBaseUrl) }
-    var keyText by rememberSaveable { mutableStateOf("") }
+    var keyText by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(false) }
     var urlError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         urlText = settings.compatibleBaseUrl.first()
         keyText = settings.providerKey(AuthMode.COMPATIBLE).first()
+    }
+    fun updateUrl(value: String) {
+        if (value != urlText && !com.phoneuse.app.CompatibleEndpoints.sameServer(urlText, value)) keyText = ""
+        urlText = value
+        saved = false
+        urlError = null
     }
     val preset = com.phoneuse.app.CompatibleEndpoints.PRESETS.firstOrNull { it.baseUrl == urlText.trim() }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1206,16 +1212,14 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
                     .background(if (on) c.accentSoft else androidx.compose.ui.graphics.Color.Transparent)
                     .border(1.dp, if (on) c.accentBorder else c.inputBorder, chipShape)
                     .clickable(role = Role.Button) {
-                        urlText = p.baseUrl
-                        saved = false
-                        urlError = null
+                        updateUrl(p.baseUrl)
                     }
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 fontSize = 13.5.sp, color = if (on) c.accentText else c.text2,
             )
         }
     }
-    CompatibleField(urlText, { urlText = it; saved = false; urlError = null }, "https://…/v1", secret = false)
+    CompatibleField(urlText, { updateUrl(it) }, "https://…/v1", secret = false)
     CompatibleField(
         keyText, { keyText = it; saved = false },
         if (preset?.needsKey == false) tr("API key (leave empty for a local server)", "API 키 (로컬 서버는 비워 두세요)") else tr("API key", "API 키"),
@@ -1225,8 +1229,13 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
     PuButton(if (saved) tr("Saved", "저장됨") else tr("Save", "저장"), {
         when (val parsed = com.phoneuse.app.CompatibleEndpoints.parse(urlText)) {
             is com.phoneuse.app.CompatibleEndpoints.Parsed.Ok -> scope.launch {
+                // Drop the previous provider key before publishing a different endpoint.
+                val newKey = keyText
+                if (!com.phoneuse.app.CompatibleEndpoints.sameServer(settings.compatibleBaseUrl.first(), parsed.baseUrl)) {
+                    settings.setProviderKey(AuthMode.COMPATIBLE, "")
+                }
                 settings.setCompatibleBaseUrl(parsed.baseUrl)
-                settings.setProviderKey(AuthMode.COMPATIBLE, keyText)
+                settings.setProviderKey(AuthMode.COMPATIBLE, newKey)
                 urlText = parsed.baseUrl
                 saved = true
                 onAccountChanged()
