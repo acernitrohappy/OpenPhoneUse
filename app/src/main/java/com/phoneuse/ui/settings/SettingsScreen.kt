@@ -1180,6 +1180,9 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
     var keyText by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(false) }
     var urlError by remember { mutableStateOf<String?>(null) }
+    var checkingNvidia by remember { mutableStateOf(false) }
+    var nvidiaResult by remember { mutableStateOf<String?>(null) }
+    val cloudAllowed by settings.cloudAllowed.collectAsState(false)
     LaunchedEffect(Unit) {
         urlText = settings.compatibleBaseUrl.first()
         keyText = settings.providerKey(AuthMode.COMPATIBLE).first()
@@ -1189,6 +1192,7 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
         urlText = value
         saved = false
         urlError = null
+        nvidiaResult = null
     }
     val preset = com.phoneuse.app.CompatibleEndpoints.PRESETS.firstOrNull { it.baseUrl == urlText.trim() }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1219,9 +1223,13 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
             )
         }
     }
+    if (preset?.baseUrl == com.phoneuse.app.CompatibleEndpoints.NVIDIA_BASE_URL) {
+        Text("NVIDIA NIM · " + Brain.CLOUD.title, fontWeight = FontWeight.Bold, color = c.text)
+        Text(CloudText.INTRO, fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub)
+    }
     CompatibleField(urlText, { updateUrl(it) }, "https://…/v1", secret = false)
     CompatibleField(
-        keyText, { keyText = it; saved = false },
+        keyText, { keyText = it; saved = false; nvidiaResult = null },
         if (preset?.needsKey == false) tr("API key (leave empty for a local server)", "API 키 (로컬 서버는 비워 두세요)") else tr("API key", "API 키"),
         secret = true,
     )
@@ -1248,6 +1256,38 @@ private fun CompatibleServerFields(settings: SettingsStore, account: AccountInfo
                 tr("Enter the server address, e.g. https://openrouter.ai/api/v1", "서버 주소를 넣어 주세요. 예: https://openrouter.ai/api/v1")
         }
     }, Modifier.fillMaxWidth(), height = 44.dp, radius = 12.dp, fontSize = 14)
+    if (preset?.baseUrl == com.phoneuse.app.CompatibleEndpoints.NVIDIA_BASE_URL &&
+        account.compatibleBaseUrl == com.phoneuse.app.CompatibleEndpoints.NVIDIA_BASE_URL) {
+        PuButton(if (checkingNvidia) tr("Checking…", "확인 중…") else tr("Check connection", "연결 확인"), {
+            if (checkingNvidia) return@PuButton
+            checkingNvidia = true
+            nvidiaResult = null
+            scope.launch {
+                try {
+                    // A synthetic ping only; never reads the screen or the conversation. Recheck opt-in at send time.
+                    if (!settings.cloudAllowed.first() || settings.compatibleBaseUrl.first() != com.phoneuse.app.CompatibleEndpoints.NVIDIA_BASE_URL) {
+                        nvidiaResult = com.phoneuse.privacy.PrivacyPolicy.CLOUD_OFF
+                    } else {
+                        val model = settings.modelOf(AuthMode.COMPATIBLE).first().ifBlank { "nvidia/nemotron-3.5-super-vl-120b-a12b" }
+                        val client = com.phoneuse.model.ChatCompletionsClient(
+                            ModelProviders.compatibleEndpoint(com.phoneuse.app.CompatibleEndpoints.NVIDIA_BASE_URL),
+                            settings.providerKey(AuthMode.COMPATIBLE).first(),
+                            com.phoneuse.model.ModelOptions(model, fast = false, effort = "low"), com.phoneuse.app.AppGraph.http,
+                        )
+                        nvidiaResult = com.phoneuse.model.CloudCheck.describe(com.phoneuse.model.CloudCheck.run(client, model), "NVIDIA NIM")
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    nvidiaResult = tr("✗ Check failed: ${e.javaClass.simpleName}", "✗ 확인 실패: ${e.javaClass.simpleName}")
+                } finally {
+                    checkingNvidia = false
+                }
+            }
+        }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE, enabled = cloudAllowed && !checkingNvidia && keyText.isNotBlank(), height = 44.dp, radius = 12.dp, fontSize = 14)
+        if (!cloudAllowed) Text(com.phoneuse.privacy.PrivacyPolicy.CLOUD_OFF, fontSize = 12.5.sp, color = c.textSub)
+        nvidiaResult?.let { Text(it, fontSize = 13.sp, lineHeight = 19.sp, color = c.textSub) }
+    }
     if (account.compatibleBaseUrl.isNotBlank() && !account.hasModel) {
         Text(
             tr("Next, choose a model from the model menu on the chat screen.", "이제 대화 화면의 모델 메뉴에서 모델을 골라 주세요."),
