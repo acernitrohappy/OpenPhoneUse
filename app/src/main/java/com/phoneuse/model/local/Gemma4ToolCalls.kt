@@ -1,5 +1,6 @@
 package com.phoneuse.model.local
 
+import com.phoneuse.model.TextToolCalls
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -99,14 +100,66 @@ internal object Gemma4ToolCalls {
      * K52: a whole reply as the agent takes it: the engine's calls and those in its text (every shape, for [known]),
      * and the text without them or Gemma 4's thinking. K48: when there is neither a call nor text, a call written in
      * the thinking (the engine's channel or a block that reached the text) is still the model's step.
+     *
+     * GOLOS K89 (S10): a call among other words may be a quoted message («Иван прислал: [tap index: 5]»): only the
+     * model's own calls are taken ([ownCalls]); else the words stay whole and the loop asks for the call alone.
      */
     fun read(reply: LocalReply, known: Set<String>): Pair<List<LocalCall>, String> {
         val (visible, leaked) = splitThinking(reply.text)
-        val (textCalls, text) = extract(visible, known)
+        val (textCalls, text) = ownCalls(visible, reply.text, known)
         val found = reply.calls + textCalls
         if (found.isNotEmpty() || text.isNotEmpty()) return found to text
         val thought = listOf(reply.thought, leaked).filter { it.isNotBlank() }.joinToString("\n")
-        return (if (thought.isBlank()) emptyList() else extract(thought, known).first) to text
+        return (if (thought.isBlank()) emptyList() else thoughtCalls(thought, known)) to text
+    }
+
+    /** K89: the marks of a call that words never carry: Gemma's tokens, <tool_call>, a ```tool_code / ```tool_call block. */
+    private val MARK = Regex("""<\|(?:tool_call|call)>|<tool_call>|```[ \t]*(?:tool_code|tool_call)\b""")
+
+    /** A thinking block that was closed: what stands in it is no lead-in of the call after it. */
+    private val CLOSED_THOUGHT = Regex("""<\|channel>(?:(?!<\|channel>|<\|tool_call>).)*?<channel\|>""", RegexOption.DOT_MATCHES_ALL)
+
+    /**
+     * K89 (S10): the calls of [visible] (the reply [raw] without its thinking) that are the model's own, and the words
+     * left: every shape when the reply is nothing but calls; a marked one ([MARK]) also at the end of the reply, after a
+     * finished sentence. Otherwise no call, and [visible] whole.
+     */
+    private fun ownCalls(visible: String, raw: String, known: Set<String>): Pair<List<LocalCall>, String> {
+        val (calls, rest) = extract(visible, known)
+        if (calls.isEmpty()) return calls to rest
+        val said = raw.replace(CLOSED_THOUGHT, "")
+        // An open thinking block that the call ended: its last words lead the call in («Иван прислал: <|tool_call>…»).
+        val open = said.contains(CHANNEL_START)
+        val own = if (TextToolCalls.onlyWrapping(rest) && !open) true else endsWithMarked(said, calls.size, known)
+        return if (own) calls to rest else emptyList<LocalCall>() to visible.trim()
+    }
+
+    /** Whether [text] ends with [count] marked calls and nothing else after a finished sentence. */
+    private fun endsWithMarked(text: String, count: Int, known: Set<String>): Boolean {
+        val at = MARK.find(text)?.range?.first ?: return false
+        val (calls, rest) = extract(text.substring(at), known)
+        return calls.size == count && TextToolCalls.onlyWrapping(rest) && finished(text.substring(0, at))
+    }
+
+    /** Whether the words [before] a call are over: a full stop or a line of its own, never a colon or an open quote. */
+    private fun finished(before: String): Boolean {
+        val words = before.trimEnd()
+        val last = words.lastOrNull() ?: return true
+        if (words.count { it == '«' } > words.count { it == '»' } || words.count { it == '“' } > words.count { it == '”' } || words.count { it == '"' } % 2 == 1) return false
+        return last in ".!?…" || '\n' in before.substring(words.length) && (last.isLetterOrDigit() || last in ")]}»”\"")
+    }
+
+    /**
+     * K89 (S10): a call written in the thinking of a reply without words: the thinking is nothing but calls, or it ends
+     * with a marked call or with `call:name{…}` on its last line, after a finished sentence.
+     */
+    private fun thoughtCalls(thought: String, known: Set<String>): List<LocalCall> {
+        val (calls, rest) = extract(thought, known)
+        if (calls.isEmpty() || TextToolCalls.onlyWrapping(rest) || endsWithMarked(thought, calls.size, known)) return calls
+        val line = thought.trimEnd().lastIndexOf('\n') + 1
+        val last = thought.substring(line)
+        if (!last.trimStart().startsWith("call:") || !finished(thought.substring(0, line))) return emptyList()
+        return extract(last, known).let { (c, r) -> if (TextToolCalls.onlyWrapping(r)) c else emptyList() }
     }
 
     /**
