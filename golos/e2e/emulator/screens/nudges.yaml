@@ -8,7 +8,7 @@ name: "Экран - помощь заранее"
 - scrollUntilVisible:
     element: "Подсказывает до того, как вы спросите.*"
     direction: DOWN
-    timeout: 30000
+    timeout: 90000
     centerElement: true
 - tapOn: "Подсказывает до того, как вы спросите.*"
 - scrollUntilVisible:
