@@ -266,6 +266,47 @@ internal class QuickPath(
         return Opened(app.label, r, reached)
     }
 
+    // ---- K90: no model is set up: the real reason --------------------------------------------------------------------
+
+    /**
+     * Why [message] stops here when there is no model to go on with it, where the reason is another one than the missing
+     * model: the app was [opened] and only the rest needs a model; there is no such app; it is a banking app. Null: only
+     * the model is missing, and the caller says so. Nothing is run.
+     */
+    suspend fun withoutModel(message: String, opened: Opened?): AgentEvent.Finished? {
+        if (opened != null) {
+            val note = if (opened.reached) {
+                tr("I opened «${opened.label}», but I cannot do the rest without the neural network yet.", "«${opened.label}»은(는) 열었지만 나머지는 신경망 없이는 아직 못 해요.")
+            } else {
+                tr("Asked the phone to open «${opened.label}», but its screen did not appear.", "«${opened.label}»을(를) 열라고 했지만 화면이 보이지 않았어요.")
+            }
+            return AgentEvent.Finished("", stayInApp = opened.reached, status = TaskStatus.PARTIAL, note = note)
+        }
+        val intent = QuickIntent.parse(message) as? QuickIntent.OpenApp ?: QuickIntent.compound(message)?.app ?: return null
+        val apps = try {
+            executor.installedApps()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: ServiceUnavailableException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        if (apps.isEmpty()) return null
+        val whole = QuickApps.resolve(intent, apps)
+        val found = if (whole == QuickApps.Found.None) QuickApps.resolve(intent.copy(name = AppCopy.parse(intent.name).name), apps) else whole
+        return when (found) {
+            QuickApps.Found.None -> failed(tr("There is no such app on this phone: «${intent.name}».", "이 휴대폰에 그런 앱이 없어요: «${intent.name}»."))
+            // K26: with a model a bank is opened on request and never operated; without one it is not opened either.
+            is QuickApps.Found.One -> if (BankAppPolicy.isBlocked(found.app.packageName, found.app.label)) {
+                failed(tr("I do not open banking apps without the neural network, and I never operate them. Open «${found.app.label}» yourself.", "신경망 없이는 은행 앱을 열지 않고, 조작은 절대 하지 않아요. «${found.app.label}»은(는) 직접 열어 주세요."))
+            } else {
+                null
+            }
+            is QuickApps.Found.Many -> null
+        }
+    }
+
     // ---- alarm and timer ---------------------------------------------------------------------------------------------
 
     private suspend fun FlowCollector<AgentEvent>.alarm(intent: QuickIntent.Alarm): AgentEvent.Finished? {

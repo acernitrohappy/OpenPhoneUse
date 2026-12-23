@@ -83,7 +83,8 @@ object TaskReply {
                 }
             }
         }
-        else -> summary
+        // K90: a saved path's reply says after its words where it stopped.
+        else -> if (note.isNullOrBlank()) summary else if (summary.isBlank()) note else "${summary.trimEnd()} $note"
     }
 
     /**

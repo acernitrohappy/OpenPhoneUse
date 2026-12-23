@@ -28,6 +28,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -77,6 +78,49 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         com.phoneuse.agent.skills.PathDemo.onNote = { note ->
             android.os.Handler(mainLooper).post { Guard.run("path demo note") { android.widget.Toast.makeText(this, note, android.widget.Toast.LENGTH_LONG).show() } }
         }
+        Guard.run("connect.pathDemo") { watchPathDemo() }
+    }
+
+    private val pathHandler by lazy { android.os.Handler(mainLooper) }
+    private val pathExpiry = Runnable { Guard.run("path demo expiry") { com.phoneuse.agent.skills.PathDemo.expire() } }
+    private var pathSettings: kotlinx.coroutines.Job? = null
+
+    /**
+     * GOLOS K90: while a path is recorded, the notification «Идёт запись пути» with its Stop stays up; the recording ends
+     * by itself (and says so) after its time, and when the quick commands, which it is named and run by, are switched off.
+     */
+    private fun watchPathDemo() {
+        val demo = com.phoneuse.agent.skills.PathDemo
+        demo.homes = { homeScreens() }
+        demo.onState = {
+            pathHandler.post {
+                Guard.run("path demo state") {
+                    pathHandler.removeCallbacks(pathExpiry)
+                    if (demo.recording) {
+                        com.phoneuse.notify.Notifier.pathRecording(this, System.currentTimeMillis())
+                        pathHandler.postDelayed(pathExpiry, com.phoneuse.agent.skills.PathDemo.TTL_MS + 1_000L)
+                    } else {
+                        com.phoneuse.notify.Notifier.cancelPathRecording(this)
+                    }
+                }
+            }
+        }
+        // Left over from a process that ended while recording: nothing is recorded now.
+        if (!demo.recording) com.phoneuse.notify.Notifier.cancelPathRecording(this)
+        pathSettings?.cancel()
+        pathSettings = scope.launch {
+            com.phoneuse.app.AppGraph.settings.quickCommands.catch { emit(true) }.collect { on -> if (!on) demo.halt(demo.QUICK_OFF_NOTE) }
+        }
+    }
+
+    /** The phone's home screens (CATEGORY_HOME). Settings names a fallback one of its own, which is not one to the owner. */
+    private fun homeScreens(): Set<String> {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return packageManager.queryIntentActivities(home, 0)
+            .filter { it.priority >= 0 }
+            .mapNotNull { it.activityInfo?.packageName }
+            .filterNot { com.phoneuse.risk.SystemSwitch.isSettingsPackage(it) }
+            .toSet()
     }
 
     /**
@@ -191,6 +235,11 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         routineWatcher = null
         // A service switched off and on quickly: the old instance may only now unbind, after the new one connected.
         if (instance === this) {
+            // K90: nothing more can be seen of a demonstration; what was recorded waits for its name.
+            Guard.run("clear.pathDemo") {
+                com.phoneuse.agent.skills.PathDemo.halt()
+                com.phoneuse.notify.Notifier.cancelPathRecording(this)
+            }
             instance = null
             _connected.value = false
         }

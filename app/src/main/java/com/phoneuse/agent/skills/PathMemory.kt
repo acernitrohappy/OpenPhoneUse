@@ -21,8 +21,11 @@ internal sealed interface PathRaw {
     /** An app came to the front: [app] its package (or the name the model gave when the package is not known). */
     data class Open(val app: String) : PathRaw
 
-    /** A touch on an element found by [find]; a bare point ([x], [y]) only when the element has no words and no id. */
-    data class Tap(val find: Selector, val x: Int? = null, val y: Int? = null, val field: Boolean = false) : PathRaw
+    /**
+     * A touch on an element found by [find]; a bare point ([x], [y]) only when the element has no words and no id. K90
+     * [over]: made in a system window over the app (a file picker).
+     */
+    data class Tap(val find: Selector, val x: Int? = null, val y: Int? = null, val field: Boolean = false, val over: Boolean = false) : PathRaw
 
     /** Text typed into the field [find]; the value itself is never held. */
     data class Type(val find: Selector, val submit: Boolean = false) : PathRaw
@@ -41,9 +44,6 @@ object PathBuild {
     const val TEXT = "текст"
     const val TEXT_MARK = "{$TEXT}"
 
-    /** Labels longer than this are cut to their first part (a chat row's «Иван, привет, 12:30» → «Иван»). */
-    private const val LABEL_CHARS = 60
-
     /** The element [index] of [screen] as a path step finds it: by its words, else its view id; null: none of these. */
     internal fun selectorOf(screen: CompressedScreen, index: Int): Selector? {
         val n = screen.elements[index] ?: return null
@@ -55,29 +55,44 @@ object PathBuild {
                 role = Selector.Role.FIELD,
             )
         }
-        return selectorOf(listOfNotNull(n.text, screen.fullLabels[index]), n.contentDescription, n.viewId)
+        // K90: a row by its title, not by all its words; its id only when no other element has the same.
+        val only = n.viewId != null && screen.elements.values.count { it.viewId == n.viewId } == 1
+        val title = if (n.text.isNullOrBlank() && n.contentDescription.isNullOrBlank()) PathLabel.title(n) else null
+        return selectorOf(listOfNotNull(n.text, title, screen.fullLabels[index]), n.contentDescription, n.viewId, spare = only)
     }
 
     /**
-     * A selector from what a touched element says: its first text, its description; its view id only when it says
-     * nothing (an id alone is often the same for every row of a list). Null: nothing to find it by.
+     * A selector from what a touched element says: its first text, its description, without what changes by itself
+     * ([PathLabel.stable]); its view id only when it says nothing. K90 [spare]: with words, the id is kept too as a spare
+     * mark (not for a list's rows, where every row has the same). Null: nothing to find it by.
      */
-    internal fun selectorOf(texts: List<String?>, desc: String?, viewId: String?): Selector? {
-        val text = texts.firstNotNullOfOrNull { label(it) }
+    internal fun selectorOf(texts: List<String?>, desc: String?, viewId: String?, spare: Boolean = true): Selector? {
+        val named = texts.mapNotNull { label(it) }
+        val text = named.firstOrNull { t -> t.any { it.isLetter() } } ?: named.firstOrNull()
         val d = label(desc)
         if (text == null && d == null) {
             val id = viewId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             return Selector(id = listOf(id))
         }
-        return Selector(text = listOfNotNull(text), desc = listOfNotNull(d))
+        return Selector(text = listOfNotNull(text), desc = listOfNotNull(d)).withSpare(viewId.takeIf { spare })
     }
 
-    /** A label as a step keeps it: trimmed, a long one cut to its first part. */
-    private fun label(s: String?): String? {
-        val t = s?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        if (t.length <= LABEL_CHARS) return t
-        val head = t.substringBefore(", ").trim()
-        return (if (head.length in 2..LABEL_CHARS) head else t.take(LABEL_CHARS)).trim()
+    /** A label as a step keeps it. */
+    private fun label(s: String?): String? = s?.takeIf { it.isNotBlank() }?.let(PathLabel::stable)?.takeIf { it.isNotEmpty() }
+
+    /**
+     * K90: whether an element with these names is a key of a PIN pad or a code: one digit always, whatever the screen;
+     * more digits only where [secretScreen].
+     */
+    internal fun secretKey(names: List<String?>, viewId: String?, secretScreen: Boolean): Boolean {
+        val said = names.filterNotNull().filter { it.isNotBlank() }
+        return said.any(PathLabel::pinKey) || (secretScreen && said.any(::digits)) || (said.isEmpty() && PathLabel.pinKeyId(viewId))
+    }
+
+    /** K90: whether [steps] (a model's plan) touch a PIN pad's keys: such a plan is not kept. */
+    internal fun hasPins(steps: List<SkillStep>): Boolean = steps.any { s ->
+        val find = (s as? SkillStep.Tap)?.find ?: (s as? SkillStep.ScrollUntil)?.find ?: return@any false
+        secretKey(find.text + find.desc + find.any, find.id.firstOrNull(), secretScreen = false)
     }
 
     /** Whether [s] is a digit or a few (a PIN pad's key, a code): never recorded. */
@@ -88,7 +103,23 @@ object PathBuild {
      * (a look into something and out) go; scrolls up and down cancel, and the ones left lead the next touch as
      * «прокрутить до …» (a scroll with nothing touched after it goes); a touch on a field before typing in it goes.
      */
-    internal fun compress(raw: List<PathRaw>): List<PathRaw> {
+    internal fun compress(raw: List<PathRaw>): List<PathRaw> = compressed(withoutBlindRuns(raw))
+
+    /** K90: four and more bare points in a row are a pad without words (a PIN's, a pattern's): never kept. */
+    private fun withoutBlindRuns(raw: List<PathRaw>): List<PathRaw> {
+        val out = ArrayList<PathRaw>()
+        var i = 0
+        while (i < raw.size) {
+            var j = i
+            while (j < raw.size && (raw[j] as? PathRaw.Tap)?.let { it.find.empty && it.x != null } == true) j++
+            if (j - i in 1..3) out += raw.subList(i, j)
+            if (j == i) out += raw[j++]
+            i = j
+        }
+        return out
+    }
+
+    private fun compressed(raw: List<PathRaw>): List<PathRaw> {
         val out = ArrayList<PathRaw>()
         var scrolls = 0
         var axis: String? = null
@@ -131,7 +162,7 @@ object PathBuild {
                     "h" -> if (scrolls > 0) "right" else "left"
                     else -> if (scrolls > 0) "down" else "up"
                 }
-                out += ScrollTo(r.find, dir, (kotlin.math.abs(scrolls) + 2).coerceAtMost(SkillJson.MAX_SCROLLS))
+                out += ScrollTo(r.find, dir, (kotlin.math.abs(scrolls) + 2).coerceAtMost(SkillJson.MAX_PATH_SCROLLS))
             }
             scrolls = 0
             out += r
@@ -177,6 +208,19 @@ object PathBuild {
      * app to start in. Typed steps take [TEXT_MARK]; the skill then has the parameter [TEXT].
      */
     internal fun skill(raw: List<PathRaw>, title: String = ""): Skill? {
+        val steps = steps(raw)
+        if (steps.firstOrNull() !is SkillStep.OpenApp) return null
+        if (steps.none { it !is SkillStep.OpenApp }) return null
+        if (steps.size > SkillJson.MAX_PATH_STEPS) return null
+        val typed = steps.any { it is SkillStep.Type && TEXT_MARK in it.text }
+        return Skill(title, steps, if (typed) listOf(TEXT) else emptyList())
+    }
+
+    /** K90: whether [raw] makes no path only because it has too many steps. */
+    internal fun tooLong(raw: List<PathRaw>): Boolean = steps(raw).size > SkillJson.MAX_PATH_STEPS
+
+    /** The steps of [raw], cleaned; a path starts in its app, and trailing backs leave it and are not part of the way. */
+    private fun steps(raw: List<PathRaw>): List<SkillStep> {
         val steps = ArrayList<SkillStep>()
         for (r in compress(raw)) {
             when (r) {
@@ -189,13 +233,8 @@ object PathBuild {
                 is PathRaw.Scroll -> Unit
             }
         }
-        // A path starts in its app; trailing backs leave it and are not part of the way.
         while (steps.lastOrNull() is SkillStep.Back) steps.removeAt(steps.size - 1)
-        if (steps.firstOrNull() !is SkillStep.OpenApp) return null
-        if (steps.none { it !is SkillStep.OpenApp }) return null
-        if (steps.size > SkillJson.MAX_PATH_STEPS) return null
-        val typed = steps.any { it is SkillStep.Type && TEXT_MARK in it.text }
-        return Skill(title, steps, if (typed) listOf(TEXT) else emptyList())
+        return steps
     }
 
     /** A plan's literal typed text becomes the placeholder too: a path keeps no value of the run it came from. */
@@ -264,7 +303,7 @@ internal class PathJournal(private val labelOf: (String) -> String? = { null }) 
                     val n = before.elements[index]
                     val sel = PathBuild.selectorOf(before, index)
                     when {
-                        n != null && PathBuild.digits(n.text ?: n.contentDescription) && SecretScreen.shows(before) -> secret = true
+                        n != null && pinKey(before, index, n) -> pinPressed(before)
                         sel != null -> raw += PathRaw.Tap(sel, field = n?.editable == true)
                         n != null -> before.tapPoint(index).let { (x, y) -> raw += PathRaw.Tap(Selector(), x, y) }
                         else -> spoiled = true
@@ -272,7 +311,15 @@ internal class PathJournal(private val labelOf: (String) -> String? = { null }) 
                 } else {
                     val x = int(args, "x")
                     val y = int(args, "y")
-                    if (x != null && y != null) raw += PathRaw.Tap(Selector(), x, y) else spoiled = true
+                    // K90: a key of a PIN pad touched by its point is a key all the same.
+                    val under = if (x == null || y == null) null else before?.elements?.entries
+                        ?.filter { (_, e) -> e.bounds.containsPoint(x, y) }
+                        ?.minByOrNull { (_, e) -> (e.bounds.right - e.bounds.left).toLong() * (e.bounds.bottom - e.bounds.top) }
+                    when {
+                        x == null || y == null -> spoiled = true
+                        before != null && under != null && pinKey(before, under.key, under.value) -> pinPressed(before)
+                        else -> raw += PathRaw.Tap(Selector(), x, y)
+                    }
                 }
             }
             "type_text" -> {
@@ -315,8 +362,17 @@ internal class PathJournal(private val labelOf: (String) -> String? = { null }) 
 
     /** A run_plan that passed whole. */
     fun plan(steps: List<SkillStep>) {
-        if (!spoiled) raw += PathRaw.Steps(steps)
+        if (spoiled) return
+        if (PathBuild.hasPins(steps)) spoiled = true else raw += PathRaw.Steps(steps)
     }
+
+    /** A digit's key: its step is never kept; outside a password's screen (a date, a calculator) the way without it leads elsewhere. */
+    private fun pinPressed(on: CompressedScreen) {
+        if (SecretScreen.shows(on)) secret = true else spoiled = true
+    }
+
+    private fun pinKey(screen: CompressedScreen, index: Int, n: com.phoneuse.screen.UiNode): Boolean =
+        !n.editable && PathBuild.secretKey(listOf(n.text, n.contentDescription, screen.fullLabels[index]), n.viewId, SecretScreen.shows(screen))
 
     /** Something a path cannot repeat happened (a plan that stopped on the way, the helper). */
     fun spoil() {
@@ -363,6 +419,8 @@ data class DemoEvent(
     /** A text change's new text: looked at for a code, never kept. */
     val typed: String? = null,
     val at: Long = 0L,
+    /** K90: other elements of the screen have the same view id (a list's row): the id says nothing about this one. */
+    val sharedId: Boolean = false,
 ) {
     enum class Kind { CLICK, SCROLL, WINDOW, TEXT }
 }
@@ -376,7 +434,12 @@ data class DemoEvent(
 object PathDemo {
     /** How long a recording may go on unattended; then it stops by itself. */
     const val TTL_MS = 15 * 60_000L
-    private const val MAX_EVENTS = 400
+
+    /** K90: how long after that (or after Stop) «готово» still means this recording; later only «запомни как …» does. */
+    const val HOLD_MS = 15 * 60_000L
+
+    /** Steps held at most (the scrolls of one fling are one). */
+    private const val MAX_ACTIONS = 400
 
     /** Scroll events closer than this in one direction are one scroll (a fling sends many). */
     private const val SCROLL_MERGE_MS = 400L
@@ -391,17 +454,35 @@ object PathDemo {
         val secret: Boolean,
         /** Text was typed (where is kept; the value never). */
         val typed: Boolean,
+        /** K90: the recording ended by itself before the owner said so. */
+        val cut: Cut? = null,
+        /** K90: more steps than a path may have. */
+        val tooLong: Boolean = false,
+        /** K90: touches on digits were left out. */
+        val digits: Boolean = false,
     )
+
+    /** K90: why a recording stopped by itself: too many actions, or too long. */
+    enum class Cut { ACTIONS, TIME }
 
     private val lock = Any()
     private var raw = ArrayList<PathRaw>()
     private val banks = LinkedHashSet<String>()
     private var secret = false
     private var typed = false
+    private var digits = false
     private var current: String? = null
     private var lastScroll: Pair<String, Long>? = null
-    private var events = 0
     private var startedAt = 0L
+    private var endedAt = 0L
+    private var cut: Cut? = null
+
+    /** K90: the packages with a launcher icon (null: not known) and the home screens, read when the recording starts. */
+    private var launchable: Set<String>? = null
+    private var homeApps: Set<String> = emptySet()
+
+    /** K90: the home screen was shown since the last step: what comes next is opened anew, not over the app. */
+    private var viaHome = false
 
     /** The phrase given at the start («смотри и запомни как …»), and «с текстом». */
     private var title: String? = null
@@ -417,97 +498,155 @@ object PathDemo {
     /** Said to the owner while recording (a bank app not recorded); the service shows it. Null: not shown. */
     @Volatile var onNote: ((String) -> Unit)? = null
 
+    /** K90: a recording began (true) or ended (false): the service shows and takes away «Идёт запись пути». */
+    @Volatile var onState: ((Boolean) -> Unit)? = null
+
+    /** K90: the phone's home screens, asked from the system (CATEGORY_HOME) by the service. */
+    @Volatile var homes: () -> Set<String> = { emptySet() }
+
     /** Whether events are taken now (the service asks before converting one). */
     val recording: Boolean get() = state == State.RECORDING && clock() - startedAt <= TTL_MS
 
-    /** Whether a recording waits to be built (recording, or stopped by the button). */
-    val open: Boolean get() = state != State.OFF
+    /** Whether a recording waits for «готово» (recording, or stopped not long ago). */
+    val open: Boolean
+        get() = when (state) {
+            State.OFF -> false
+            State.RECORDING -> clock() - startedAt <= TTL_MS + HOLD_MS
+            State.HALTED -> clock() - endedAt <= HOLD_MS
+        }
 
-    fun start(title: String?, withText: Boolean) = synchronized(lock) {
-        raw = ArrayList()
-        banks.clear()
-        secret = false
-        typed = false
-        current = null
-        lastScroll = null
-        events = 0
-        this.title = title
-        this.withText = withText
-        startedAt = clock()
-        state = State.RECORDING
+    /** K90: whether steps are held for «запомни как …», however long ago the recording ended. */
+    val held: Boolean get() = state != State.OFF && raw.isNotEmpty()
+
+    /** [launchable]: the packages of the apps with a launcher icon, or null when they are not known. */
+    fun start(title: String?, withText: Boolean, launchable: Set<String>? = null) {
+        val home = try {
+            homes()
+        } catch (e: Exception) {
+            emptySet()
+        }
+        synchronized(lock) {
+            raw = ArrayList()
+            banks.clear()
+            secret = false
+            typed = false
+            digits = false
+            current = null
+            lastScroll = null
+            cut = null
+            viaHome = false
+            this.launchable = launchable
+            homeApps = home
+            this.title = title
+            this.withText = withText
+            startedAt = clock()
+            state = State.RECORDING
+        }
+        onState?.invoke(true)
     }
 
-    /** The Stop button: no more events; what was recorded waits for «готово» or «запомни как …». */
-    fun halt() {
-        synchronized(lock) { if (state == State.RECORDING) state = State.HALTED }
+    /** The Stop button: no more events; what was recorded waits for «готово» or «запомни как …». [note] is said if it was going. */
+    fun halt(note: String? = null) {
+        val was = synchronized(lock) {
+            (state == State.RECORDING).also { going ->
+                if (going) {
+                    state = State.HALTED
+                    endedAt = minOf(clock(), startedAt + TTL_MS)
+                    if (clock() - startedAt > TTL_MS) cut = Cut.TIME
+                }
+            }
+        }
+        if (!was) return
+        onState?.invoke(false)
+        note?.let { n -> onNote?.invoke(n) }
+    }
+
+    /** K90: ends a recording left on for longer than [TTL_MS], and says so. */
+    fun expire() {
+        if (state == State.RECORDING && !recording) halt(TIME_NOTE)
     }
 
     /** Forgets the recording. */
-    fun clear() = synchronized(lock) {
-        raw = ArrayList()
-        banks.clear()
-        state = State.OFF
-        title = null
+    fun clear() {
+        val was = synchronized(lock) {
+            val going = state == State.RECORDING
+            raw = ArrayList()
+            banks.clear()
+            state = State.OFF
+            title = null
+            going
+        }
+        if (was) onState?.invoke(false)
     }
 
     fun feed(e: DemoEvent) {
+        expire()
+        val before = state
         val note = synchronized(lock) { take(e) }
+        if (before == State.RECORDING && state == State.HALTED) onState?.invoke(false)
         note?.let { n -> onNote?.invoke(n) }
     }
 
     /** Takes [e] into the recording (under [lock]); the note to say, if any. */
     private fun take(e: DemoEvent): String? {
         if (!recording) return null
-        if (++events > MAX_EVENTS) {
-            state = State.HALTED
+        // K90: the system's «назад» button names itself (the gesture sends nothing: SkillEngine finds that way back itself).
+        if (e.pkg == SYSTEM_UI && e.kind == DemoEvent.Kind.CLICK && e.viewId == SYSTEM_BACK) {
+            return if (current != null && raw.isNotEmpty() && raw.last() !is PathRaw.Open) add(PathRaw.Back) else null
+        }
+        if (home(e.pkg)) {
+            viaHome = true
             return null
         }
-        if (ignored(e.pkg)) return null
+        if (ignored(e.pkg) || permissionWindow(e.pkg)) return null
         if (BankAppPolicy.isBlocked(e.pkg, null)) {
             current = null
             return if (banks.add(e.pkg)) BANK_NOTE else null
         }
+        // K90: a window over the app (a file to pick, a share sheet), or a package that has no icon to open it by: its
+        // touches belong to the app under it, and coming back from it opens nothing.
+        val over = e.pkg != current && !opensByIcon(e.pkg)
+        if (over && (current == null || viaHome)) return null
+        if (!over && e.kind != DemoEvent.Kind.WINDOW && e.kind != DemoEvent.Kind.CLICK && e.pkg != current) return null
         when (e.kind) {
-            DemoEvent.Kind.WINDOW -> if (e.pkg != current) {
-                raw += PathRaw.Open(e.pkg)
-                current = e.pkg
-            }
+            DemoEvent.Kind.WINDOW -> return if (over) null else front(e.pkg)
             DemoEvent.Kind.CLICK -> {
-                if (e.pkg != current) {
-                    raw += PathRaw.Open(e.pkg)
-                    current = e.pkg
-                }
+                if (!over) front(e.pkg)?.let { return it }
+                lastScroll = null
                 // A PIN pad's key, a code: never.
-                if (PathBuild.digits(e.texts.firstOrNull()) || PathBuild.digits(e.desc) || e.texts.any(SecretScreen::code)) {
+                if (PathBuild.secretKey(e.texts.take(1) + e.desc, e.viewId, secretScreen = true)) {
+                    digits = true
                     secret = true
                     return null
                 }
-                if (e.editable) {
-                    raw += PathRaw.Tap(Selector(role = Selector.Role.FIELD), field = true)
+                if (e.texts.any(SecretScreen::code)) {
+                    secret = true
                     return null
                 }
-                val sel = PathBuild.selectorOf(e.texts, e.desc, e.viewId)
-                when {
-                    sel != null -> raw += PathRaw.Tap(sel)
-                    e.x != null && e.y != null -> raw += PathRaw.Tap(Selector(), e.x, e.y)
+                if (e.editable) return add(PathRaw.Tap(Selector(role = Selector.Role.FIELD), field = true))
+                val sel = PathBuild.selectorOf(e.texts, e.desc, e.viewId, spare = !e.sharedId)
+                return when {
+                    sel != null -> add(PathRaw.Tap(sel, over = over))
+                    e.x != null && e.y != null -> add(PathRaw.Tap(Selector(), e.x, e.y, over = over))
+                    else -> null
                 }
             }
             DemoEvent.Kind.SCROLL -> {
-                if (e.pkg != current) return null
                 val dir = e.direction ?: return null
                 val prev = lastScroll
                 lastScroll = dir to e.at
                 if (prev != null && prev.first == dir && e.at - prev.second in 0..SCROLL_MERGE_MS) return null
-                raw += PathRaw.Scroll(dir)
+                return add(PathRaw.Scroll(dir))
             }
             DemoEvent.Kind.TEXT -> {
-                if (e.pkg != current) return null
                 if (e.password || SecretScreen.secretField(e.hint, e.desc, e.viewId) || e.typed?.let(SecretScreen::code) == true || PathBuild.digits(e.typed)) {
                     secret = true
                     // A field already taken for typing is left out too.
                     if (raw.lastOrNull() is PathRaw.Tap && (raw.last() as PathRaw.Tap).field) raw.removeAt(raw.size - 1)
                     return null
                 }
+                // K90: a field emptied (after «Отправить», by the app) is not typing.
+                if (e.typed != null && e.typed.isBlank()) return null
                 typed = true
                 val find = Selector(
                     any = listOfNotNull(e.hint?.trim()?.takeIf { it.isNotEmpty() }),
@@ -515,31 +654,107 @@ object PathDemo {
                     id = if (e.hint.isNullOrBlank() && e.desc.isNullOrBlank()) listOfNotNull(e.viewId) else emptyList(),
                     role = Selector.Role.FIELD,
                 )
-                raw += PathRaw.Type(find)
+                // Keystrokes into one field are one step.
+                if ((raw.lastOrNull() as? PathRaw.Type)?.find == find) return null
+                return add(PathRaw.Type(find))
             }
         }
+    }
+
+    /** Adds a step (under [lock]); past [MAX_ACTIONS] the recording ends, and the note says so. */
+    private fun add(step: PathRaw): String? {
+        if (raw.size >= MAX_ACTIONS) {
+            state = State.HALTED
+            endedAt = clock()
+            cut = Cut.ACTIONS
+            return ACTIONS_NOTE
+        }
+        raw += step
         return null
     }
 
-    /** Ends the recording: the path it makes (or null), with what was left out. */
-    fun finish(): Result = synchronized(lock) {
-        val r = Result(PathBuild.skill(raw, title.orEmpty()), title, withText, banks.toList(), secret, typed)
-        raw = ArrayList()
-        banks.clear()
-        state = State.OFF
-        title = null
-        r
+    /** [pkg] is in front: a step that opens it, unless it already was. */
+    private fun front(pkg: String): String? {
+        viaHome = false
+        if (pkg == current) return null
+        // Touches over the app that led to another app (a side bar's icon) are the opening itself.
+        while ((raw.lastOrNull() as? PathRaw.Tap)?.over == true) raw.removeAt(raw.size - 1)
+        current = pkg
+        lastScroll = null
+        return add(PathRaw.Open(pkg))
     }
 
-    /** GOLOS's own app, the home screen, the system bar and the keyboard: not part of a path. */
+    /** Whether [pkg] is an app the owner opened, not a system window over one. */
+    private fun opensByIcon(pkg: String): Boolean {
+        // A file picker may have an icon of its own: over an app it is the app's window.
+        if (PICKERS.any { it in pkg.lowercase() }) return (current == null || viaHome) && launchable?.contains(pkg) != false
+        return launchable?.contains(pkg) ?: true
+    }
+
+    /** Ends the recording: the path it makes (or null), with what was left out. */
+    fun finish(): Result {
+        val was = state == State.RECORDING
+        val r = synchronized(lock) {
+            val end = if (state == State.RECORDING && clock() - startedAt > TTL_MS) Cut.TIME else cut
+            val skill = PathBuild.skill(raw, title.orEmpty())
+            val r = Result(skill, title, withText, banks.toList(), secret, typed, end, skill == null && PathBuild.tooLong(raw), digits)
+            raw = ArrayList()
+            banks.clear()
+            state = State.OFF
+            title = null
+            r
+        }
+        if (was) onState?.invoke(false)
+        return r
+    }
+
+    /** K90: a home screen: one the system names as such, or by its package's name. */
+    private fun home(pkg: String): Boolean = pkg in homeApps || HOME_WORDS.any { it in pkg.lowercase() }
+
+    /** GOLOS's own app, the system bar and the keyboard: not part of a path. */
     private fun ignored(pkg: String): Boolean {
         val p = pkg.lowercase()
-        return p == OWN || p in SYSTEM || HOME_WORDS.any { it in p }
+        return p == OWN || p in SYSTEM || KEYBOARD_WORDS.any { it in p }
     }
 
+    /** K90: the system's question about a permission or an installation: the owner answers it, a path never does. */
+    fun permissionWindow(pkg: String?): Boolean = pkg != null && pkg.lowercase().let { "permissioncontroller" in it || "packageinstaller" in it }
+
     private const val OWN = com.phoneuse.BuildConfig.APPLICATION_ID
-    private val SYSTEM = setOf("com.android.systemui", "android", "com.google.android.googlequicksearchbox")
-    private val HOME_WORDS = listOf("launcher", "com.miui.home", "inputmethod", "keyboard", "honeyboard", "swiftkey", "gboard")
+    private const val SYSTEM_UI = "com.android.systemui"
+    private const val SYSTEM_BACK = "com.android.systemui:id/back"
+    private val SYSTEM = setOf(SYSTEM_UI, "android", "com.google.android.googlequicksearchbox")
+    private val HOME_WORDS = listOf("launcher", "com.miui.home")
+    private val KEYBOARD_WORDS = listOf("inputmethod", "keyboard", "honeyboard", "swiftkey", "gboard")
+
+    /** The system's windows for picking a file, a photo or an app to share to. */
+    private val PICKERS = listOf("documentsui", "photopicker", "providers.media", "intentresolver")
+
+    val TIME_NOTE: String
+        get() = tr(
+            "The path recording stopped by itself after 15 minutes. Say «done» or «remember as <phrase>».",
+            "15분이 지나 경로 기록이 저절로 멈췄어요. «완료» 또는 «<문구>로 기억해»라고 말해 주세요.",
+        )
+
+    val ACTIONS_NOTE: String
+        get() = tr(
+            "The path recording stopped: there were too many actions. Say «done» or «remember as <phrase>».",
+            "동작이 너무 많아 경로 기록이 멈췄어요. «완료» 또는 «<문구>로 기억해»라고 말해 주세요.",
+        )
+
+    /** Said when the notification's Stop is pressed. */
+    val STOPPED_NOTE: String
+        get() = tr(
+            "The path recording is stopped. Say «done» or «remember as <phrase>».",
+            "경로 기록을 멈췄어요. «완료» 또는 «<문구>로 기억해»라고 말해 주세요.",
+        )
+
+    /** Said when the quick commands are switched off while a path is recorded. */
+    val QUICK_OFF_NOTE: String
+        get() = tr(
+            "The path recording is stopped: quick commands are off. To keep the path, switch them on and say «remember as <phrase>».",
+            "빠른 명령이 꺼져서 경로 기록을 멈췄어요. 경로를 저장하려면 다시 켜고 «<문구>로 기억해»라고 말해 주세요.",
+        )
 
     val BANK_NOTE: String
         get() = tr(
@@ -552,8 +767,11 @@ object PathDemo {
 sealed interface PathPending {
     val at: Long
 
-    /** «Сохранить как «X»?» after a demonstration started with its name. */
-    data class Keep(val skill: Skill, val withText: Boolean, override val at: Long) : PathPending
+    /**
+     * «Сохранить как «X»?» after a demonstration started with its name. K90: waits until the owner says no or shows
+     * another path. [direct]: nothing else was said since the question, so a bare «да» or «нет» is its answer.
+     */
+    data class Keep(val skill: Skill, val withText: Boolean, override val at: Long, val direct: Boolean = true) : PathPending
 
     /** «Удалить путь «X»?». */
     data class Forget(val title: String, override val at: Long) : PathPending
@@ -595,11 +813,12 @@ object PathPhrases {
         Regex("^(?:научись|учись)(?:\\s+(?:как\\s+)?(.+?))?($TEXT_TAIL)?$", O),
         Regex("^(?:watch\\s+and\\s+learn|record\\s+(?:a\\s+|the\\s+|my\\s+)?path|learn\\s+this)(?:\\s+as\\s+(.+?))?($TEXT_TAIL)?$", O),
     )
-    private val FINISH = Regex(
-        "^(?:готово|все|всё|я\\s+все|я\\s+всё|стоп|стоп\\s+запись|останови\\s+запись|закончи\\s+запись|конец\\s+записи|закончил|закончила|хватит|" +
-            "done|stop|stop\\s+recording|finished|that'?s\\s+it)$",
-        O,
-    )
+    /** K90: one of these, or several together («всё, хватит», «спасибо, готово»). */
+    private const val END =
+        "(?:готово|все|всё|я\\s+все|я\\s+всё|стоп|(?:стоп|останови|закончи|заверши|прекрати)\\s+запись|конец\\s+записи|закончил|закончила|закончили|" +
+            "хватит|достаточно|конец|done|stop|stop\\s+recording|finished|enough|that'?s\\s+(?:it|all))"
+    private const val AROUND = "(?:ну|спасибо|пожалуйста|вот|и|на\\s+этом|ok|ок|окей|thanks|thank\\s+you)"
+    private val FINISH = Regex("^(?:$AROUND[\\s,.!]+)*$END(?:[\\s,.!]+(?:$END|$AROUND))*$", O)
     private val SAVE = listOf(
         Regex("^(?:запомни|сохрани)(?:\\s+(?:это|этот\\s+путь|путь|так))?\\s+как\\s+(.+?)($TEXT_TAIL)?$", O),
         Regex("^(?:сохрани|запомни)\\s+путь\\s+(.+?)($TEXT_TAIL)?$", O),
@@ -619,7 +838,18 @@ object PathPhrases {
         "да", "ага", "угу", "конечно", "давай", "да давай", "верно", "сохрани", "да сохрани", "удали", "да удали", "ок", "окей", "хорошо",
         "yes", "yeah", "sure", "ok", "okay",
     )
+    private val DELETE_YES = setOf("удали", "да удали")
     private val NO = setOf("нет", "не", "не надо", "неа", "нет не надо", "отмена", "не нужно", "no", "nope", "cancel")
+
+    /** K90: the answers to «Сохранить как «X»?» that say themselves what they mean, whenever they come. */
+    private val KEEP_YES = Regex(
+        "^(?:(?:да|ага|угу|ок|окей|хорошо|конечно|давай|yes|ok|okay)\\s+)*(?:сохрани|сохраняй|сохранить|сохраните|запомни|запоминай|запомнить|save|keep|remember)" +
+            "(?:\\s+(?:его|это|этот|мой|it|this|the))?(?:\\s+(?:путь|path))?(?:\\s+(?:пожалуйста|please))?$",
+    )
+    private val KEEP_NO = Regex(
+        "^(?:(?:нет|no)\\s+)?(?:не\\s+(?:надо\\s+|нужно\\s+)?(?:сохраняй|сохранять|запоминай|запоминать)|don t\\s+(?:save|keep|remember))(?:\\s+(?:его|это|этот|it|this))?(?:\\s+(?:путь|path))?$",
+    )
+    private val LEAD_YES = Regex("^(?:да|ага|ок|хорошо|yes|ok)[\\s,]+(?=(?:сохрани|запомни|remember|save))", O)
 
     private fun clean(message: String): String =
         message.trim().replace(Regex("[«»\"“”„]"), "").replace(Regex("\\s+"), " ").trimEnd('.', '!', '?', ' ')
@@ -628,13 +858,18 @@ object PathPhrases {
 
     /**
      * [message] as a path ask. [recording]: a demonstration is open (only then is «готово» its end); [answering]: a
-     * question waits for «да» / «нет» (only then is «да» its answer).
+     * question waits for «да» / «нет» (only then is «да» its answer); [keep]: that question is «Сохранить как «X»?».
      */
-    fun parse(message: String, recording: Boolean = false, answering: Boolean = false): Ask? {
-        val t = clean(message)
+    fun parse(message: String, recording: Boolean = false, answering: Boolean = false, keep: PathPending.Keep? = null): Ask? {
+        val said = clean(message)
+        val t = if (keep != null) LEAD_YES.replace(said, "") else said
         if (t.isEmpty() || t.length > 200) return null
         val plain = t.lowercase().replace('ё', 'е').replace(Regex("[^а-яa-z ]"), " ").replace(Regex("\\s+"), " ").trim()
-        if (answering) {
+        if (keep != null) {
+            if (KEEP_YES.matches(plain)) return Ask.Yes
+            if (KEEP_NO.matches(plain) || plain in NO && keep.direct) return Ask.No
+            if (keep.direct && plain !in DELETE_YES && plain in YES.map { it.replace('ё', 'е') }) return Ask.Yes
+        } else if (answering) {
             if (plain in YES.map { it.replace('ё', 'е') }) return Ask.Yes
             if (plain in NO) return Ask.No
         }

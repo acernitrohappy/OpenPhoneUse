@@ -55,6 +55,15 @@ data class Selector(
     val any: List<String> = emptyList(),
     val role: Role = Role.ANY,
 ) {
+    /**
+     * K90: the view id of a recorded element that also has words: a spare mark, used only when its words are not on the
+     * screen. Not part of equality: the words are what the step is.
+     */
+    var spareId: String? = null
+        private set
+
+    fun withSpare(viewId: String?): Selector = copy().also { it.spareId = viewId?.trim()?.takeIf(String::isNotEmpty) }
+
     enum class Role(val json: String) {
         ANY("any"),
 
@@ -86,7 +95,7 @@ data class Selector(
     fun with(params: Map<String, String>): Selector = copy(
         text = text.map { fill(it, params) }, desc = desc.map { fill(it, params) },
         id = id.map { fill(it, params) }, any = any.map { fill(it, params) },
-    )
+    ).withSpare(spareId)
 
     val empty: Boolean get() = text.isEmpty() && desc.isEmpty() && id.isEmpty() && any.isEmpty()
 }
@@ -166,6 +175,9 @@ object SkillJson {
     /** Scrolls a scroll_until may take. */
     const val MAX_SCROLLS = 8
 
+    /** K90: the same in a path the owner showed, where the list was seen to be that long. */
+    const val MAX_PATH_SCROLLS = 30
+
     class Bad(message: String) : Exception(message)
 
     fun slug(title: String): String = title.trim().lowercase().replace('ё', 'е').replace(Regex("[^\\p{L}\\p{N}]+"), "_").trim('_')
@@ -211,7 +223,7 @@ object SkillJson {
             "scroll_until", "scroll" -> SkillStep.ScrollUntil(
                 selector(o["find"] ?: o["until"]) ?: throw Bad("step $n: scroll_until needs \"find\""),
                 (str(o, "direction") ?: "down").lowercase().takeIf { it in DIRECTIONS } ?: throw Bad("step $n: direction is up, down, left or right"),
-                ((o["max"] as? JsonPrimitive)?.intOrNull ?: 6).coerceIn(1, MAX_SCROLLS), expect,
+                ((o["max"] as? JsonPrimitive)?.intOrNull ?: 6).coerceIn(1, if (points) MAX_PATH_SCROLLS else MAX_SCROLLS), expect,
             )
             "back" -> SkillStep.Back(expect)
             "expect", "check" -> SkillStep.Check(expect ?: expect(o))
@@ -236,7 +248,7 @@ object SkillJson {
         is JsonObject -> Selector(
             text = list(e["text"]), desc = list(e["desc"] ?: e["description"]), id = list(e["id"] ?: e["view_id"]),
             any = list(e["any"]) + list(e["label"]), role = Selector.Role.of(str(e, "role")),
-        ).takeIf { !it.empty || it.role != Selector.Role.ANY }
+        ).withSpare(str(e, "spare_id")).takeIf { !it.empty || it.role != Selector.Role.ANY }
         else -> null
     }
 
@@ -297,6 +309,7 @@ object SkillJson {
         if (s.id.isNotEmpty()) put("id", strings(s.id))
         if (s.any.isNotEmpty()) put("any", strings(s.any))
         if (s.role != Selector.Role.ANY) put("role", s.role.json)
+        s.spareId?.let { put("spare_id", it) }
     }
 
     private fun strings(list: List<String>): JsonArray = buildJsonArray { list.forEach { add(JsonPrimitive(it)) } }

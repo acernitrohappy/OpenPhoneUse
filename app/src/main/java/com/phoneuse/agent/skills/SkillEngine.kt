@@ -15,7 +15,9 @@ import com.phoneuse.risk.BankAppPolicy
 import com.phoneuse.screen.CompressedScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -38,6 +40,12 @@ internal class SkillEngine(
     private val watch: MessengerGuard.Watch? = null,
     /** How long a look waits for an app that draws late (tests pass 0). */
     private val lookWaitMs: Int = LOOK_WAIT_MS,
+    /**
+     * K90: a path the owner showed or kept, gone through with nobody looking: its app starts at its first screen, only the
+     * very button that was shown is touched ([SkillMatch.exact]; a close one only on the owner's «да»), a way back that
+     * the recording could not see is found again, and what the last touch did is looked at ([Outcome.unchanged], [Outcome.trouble]).
+     */
+    private val recorded: Boolean = false,
 ) {
     enum class Why {
         /** The step's element was not on the screen. */
@@ -76,6 +84,10 @@ internal class SkillEngine(
         val app: AppInfo? = null,
         /** The user confirmed a card during the run (a send went through its card). */
         val confirmed: Boolean = false,
+        /** K90: the last step was a touch and the screen after it is the same as before. */
+        val unchanged: Boolean = false,
+        /** K90: what the screen says went wrong after the last step («Нет сети»), or null. */
+        val trouble: String? = null,
     ) {
         /** Whether nothing at all was done (a step 1 that did not start): the request may go its usual way. */
         val nothingRan: Boolean get() = !ok && done.isEmpty() && (why == Why.NO_APP)
@@ -87,11 +99,22 @@ internal class SkillEngine(
     private var opened: AppInfo? = null
     private val done = ArrayList<String>()
 
+    /** K90: the screens this path touched something on since it opened its app or typed: where «назад» leads. */
+    private class Behind(val screen: CompressedScreen, val touched: Selector)
+    private val behind = ArrayList<Behind>()
+    private var started = false
+
+    /** K90: the screen the last touch was made on. */
+    private var touchedOn: CompressedScreen? = null
+
     private class Stop(val why: Why, val detail: String) : Exception(detail)
 
     suspend fun FlowCollector<AgentEvent>.run(skill: Skill, params: Map<String, String> = emptyMap(), start: CompressedScreen? = null): Outcome {
         screen = start
         done.clear()
+        behind.clear()
+        started = false
+        touchedOn = null
         val total = skill.steps.size
         val sendsBefore = executor.sendsConfirmed
         // The app a step opened is a parameter of the steps after it ({app_package}).
@@ -108,14 +131,30 @@ internal class SkillEngine(
             }
         }
         if (TRACE_ON) TRACE.info("skill=${skill.id} done steps=$total")
-        return Outcome(true, total, done.toList(), screen = screen, output = output, app = opened, confirmed = executor.sendsConfirmed > sendsBefore)
+        val before = touchedOn.takeIf { recorded && skill.steps.lastOrNull() is SkillStep.Tap }
+        val still = before != null && stillThere(before)
+        return Outcome(
+            true, total, done.toList(), screen = screen, output = output, app = opened, confirmed = executor.sendsConfirmed > sendsBefore,
+            unchanged = still, trouble = if (recorded) trouble(screen, before) else null,
+        )
+    }
+
+    /** Whether the last touch changed nothing on the screen (looked at again: an app may answer late). */
+    private suspend fun FlowCollector<AgentEvent>.stillThere(before: CompressedScreen): Boolean {
+        fun same() = screen?.let { it.packageName == before.packageName && it.text == before.text } == true
+        repeat(LOOKS) {
+            if (!same()) return false
+            look()
+        }
+        // A play or a call button may leave the screen as it is.
+        return same() && !executor.playingOrInCall()
     }
 
     // ---- the steps -------------------------------------------------------------------------------------------------
 
     private suspend fun FlowCollector<AgentEvent>.act(step: SkillStep, params: MutableMap<String, String>, shown: String) {
         when (step) {
-            is SkillStep.OpenApp -> open(fill(step.app, params), shown).let { params[APP_PACKAGE] = it.packageName }
+            is SkillStep.OpenApp -> openOrStay(fill(step.app, params), shown).let { params[APP_PACKAGE] = it.packageName }
             is SkillStep.Tap -> if (step.byPoint) tapAt(step.x!!, step.y!!, shown) else tap(step.find.with(params), step.optional, shown)
             is SkillStep.Type -> type(step.find.with(params), fill(step.text, params), step.submit, step.search, shown)
             is SkillStep.ScrollUntil -> scrollUntil(step.find.with(params), step.direction, step.max, shown)
@@ -124,9 +163,20 @@ internal class SkillEngine(
                 ending(r)
                 evidence?.action(shown, true)
                 r.screen?.let { screen = it } ?: look()
+                behind.removeLastOrNull()
             }
             is SkillStep.Check -> Unit
         }
+    }
+
+    /** K90: a recorded path's later app that its own touch has already brought to the front is not launched over. */
+    private suspend fun FlowCollector<AgentEvent>.openOrStay(name: String, shown: String): AppInfo {
+        val front = opened?.takeIf { recorded && started }?.let { screen?.packageName }
+        if (front != null && front.equals(name, ignoreCase = true)) {
+            refuseBank()
+            return AppInfo(front, executor.labelOf(front) ?: front).also { opened = it }
+        }
+        return open(name, shown)
     }
 
     private suspend fun FlowCollector<AgentEvent>.open(name: String, shown: String): AppInfo {
@@ -147,8 +197,17 @@ internal class SkillEngine(
         }
         // K26: a banking or payment app is never operated by a skill, not even opened.
         if (BankAppPolicy.isBlocked(app.packageName, app.label)) throw Stop(Why.BANK, BankAppPolicy.userMessage())
-        val r = tool("open_app", buildJsonObject { put("package", app.packageName); put("name", app.label) }, shown, null)
+        // K90: a recorded path begins at its app's first screen, not where the last run left it; the apps after it go on as they are.
+        val fresh = recorded && !started
+        val args = buildJsonObject {
+            put("package", app.packageName)
+            put("name", app.label)
+            if (fresh) put("fresh", true)
+        }
+        val r = tool("open_app", args, shown, null)
         ending(r)
+        started = true
+        behind.clear()
         opened = app
         evidence?.action(shown, true)
         evidence?.opened(app.label, app.packageName)
@@ -163,7 +222,15 @@ internal class SkillEngine(
     }
 
     private suspend fun FlowCollector<AgentEvent>.tap(find: Selector, optional: Boolean, shown: String) {
-        val index = locate(find, if (optional) 0 else LOOKS) ?: if (optional) return else throw Stop(Why.NOT_FOUND, notFound(find))
+        var again: (CompressedScreen) -> Int? = { s -> pick(s, find) }
+        val index = locate(find, if (optional) 0 else LOOKS) ?: when {
+            optional -> return
+            recorded -> backTo(find) ?: closeOne(find).let { c ->
+                again = { s -> SkillMatch.named(s, c.label, find.role) }
+                c.index
+            }
+            else -> throw Stop(Why.NOT_FOUND, notFound(find))
+        }
         val on = screen!!
         val args = buildJsonObject { put("index", index) }
         guard("tap", args, on)
@@ -171,15 +238,61 @@ internal class SkillEngine(
         // The screen moved between the read and the tap (StaleTarget): find it again on the fresh one, once.
         if (r.output.startsWith("STOPPED") && r.screen != null && "BANK APP" !in r.output) {
             screen = r.screen
-            val again = SkillMatch.find(r.screen!!, find) ?: throw Stop(Why.NOT_FOUND, notFound(find))
-            val retry = buildJsonObject { put("index", again) }
+            val now = again(r.screen!!) ?: throw Stop(Why.NOT_FOUND, notFound(find))
+            val retry = buildJsonObject { put("index", now) }
             guard("tap", retry, r.screen!!)
             r = tool("tap", retry, shown, r.screen)
         }
         ending(r)
         watch?.seen("tap", r.output, r.screen)
         evidence?.action(shown, true)
+        behind += Behind(on, find)
+        touchedOn = on
         screen = r.screen ?: on
+    }
+
+    /** [find] on [s]: a recorded path's very element, a plan's or a built-in path's best one. */
+    private fun pick(s: CompressedScreen, find: Selector): Int? = if (recorded) SkillMatch.exact(s, find) else SkillMatch.find(s, find)
+
+    /**
+     * K90: «назад» (a gesture) sends no event, so a demonstration may lack it: «Оценки», back, «Журнал». When the step's
+     * element is not here but was on a screen this path has already been on, the path goes back to it. Never for an
+     * element just touched («Далее» of a wizard whose next page is slow), never out of the app.
+     */
+    private suspend fun FlowCollector<AgentEvent>.backTo(find: Selector): Int? {
+        val at = behind.indexOfLast { SkillMatch.exact(it.screen, find) != null }
+        if (at < 0 || behind.drop(at).any { it.touched == find }) return null
+        val pkg = behind[at].screen.packageName
+        val back = tr("Back", "뒤로")
+        while (behind.size > at) {
+            if (screen?.packageName != pkg) return null
+            val r = tool("press_key", buildJsonObject { put("key", "back") }, back, null)
+            ending(r)
+            evidence?.action(back, true)
+            r.screen?.let { screen = it } ?: look()
+            behind.removeAt(behind.size - 1)
+            locate(find, 1)?.let { return it }
+        }
+        return null
+    }
+
+    /** K90: the exact element is not there, a close one is: pressed only when the owner says «да». */
+    private suspend fun FlowCollector<AgentEvent>.closeOne(find: Selector): SkillMatch.Close {
+        if (PathDemo.permissionWindow(screen?.packageName)) {
+            throw Stop(Why.EXPECT, tr("the phone asks for a permission: answer it yourself, then repeat the path", "휴대폰이 권한을 물어봐요: 직접 답한 뒤 경로를 다시 해 주세요"))
+        }
+        val close = screen?.let { SkillMatch.close(it, find) }
+        if (close == null || "ask_user" in executor.unavailable || executor.specs.none { it.name == "ask_user" }) throw Stop(Why.NOT_FOUND, notFound(find))
+        val yes = tr("Yes", "예")
+        val args = buildJsonObject {
+            put("question", tr("There is no button «${find.shown}», but there is «${close.label}». Press it?", "«${find.shown}» 버튼은 없고 «${close.label}»이(가) 있어요. 누를까요?"))
+            put("options", JsonArray(listOf(JsonPrimitive(yes), JsonPrimitive(tr("No", "아니요")))))
+        }
+        val answer = tool("ask_user", args, null, null).output.removePrefix("User answered:").trim()
+        if (!answer.equals(yes, ignoreCase = true) && PathPhrases.parse(answer, answering = true) != PathPhrases.Ask.Yes) {
+            throw Stop(Why.CANCELLED, tr("there is no button «${find.shown}», and nothing else was pressed", "«${find.shown}» 버튼이 없어서 다른 것은 누르지 않았어요"))
+        }
+        return close
     }
 
     /**
@@ -196,6 +309,9 @@ internal class SkillEngine(
         ending(r)
         watch?.seen("tap", r.output, r.screen)
         evidence?.action(shown, true)
+        // Nothing to know the element by: no way back past it.
+        behind.clear()
+        touchedOn = on
         screen = r.screen ?: on
     }
 
@@ -225,6 +341,8 @@ internal class SkillEngine(
         screen = r.screen ?: on
         if (submit && !byEnter) sendQuery(text, shown)
         evidence?.action(shown, true)
+        // «Назад» after typing would lose the text: no way back past it.
+        behind.clear()
     }
 
     /** A search field among [field]'s matches on [s]: one that reads as a search, or the one the search button focused. */
@@ -255,8 +373,10 @@ internal class SkillEngine(
     private suspend fun FlowCollector<AgentEvent>.scrollUntil(find: Selector, direction: String, max: Int, shown: String) {
         if (screen == null) look()
         var scrolls = 0
-        while (SkillMatch.find(screen!!, find) == null) {
-            if (scrolls >= max.coerceIn(1, SkillJson.MAX_SCROLLS)) throw Stop(Why.NOT_FOUND, notFound(find))
+        // K90: how many flings a demonstration took says little of how far the element is now: to the list's end.
+        val limit = if (recorded) max.coerceIn(SkillJson.MAX_SCROLLS, SkillJson.MAX_PATH_SCROLLS) else max.coerceIn(1, SkillJson.MAX_SCROLLS)
+        while (pick(screen!!, find) == null) {
+            if (scrolls >= limit) throw Stop(Why.NOT_FOUND, notFound(find))
             scrolls++
             val before = screen!!
             val r = tool("scroll", buildJsonObject { put("direction", direction) }, shown, before)
@@ -264,7 +384,9 @@ internal class SkillEngine(
             val after = r.screen ?: before
             screen = after
             // The end of the list: the same screen again.
-            if (after.packageName == before.packageName && after.text == before.text && SkillMatch.find(after, find) == null) {
+            if (after.packageName == before.packageName && after.text == before.text && pick(after, find) == null) {
+                // K90: a close label at the end of the list is the next touch's question.
+                if (recorded && SkillMatch.close(after, find) != null) return
                 throw Stop(Why.NOT_FOUND, notFound(find))
             }
         }
@@ -274,7 +396,7 @@ internal class SkillEngine(
     // ---- helpers -----------------------------------------------------------------------------------------------------
 
     /** [find] on the latest screen; read when there is none, and looked at [looks] more times when it is not there yet. */
-    private suspend fun FlowCollector<AgentEvent>.locate(find: Selector, looks: Int = LOOKS): Int? = locateBy(looks) { s -> SkillMatch.find(s, find) }
+    private suspend fun FlowCollector<AgentEvent>.locate(find: Selector, looks: Int = LOOKS): Int? = locateBy(looks) { s -> pick(s, find) }
 
     /** As [locate], with any rule [pick] for the element. */
     private suspend fun FlowCollector<AgentEvent>.locateBy(looks: Int = LOOKS, pick: (CompressedScreen) -> Int?): Int? {
@@ -371,6 +493,23 @@ internal class SkillEngine(
         private val SETTINGS_NAMES = setOf("настройки", "settings", "параметры", "설정")
 
         fun isSettings(name: String): Boolean = SkillMatch.norm(name) in SETTINGS_NAMES
+
+        /** No connection: the touch did not go through, even when the line was there before it. */
+        private val OFFLINE = Regex(
+            "(?iu)нет (?:сети|интернета|соединения|подключения|связи)|отсутствует (?:сеть|интернет|соединение|подключение)|проверьте (?:подключение|соединение|интернет)|" +
+                "no (?:internet|network|connection)|you.re offline|인터넷에 연결|네트워크 연결",
+        )
+        private val WRONG = Regex(
+            "(?iu)(?<!без )ошибк[аи]|не удалось|не получилось|что-то пошло не так|попробуйте (?:ещ[её] раз|снова|позже)|повторите попытку|" +
+                "(?<!no )\\berror\\b|\\bfailed\\b|couldn.t|could not|unable to|something went wrong|try again|오류|실패했|못했",
+        )
+
+        /** K90: the line of [screen] that says the last step went wrong; one that was there [before] it is not its doing. */
+        fun trouble(screen: CompressedScreen?, before: CompressedScreen?): String? {
+            val lines = screen?.fullLabels?.values?.map { it.trim() }?.filter { it.length in 3..200 } ?: return null
+            val old = before?.fullLabels?.values?.map { it.trim() }?.toSet().orEmpty()
+            return (lines.firstOrNull { OFFLINE.containsMatchIn(it) } ?: lines.firstOrNull { it !in old && WRONG.containsMatchIn(it) })?.take(100)
+        }
 
         fun notFound(find: Selector): String = tr("«${find.shown}» was not found", "«${find.shown}»을(를) 찾지 못했어요")
 

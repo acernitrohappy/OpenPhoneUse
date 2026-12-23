@@ -43,6 +43,7 @@ object Notifier {
         ROUTINES("phoneuse_routines", NotificationManager.IMPORTANCE_DEFAULT, "Routines", "루틴"),
         DAILY_SUMMARY("phoneuse_daily_summary", NotificationManager.IMPORTANCE_DEFAULT, "Today's summary", "오늘 요약"),
         NUDGES("phoneuse_nudges", NotificationManager.IMPORTANCE_DEFAULT, "Smart nudges", "알아서 챙기기"),
+        PATH_RECORDING("phoneuse_path_recording", NotificationManager.IMPORTANCE_LOW, "Path recording", "경로 기록", quietable = false),
         REMINDERS("phoneuse_reminders", NotificationManager.IMPORTANCE_HIGH, "Reminders", "알림", quietable = false),
         ;
 
@@ -53,6 +54,7 @@ object Notifier {
     const val TAG_ROUTINE_RESULT = "routine_result"
     private const val TAG_NEEDS_OK = "needs_ok"
     private const val TAG_PROGRESS = "progress"
+    private const val TAG_PATH = "path_recording"
     private const val GROUP_RESULTS = "com.phoneuse.RESULTS"
     private const val RESULTS_SUMMARY_ID = 0
     private val retiredChannelGone = AtomicBoolean(false)
@@ -328,6 +330,33 @@ object Notifier {
     }
 
     fun cancelProgress(context: Context) = cancel(context, TAG_PROGRESS, 0)
+
+    // ---- a path being recorded (K90) ---------------------------------------------------------------
+
+    /** «Идёт запись пути» while the owner shows a path («смотри и запомни»): stays until it ends, with Stop. Silent. */
+    fun pathRecording(context: Context, startedAtWall: Long): Boolean {
+        if (!canPost(context)) return false
+        val text = tr("Show the way by hand, then say «done» or press Stop.", "직접 보여 준 다음 «완료»라고 말하거나 중단을 누르세요.")
+        val builder = builder(context, Channel.PATH_RECORDING)
+            .setContentTitle(tr("Recording a path", "경로를 기록하는 중"))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setWhen(startedAtWall)
+            .setUsesChronometer(true)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open(context, Tap.Screen(AppScreen.HOME)))
+            .addAction(
+                Notification.Action.Builder(
+                    null as Icon?, tr("Stop", "중단"),
+                    broadcast(context, NotifyActionReceiver.ACTION_STOP_PATH, "path", mutable = false) { },
+                ).build(),
+            )
+        return post(context, TAG_PATH, 0, builder.build())
+    }
+
+    fun cancelPathRecording(context: Context) = cancel(context, TAG_PATH, 0)
 
     // ---- buttons ---------------------------------------------------------------------------------
 

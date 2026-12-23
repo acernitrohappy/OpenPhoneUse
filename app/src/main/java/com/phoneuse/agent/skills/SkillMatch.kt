@@ -28,6 +28,75 @@ object SkillMatch {
         return scored.sortedWith(compareByDescending<Triple<Int, Int, Int>> { it.second }.thenBy { it.third }).map { it.first }
     }
 
+    // ---- K90: a recorded path ------------------------------------------------------------------------------------------
+
+    /**
+     * The element of [screen] a recorded step means, or null: the one with exactly its label (but for a counter, a time
+     * or a tail that changes by itself, [PathLabel]), else the one with its view id where nothing else has that id. Two
+     * different labels that differ only in what is left out («Группа (1)», «Группа (2)») are not told apart: null.
+     */
+    fun exact(screen: CompressedScreen, s: Selector): Int? {
+        if (s.empty) return find(screen, s)
+        class Hit(val index: Int, val same: PathLabel.Same, val shown: String, val tappable: Boolean, val top: Int)
+        val hits = shown(screen, s.role).mapNotNull { (i, n) ->
+            if (n.viewId != null && s.id.any { sameId(it, n.viewId) }) {
+                return@mapNotNull Hit(i, PathLabel.Same.EXACT, "", n.clickable || n.editable, n.bounds.top)
+            }
+            val (same, label) = pairs(screen, i, n, s).map { (w, l) -> PathLabel.same(w, l) to l }.maxByOrNull { it.first.ordinal } ?: return@mapNotNull null
+            if (same == PathLabel.Same.NO) null else Hit(i, same, norm(label), n.clickable || n.editable, n.bounds.top)
+        }
+        if (hits.isNotEmpty()) {
+            val group = hits.filter { it.tappable }.ifEmpty { hits }
+            val best = group.maxOf { it.same.ordinal }
+            val top = group.filter { it.same.ordinal == best }
+            if (best == PathLabel.Same.STABLE.ordinal && top.map { it.shown }.distinct().size > 1) return null
+            return top.minByOrNull { it.top }?.index
+        }
+        val spare = s.spareId ?: return null
+        val same = shown(screen, s.role).filter { (_, n) -> n.viewId.equals(spare, ignoreCase = true) }
+        val (i, n) = same.singleOrNull() ?: return null
+        // The same role: a button for a button, a field for a field; and never one that says the opposite.
+        if (n.editable != (s.role == Selector.Role.FIELD)) return null
+        val recorded = s.text + s.desc + s.any
+        if (PathLabel.names(screen, i, n).any { l -> recorded.any { PathLabel.opposite(it, l) } }) return null
+        return i
+    }
+
+    /** An element close to a recorded step's label but not it: only for a question to the owner, never touched by itself. */
+    class Close(val index: Int, val label: String)
+
+    fun close(screen: CompressedScreen, s: Selector): Close? {
+        if (s.empty) return null
+        return shown(screen, s.role).mapNotNull { (i, n) ->
+            val names = pairs(screen, i, n, s)
+            if (names.any { (w, l) -> PathLabel.opposite(w, l) }) return@mapNotNull null
+            val best = names.map { (w, l) ->
+                val score = when {
+                    PathLabel.same(w, l) != PathLabel.Same.NO || PathLabel.sameButNumbers(w, l) -> 80
+                    else -> words(w, listOf(l))
+                }
+                l to score
+            }.maxByOrNull { it.second } ?: return@mapNotNull null
+            if (best.second <= 0) null else Triple(Close(i, best.first), best.second + if (n.clickable || n.editable) 5 else 0, n.bounds.top)
+        }.sortedWith(compareByDescending<Triple<Close, Int, Int>> { it.second }.thenBy { it.third }).firstOrNull()?.first
+    }
+
+    /** Whether the element [i] still goes by [label] (what the owner said yes to). */
+    fun named(screen: CompressedScreen, label: String, role: Selector.Role): Int? =
+        shown(screen, role).firstOrNull { (i, n) -> PathLabel.names(screen, i, n).any { norm(it) == norm(label) } }?.first
+
+    private fun shown(screen: CompressedScreen, role: Selector.Role): List<Pair<Int, UiNode>> =
+        screen.elements.entries.filter { (_, n) -> !n.covered && n.visibleToUser && roleFits(role, n) }.map { it.key to it.value }
+
+    /** The recorded words of [s] against the names of the element they may be. */
+    private fun pairs(screen: CompressedScreen, i: Int, n: UiNode, s: Selector): List<Pair<String, String>> {
+        val names = PathLabel.names(screen, i, n)
+        return (s.text + s.desc + s.any).distinct().flatMap { w -> names.map { w to it } }
+    }
+
+    private fun sameId(recorded: String, shown: String): Boolean =
+        shown.equals(recorded, ignoreCase = true) || shown.substringAfterLast('/').equals(recorded.substringAfterLast('/'), ignoreCase = true)
+
     private fun roleFits(role: Selector.Role, n: UiNode): Boolean = when (role) {
         Selector.Role.ANY -> true
         Selector.Role.FIELD -> n.editable && !n.password
@@ -71,6 +140,8 @@ object SkillMatch {
         return best
     }
 
+    private val NOT_BEFORE = listOf("не", "not", "don t")
+
     /** How well [word] names one of [labels] (0: not at all). */
     fun words(word: String, labels: List<String>): Int {
         val w = norm(word)
@@ -83,6 +154,8 @@ object SkillMatch {
                 best,
                 when {
                     l == w -> 100
+                    // K90: «Не войти» is the opposite of «Войти», for a plan too.
+                    NOT_BEFORE.any { " $it $w " in " $l " } -> 0
                     l.startsWith("$w ") -> 60
                     " $w " in " $l " -> 40
                     w.length >= 4 && w in l -> 20

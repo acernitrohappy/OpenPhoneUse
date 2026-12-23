@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import android.widget.Toast
+import com.phoneuse.agent.skills.PathDemo
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.Source
 import com.phoneuse.chat.MessageRole
@@ -31,6 +32,10 @@ class NotifyActionReceiver : BroadcastReceiver() {
         fun signed(key: String) = LaunchToken.of(context).verify(LaunchToken.notifyAction(action, key), token)
         when (action) {
             ACTION_STOP -> if (signed("run")) AppGraph.runner.stop()
+            ACTION_STOP_PATH -> if (signed("path")) {
+                PathDemo.halt(PathDemo.STOPPED_NOTE)
+                Notifier.cancelPathRecording(context)
+            }
             ACTION_APPROVE, ACTION_DENY, ACTION_OPTION -> {
                 val key = intent.getStringExtra(EXTRA_KEY) ?: return
                 val option = intent.getIntExtra(EXTRA_OPTION, -1)
@@ -112,6 +117,7 @@ class NotifyActionReceiver : BroadcastReceiver() {
         private const val QUEUE_WAIT_MS = 10 * 60_000L
         private val queueScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         const val ACTION_STOP = "com.phoneuse.notify.STOP"
+        const val ACTION_STOP_PATH = "com.phoneuse.notify.STOP_PATH"
         const val ACTION_APPROVE = "com.phoneuse.notify.APPROVE"
         const val ACTION_DENY = "com.phoneuse.notify.DENY"
         const val ACTION_OPTION = "com.phoneuse.notify.OPTION"
