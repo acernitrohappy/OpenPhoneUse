@@ -28,10 +28,10 @@ interface ConfirmVoice {
  */
 suspend fun askAloud(voice: ConfirmVoice, lang: SpeechLang, prompt: String): ConfirmAnswer? {
     if (!voice.say(prompt, lang)) return null
-    var answer = ConfirmAnswerParser.parse(voice.listen(lang))
+    var answer = ConfirmAnswerParser.parse(voice.listen(lang), lang)
     if (answer == ConfirmAnswer.UNKNOWN) {
         if (!voice.say(ConfirmSpeech.repeat(lang), lang)) return null
-        answer = ConfirmAnswerParser.parse(voice.listen(lang))
+        answer = ConfirmAnswerParser.parse(voice.listen(lang), lang)
     }
     return if (answer == ConfirmAnswer.UNKNOWN) ConfirmAnswer.NO else answer
 }

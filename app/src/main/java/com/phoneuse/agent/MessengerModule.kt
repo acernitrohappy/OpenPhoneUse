@@ -140,9 +140,11 @@ internal class MessengerModule(
         }
         return ToolResult(
             when (val r = source.reply(current.key, body)) {
-                // The text is repeated, so the run's result check finds what the reply claims was sent (ResultCheck).
-                ReplyOutcome.Sent -> "OK: SENT «$body» through the reply action of $who's notification (the app was not " +
-                    "opened). Tell the user it was sent from the notification."
+                // The text is repeated, so the run's result check finds it (ResultCheck). K89 (S5): the app took it; what it
+                // did with it is not known, so nobody says "sent".
+                ReplyOutcome.Sent -> "$HANDED «$body» through the reply action of $who's notification (the app was not " +
+                    "opened). Whether it was delivered is not known: tell the user it was handed to the app («передано " +
+                    "приложению»), never that it was sent."
                 ReplyOutcome.NoReplyAction -> noAction(who)
                 ReplyOutcome.Gone -> gone(who)
                 is ReplyOutcome.Failed -> "ERROR: NOT SENT to $who: ${r.reason}. Tell the user it was not sent; do not say it was."
@@ -156,6 +158,9 @@ internal class MessengerModule(
     companion object {
         const val READ = "read_messages"
         const val REPLY = "reply_message"
+
+        /** How a reply the app took starts (K89, S5): handed over, not «sent». */
+        const val HANDED = "OK: HANDED TO THE APP"
 
         /** Longer is not a chat reply (and the voice could not read it out on the card). */
         const val MAX_TEXT = 2_000

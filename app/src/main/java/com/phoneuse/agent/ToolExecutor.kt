@@ -53,6 +53,9 @@ private class StepFail(message: String) : Exception(message)
 
 /** The element the model chose is no longer on the live screen [fresh]; nothing was done. */
 private class StaleTarget(val fresh: CompressedScreen) : Exception("screen changed")
+
+/** GOLOS K89 (S7): after the user's yes, the button, the message or the chat is no longer the one on the card. */
+private class ConfirmedGone(val fresh: CompressedScreen) : Exception("confirmed target changed")
 private class WithheldScreen(val screen: CompressedScreen) : Exception("screen capture failed")
 
 /**
@@ -241,6 +244,10 @@ class ToolExecutor(
     var sendsConfirmed = 0
         private set
 
+    /** GOLOS K89 (S5): the last SEND that was confirmed and went through, for the check of a «отправлено». */
+    @Volatile var lastSend: SentProof? = null
+        private set
+
     /**
      * GOLOS K70: one card for a whole series of public actions a skill is about to take from the owner's account («Поставить
      * 10 лайков в ленте Instagram от вашего имени?»), through the same gate as every card (voice «да/нет» included). Asked
@@ -345,6 +352,8 @@ class ToolExecutor(
             withheldResult("STOPPED: nothing was done.\n\n# Screen\n", e.screen)
         } catch (e: StaleTarget) {
             screenResult("STOPPED: $STALE Nothing was done.", e.fresh)
+        } catch (e: ConfirmedGone) {
+            screenResult("STOPPED: $CONFIRMED_GONE", e.fresh)
         } catch (e: ServiceUnavailableException) {
             throw e
         } catch (e: CancellationException) {
@@ -451,46 +460,73 @@ class ToolExecutor(
         when (tool) {
             "tap", "long_press" -> {
                 val seen = need(screenOrNull)
-                val now = liveScreen(live, tool)
-                val t = liveTarget(args, seen, now)
+                var now = liveScreen(live, tool)
+                var t = liveTarget(args, seen, now)
                 // A point, or an element with no label, is also judged by what is around it.
                 val judgeAround = args.int("index") == null || t.index?.let { now.fullLabels[it] }.isNullOrBlank()
-                if (allowed(tool, t.index, now, args, if (judgeAround) t.x to t.y else null) == Gate.DENIED) return null
+                val gated = allowed(tool, t.index, now, args, if (judgeAround) t.x to t.y else null)
+                if (gated.gate == Gate.DENIED) return null
+                var proof: SentProof? = null
+                if (gated.fresh != null && gated.check != null) {
+                    t = confirmedTarget(tool, t, now, gated.fresh, args, gated.check, judgeAround)
+                    now = gated.fresh
+                    actedOn = now
+                    if (gated.gate == Gate.CONFIRMED_SEND) proof = proofOf(ScreenSend.draft(now), now)
+                }
                 // An element is clicked as itself first (works under the touch blocker); a point, or an element
                 // that cannot be clicked that way, gets a real touch.
                 val long = tool == "long_press"
                 val clicked = t.index?.let { now.elements[it] }?.let { device.click(it, long) } == true
                 val ok = clicked || if (long) device.longPress(t.x, t.y) else device.tap(t.x, t.y)
                 if (!ok) throw StepFail("$tool failed")
+                if (proof != null) lastSend = proof
             }
             "type_text" -> {
                 val seen = need(screenOrNull)
                 val asked = args.requireInt("index")
-                val now = liveScreen(live, tool)
-                val index = liveIndex(asked, seen, now)
-                val node = element(index, now)
-                if (node.password || isPasswordField(node)) throw StepFail("password field — use hand_to_user")
-                if (isSensitiveField(node)) throw StepFail("card or ID number field — use hand_to_user")
+                var now = liveScreen(live, tool)
+                var index = liveIndex(asked, seen, now)
+                var node = element(index, now)
+                // K89 (S4): before any card, so the value is never shown or read out.
+                if (node.password || isPasswordField(node)) secretToUser("password field")
+                if (isSensitiveField(node) || SecretField.names(node, now)) secretToUser("card, code or ID number field")
                 if (!node.editable) throw StepFail("element [$asked] is not editable")
                 val text = args.requireStr("text")
                 // A field whose label reads as a send ("Send a message") asks with the text on the card, so the user
                 // never approves a send without seeing what goes.
                 val gated = allowed(tool, index, now, args, typed = text)
-                if (gated == Gate.DENIED) return null
+                if (gated.gate == Gate.DENIED) return null
+                /** K89 (S7): the same field in the same chat after a yes, else nothing is typed. */
+                fun again(fresh: CompressedScreen) {
+                    index = sameAfter(index, now, fresh) ?: throw ConfirmedGone(fresh)
+                    if (!sameChat(now, fresh)) throw ConfirmedGone(fresh)
+                    now = fresh
+                    node = element(index, now)
+                    actedOn = now
+                }
+                gated.fresh?.let(::again)
                 // A browser's address bar (K20, audit finding 3): what is typed there goes out as a page address or a
                 // search, even before Enter (suggestions), so it always asks with the whole text on the card.
-                var sendConfirmed = gated == Gate.CONFIRMED_SEND
+                var sendConfirmed = gated.gate == Gate.CONFIRMED_SEND
                 if (!sendConfirmed && isAddressBar(node)) {
-                    if (!confirmOnScreen(now, RiskCategory.SEND, tr("Type in the browser's address bar: \"${fullText(text)}\"", "브라우저 주소창에 입력: \"${fullText(text)}\""))) return null
+                    val summary = tr("Type in the browser's address bar: \"${fullText(text)}\"", "브라우저 주소창에 입력: \"${fullText(text)}\"")
+                    again(confirmOnScreen(now, RiskCategory.SEND, summary) ?: return null)
                     sendConfirmed = true
                 }
-                if (args.bool("submit") == true && !sendConfirmed && !isSearchField(node) &&
-                    !confirmOnScreen(now, RiskCategory.SEND, tr("Type and send: \"${fullText(text)}\"", "입력 후 전송: \"${fullText(text)}\""))
-                ) {
-                    return null
+                val submit = args.bool("submit") == true
+                if (submit && !sendConfirmed && !isSearchField(node)) {
+                    val summary = if (RiskGuard.isMessengerPackage(now.packageName)) {
+                        screenSend(now, text).summary()
+                    } else {
+                        tr("Type and send: \"${fullText(text)}\"", "입력 후 전송: \"${fullText(text)}\"")
+                    }
+                    again(confirmOnScreen(now, RiskCategory.SEND, summary) ?: return null)
+                    sendConfirmed = true
                 }
+                val proof = if (submit && sendConfirmed && !isAddressBar(node)) proofOf(text, now) else null
                 if (!device.setText(node, text)) throw StepFail("$tool failed")
-                if (args.bool("submit") == true && !device.imeEnter(node)) throw StepFail("$tool failed")
+                if (submit && !device.imeEnter(node)) throw StepFail("$tool failed")
+                if (proof != null) lastSend = proof
             }
             "scroll" -> {
                 val direction = args.requireStr("direction")
@@ -513,7 +549,15 @@ class ToolExecutor(
                 // ("밀어서 결제"), so its start element and container are judged, never the text around it.
                 val now = liveScreen(live, tool)
                 val asTap = hypot((x2 - x1).toDouble(), (y2 - y1).toDouble()) < TAP_SLOP_PX
-                if (allowed(tool, pointTarget(x1, y1, now).index, now, args, x1 to y1, swipe = !asTap) == Gate.DENIED) return null
+                val from = pointTarget(x1, y1, now)
+                val gated = allowed(tool, from.index, now, args, x1 to y1, swipe = !asTap)
+                if (gated.gate == Gate.DENIED) return null
+                if (gated.fresh != null && gated.check != null) {
+                    if (!sameContact(x1, y1, now, gated.fresh) || !sameChat(now, gated.fresh) ||
+                        !gated.check.same(requiredConfirmation(tool, pointTarget(x1, y1, gated.fresh).index, gated.fresh, args, x1 to y1, swipe = !asTap))
+                    ) throw ConfirmedGone(gated.fresh)
+                    actedOn = gated.fresh
+                }
                 if (!device.swipe(x1, y1, x2, y2, duration)) throw StepFail("$tool failed")
             }
             "pinch" -> {
@@ -676,6 +720,15 @@ class ToolExecutor(
     private enum class Gate { DENIED, PASSED, CONFIRMED_SEND, CONFIRMED_OTHER }
 
     /**
+     * K89 (S4): a secret is never typed by a tool: control goes to the user for it, and the step ends as not done. The
+     * value the model gave is in no card, no result and no reason.
+     */
+    private suspend fun secretToUser(what: String): Nothing {
+        gate.handToUser(tr("Enter this yourself: passwords, codes and card details are typed only by you.", "직접 입력해 주세요: 비밀번호, 인증 코드, 카드 정보는 사용자만 입력해요."))
+        throw StepFail("$what — nothing was typed: only the user types it, and the user was just asked to. Look at the screen again (get_screen); do not type it.")
+    }
+
+    /**
      * A card number, CVC or resident registration number field: only the user types these. Judged by what
      * names the field (hint, description, view id), never by what is typed in it (a draft may mention "카드번호").
      */
@@ -685,6 +738,9 @@ class ToolExecutor(
     }
 
     private fun isSearchField(node: UiNode): Boolean {
+        // K89 (S12): «Сообщение», "Reply": what is typed there goes to someone, whatever the view's id says.
+        val named = listOfNotNull(node.contentDescription, node.hint).joinToString(" ").lowercase()
+        if (MESSAGE_FIELD.containsMatchIn(named) && !SEARCH_WORDS.containsMatchIn(named)) return false
         val hay = listOfNotNull(node.contentDescription, node.hint, node.viewId, node.className)
             .joinToString(" ").lowercase()
         return SEARCH_MARKERS.any { it in hay }
@@ -806,8 +862,65 @@ class ToolExecutor(
     private fun element(index: Int, screen: CompressedScreen): UiNode =
         screen.elements[index] ?: throw StepFail("no element [$index]")
 
-    private data class Confirmation(val category: RiskCategory, val control: String, val effect: String?) {
-        val summary: String get() = effect?.let { "$it\n$control" } ?: control
+    /** [send]: a messenger's send button (K89): the card names the recipient and the text, never the model's own words. */
+    private data class Confirmation(val category: RiskCategory, val control: String, val effect: String?, val send: ScreenSend? = null) {
+        val summary: String get() = send?.summary() ?: effect?.let { "$it\n$control" } ?: control
+
+        /** Whether [other], judged on the screen after the yes, is what the user said yes to (the chat: see sameChat). */
+        fun same(other: Confirmation?): Boolean =
+            other != null && other.category == category && if (send != null) other.send?.text == send.text else other.control == control
+    }
+
+    /** A confirmation's outcome; after a yes, what was asked and the screen read then. */
+    private class Allowed(val gate: Gate, val check: Confirmation? = null, val fresh: CompressedScreen? = null)
+
+    private fun screenSend(screen: CompressedScreen, text: String?): ScreenSend = ScreenSend(
+        ScreenSend.title(screen)?.let { preview(it, LABEL_PREVIEW_CHARS) },
+        appLabels?.get(screen.packageName) ?: MessengerGuard.App.entries.firstOrNull { it.owns(screen.packageName) }?.label ?: screen.packageName.orEmpty(),
+        text?.takeIf { it.isNotBlank() }?.let(::fullText),
+    )
+
+    private fun proofOf(text: String?, screen: CompressedScreen) = SentProof(
+        text, text?.let { ScreenSend.shown(it, screen) } ?: 0,
+        chat = RiskGuard.isMessengerPackage(screen.packageName) && RiskGuard.rowSwipe(screen.packageName) == null,
+    )
+
+    /** K89 (S7): whether the open chat of [before] is still the one of [fresh] (messengers only; other headers tick). */
+    private fun sameChat(before: CompressedScreen, fresh: CompressedScreen): Boolean =
+        !RiskGuard.isMessengerPackage(before.packageName) ||
+            ScreenSend.titleKey(ScreenSend.title(before)) == ScreenSend.titleKey(ScreenSend.title(fresh))
+
+    /**
+     * K89 (S7): element [index] of [before] on [fresh], read after the user's yes: the same label, class, view id and
+     * container. It may have moved (the keyboard closed under the card); an icon without a label is then known by its id.
+     */
+    private fun sameAfter(index: Int, before: CompressedScreen, fresh: CompressedScreen): Int? {
+        val old = before.elements[index] ?: return null
+        fun size(n: UiNode) = (n.bounds.right - n.bounds.left) to (n.bounds.bottom - n.bounds.top)
+        fun alike(i: Int, n: UiNode, on: CompressedScreen) =
+            n.viewId == old.viewId && n.className == old.className && on.fullLabels[i] == before.fullLabels[index]
+        val found = sameElement(index, before, fresh) ?: old.viewId?.let {
+            if (before.elements.count { (i, n) -> alike(i, n, before) } != 1) return null
+            fresh.elements.entries.singleOrNull { (i, n) -> alike(i, n, fresh) }?.takeIf { size(it.value) == size(old) }?.key
+        } ?: return null
+        val now = fresh.elements.getValue(found)
+        return found.takeIf { now.viewId == old.viewId && now.windowId == old.windowId && now.path.dropLast(1) == old.path.dropLast(1) }
+    }
+
+    /** K89 (S7): where to touch after the yes: the confirmed element on [fresh], in the same chat, asking the same. */
+    private fun confirmedTarget(
+        tool: String, t: Target, before: CompressedScreen, fresh: CompressedScreen, args: JsonObject, check: Confirmation, around: Boolean,
+    ): Target {
+        if (!sameChat(before, fresh)) throw ConfirmedGone(fresh)
+        val now = if (args.int("index") != null && t.index != null) {
+            val i = sameAfter(t.index, before, fresh) ?: throw ConfirmedGone(fresh)
+            fresh.tapPoint(i).let { (x, y) -> Target(x, y, i) }
+        } else {
+            if (!sameContact(t.x, t.y, before, fresh)) throw ConfirmedGone(fresh)
+            pointTarget(t.x, t.y, fresh)
+        }
+        if (!check.same(requiredConfirmation(tool, now.index, fresh, args, if (around) now.x to now.y else null, swipe = false))) throw ConfirmedGone(fresh)
+        return now
     }
 
     private suspend fun allowed(
@@ -821,13 +934,10 @@ class ToolExecutor(
         swipe: Boolean = false,
         /** type_text's text: shown on the card, and what user_authorized is checked against. */
         typed: String? = null,
-    ): Gate {
-        val check = requiredConfirmation(tool, index, screen, args, point, swipe, typed) ?: return Gate.PASSED
-        return when {
-            !confirmOnScreen(screen, check.category, check.summary) -> Gate.DENIED
-            check.category == RiskCategory.SEND -> Gate.CONFIRMED_SEND
-            else -> Gate.CONFIRMED_OTHER
-        }
+    ): Allowed {
+        val check = requiredConfirmation(tool, index, screen, args, point, swipe, typed) ?: return Allowed(Gate.PASSED)
+        val fresh = confirmOnScreen(screen, check.category, check.summary) ?: return Allowed(Gate.DENIED)
+        return Allowed(if (check.category == RiskCategory.SEND) Gate.CONFIRMED_SEND else Gate.CONFIRMED_OTHER, check, fresh)
     }
 
     private fun requiredConfirmation(
@@ -850,8 +960,29 @@ class ToolExecutor(
                 name = preview(it.name, LABEL_PREVIEW_CHARS)
             }
         }
-        // The model's own declaration may add risk, or clear a weak SEND hit with an explicit "none" (K20); without
-        // one the keywords decide alone.
+        // K89 (S2): an icon known only by its view id, and a tap on something inside a control that is the dangerous one.
+        val touch = !swipe && (tool == "tap" || tool == "long_press")
+        if (match == null && touch) {
+            iconAt(screen, index, point)?.let { (m, id) ->
+                match = m
+                name = tr("Button without a name: $id", "이름 없는 버튼: $id")
+            }
+        }
+        if (match == null && touch && index != null) {
+            enclosing(screen, index)?.let { c ->
+                val own = screen.fullLabels[c]
+                val (m, around) = classify(tool, c, own, screen, touch = true)
+                if (m != null) {
+                    match = m
+                    context = around
+                    name = own?.takeIf { it.isNotBlank() }?.let { preview(it, LABEL_PREVIEW_CHARS) } ?: name
+                }
+            }
+        }
+        // K89 (S9): a row swiped aside places a call (the phone app) or removes the letter (mail).
+        val rowSwipe = swipe && tool == "swipe" && point != null && sideways(args) && onRow(screen, point.first, point.second)
+        if (rowSwipe) RiskGuard.rowSwipe(screen.packageName)?.let { if (match == null || match!!.category == RiskCategory.SEND) match = it }
+        // The model's own declaration may only add risk (K20, K89); without one the keywords decide alone.
         // K35: the lock screen is never touched; a system switch (a switch in Settings, Wi-Fi, Bluetooth, Phone Link…)
         // always asks on a SECURITY card, whatever the keywords found.
         systemTouch(tool, index, label, screen, point)?.let { m ->
@@ -862,8 +993,63 @@ class ToolExecutor(
         // Every category asks: a send, a payment, a call and (K20, audit finding 16) a deletion, whatever the user's
         // words, user_authorized, the settings switch or a routine's saved message say.
         val control = cardControl(tool, name, context, typed)
-        if (cat == RiskCategory.CALL) return Confirmation(cat, "${callLine(screen)}\n$control", judgment?.effect)
+        // K89 (S7): who gets it and the text, not the button's name.
+        if (cat == RiskCategory.SEND && context == null && RiskGuard.isMessengerPackage(screen.packageName)) {
+            if (typed != null && args.bool("submit") == true) return Confirmation(cat, control, null, screenSend(screen, typed))
+            if (touch && sendsMessage(screen, index, point)) return Confirmation(cat, control, null, screenSend(screen, ScreenSend.draft(screen)))
+        }
+        if (cat == RiskCategory.SEND && touch && context == null) {
+            // Elsewhere («Опубликовать» under a comment field): the button, and the text that goes with it.
+            ScreenSend.draft(screen)?.let { return Confirmation(cat, cardControl(tool, name, null, it), judgment?.effect) }
+        }
+        if (cat == RiskCategory.CALL && !rowSwipe) return Confirmation(cat, "${callLine(screen)}\n$control", judgment?.effect)
         return Confirmation(cat, control, judgment?.effect)
+    }
+
+    /** K89 (S7): whether the touch at [index] or [point] is on the messenger's own send button (labelled, by id or a bare icon). */
+    private fun sendsMessage(screen: CompressedScreen, index: Int?, point: Pair<Int, Int>?): Boolean {
+        val n = index?.let { screen.elements[it] }
+        if (n != null && RiskGuard.messengerSend(screen.packageName, n.viewId, n.contentDescription, n.text)) return true
+        if (point != null && PointRisk.messengerSendAt(screen, point.first, point.second)) return true
+        return index == null || screen.fullLabels[index].isNullOrBlank()
+    }
+
+    /** K89 (S2): what the control without any label at [index] or under [point] does by its view id, and that id. */
+    private fun iconAt(screen: CompressedScreen, index: Int?, point: Pair<Int, Int>?): Pair<RiskMatch, String>? {
+        val nodes = listOfNotNull(index) + if (point == null) emptyList() else screen.elements.entries
+            .filter { (_, n) -> (n.clickable || n.longClickable) && point.first >= n.bounds.left && point.first < n.bounds.right && point.second >= n.bounds.top && point.second < n.bounds.bottom }
+            .sortedBy { (_, n) -> (n.bounds.right - n.bounds.left).toLong() * (n.bounds.bottom - n.bounds.top) }.take(1).map { it.key }
+        return nodes.distinct().firstNotNullOfOrNull { i ->
+            val n = screen.elements[i]
+            if (n == null || n.editable || !screen.fullLabels[i].isNullOrBlank()) null
+            else RiskGuard.iconRisk(screen.packageName, n.viewId)?.let { it to n.viewId.orEmpty().substringAfterLast('/') }
+        }
+    }
+
+    /**
+     * K89 (S2): the control a tap on [index] really presses when the element itself takes no clicks: its nearest clickable
+     * ancestor, else the smallest clickable element around its centre. Null when it is clickable itself.
+     */
+    private fun enclosing(screen: CompressedScreen, index: Int): Int? {
+        val n = screen.elements[index] ?: return null
+        if (n.clickable || n.longClickable || n.editable) return null
+        val controls = screen.elements.entries.filter { (i, c) -> i != index && (c.clickable || c.longClickable) && c.windowId == n.windowId && !c.editable }
+        controls.filter { (_, c) -> c.path.size < n.path.size && n.path.subList(0, c.path.size) == c.path }.maxByOrNull { it.value.path.size }?.let { return it.key }
+        val (x, y) = screen.tapPoint(index)
+        return controls.filter { (_, c) -> !c.scrollable && x >= c.bounds.left && x < c.bounds.right && y >= c.bounds.top && y < c.bounds.bottom }
+            .minByOrNull { (_, c) -> (c.bounds.right - c.bounds.left).toLong() * (c.bounds.bottom - c.bounds.top) }?.key
+    }
+
+    private fun sideways(args: JsonObject): Boolean {
+        val dx = args.requireInt("x2") - args.requireInt("x1")
+        val dy = args.requireInt("y2") - args.requireInt("y1")
+        return kotlin.math.abs(dx) > kotlin.math.abs(dy)
+    }
+
+    /** Whether a list's row is at the point: something lower than a quarter of the screen that does not scroll itself. */
+    private fun onRow(screen: CompressedScreen, x: Int, y: Int): Boolean = screen.elements.values.any { n ->
+        !n.scrollable && x >= n.bounds.left && x < n.bounds.right && y >= n.bounds.top && y < n.bounds.bottom &&
+            n.bounds.bottom - n.bounds.top <= screen.displayHeight / 4
     }
 
     /**
@@ -904,14 +1090,15 @@ class ToolExecutor(
     /** The number of the last tel: link this run opened (see [callLine]). */
     private var lastDialed: String? = null
 
-    private suspend fun confirmOnScreen(before: CompressedScreen, category: RiskCategory, summary: String): Boolean {
+    /** Asks; the live screen read after a yes (K89: the caller acts on what is there then), or null after a no. */
+    private suspend fun confirmOnScreen(before: CompressedScreen, category: RiskCategory, summary: String): CompressedScreen? {
         val session = device.interruptions()
-        if (!confirming.confirm(category, summary)) return false
+        if (!confirming.confirm(category, summary)) return null
         if (category == RiskCategory.SEND) sendsConfirmed++
         if (device.interruptions() != session) throw ScreenInterruptedException()
         val now = requireVisible(readNow(), freshCapture = true)
         if (now.packageName != before.packageName) throw StaleTarget(now)
-        return true
+        return now
     }
 
     /**
@@ -929,7 +1116,7 @@ class ToolExecutor(
             RiskGuard.match(label, screen.packageName)
         }
         if (tool == "type_text" || index == null || label == null) return own to null
-        if (GENERIC_AFFIRMATIVES.none { it.equals(label.trim(), ignoreCase = true) }) return own to null
+        if (GENERIC_AFFIRMATIVES.none { it.equals(label.trim(), ignoreCase = true) }) return own?.let { it to null } ?: commit(tool, index, label, screen)
         val windowId = screen.elements[index]?.windowId ?: return own to null
         val context = screen.elements.entries
             .filter { (i, n) -> i != index && n.windowId == windowId && !n.isActionable }
@@ -937,8 +1124,23 @@ class ToolExecutor(
             .joinToString(" ")
         // The button's word goes along ("Allow" + "...wants to access your account"); the field-clear exemption
         // is for a button's own label only, never for a dialog's text.
-        val fromContext = RiskGuard.match("$label $context", screen.packageName, allowFieldClear = false) ?: return own to null
+        val fromContext = RiskGuard.match("$label $context", screen.packageName, allowFieldClear = false)
+            ?: return own?.let { it to null } ?: commit(tool, index, label, screen)
         return fromContext to context
+    }
+
+    /**
+     * K89 (S2): «Оформить», «Далее», «Готово» beside a total or a question about a deletion ([RiskGuard.commitContext]);
+     * nothing in a wizard that shows neither.
+     */
+    private fun commit(tool: String, index: Int, label: String, screen: CompressedScreen): Pair<RiskMatch?, String?> {
+        if (tool == "swipe" || !RiskGuard.isCommitLabel(label)) return null to null
+        val window = screen.elements[index]?.windowId
+        val around = screen.elements.entries.filter { (i, n) -> i != index && n.windowId == window && !n.editable }
+        fun texts(of: List<Map.Entry<Int, UiNode>>) = of.mapNotNull { screen.fullLabels[it.key]?.takeIf(String::isNotBlank) }
+        val plain = texts(around.filterNot { it.value.isActionable })
+        val m = RiskGuard.commitContext(texts(around), plain) ?: return null to null
+        return m to plain.joinToString(" ").ifBlank { texts(around).joinToString(" ") }
     }
 
     /** Describes one touched control under the confirmation card's effect. */
@@ -1031,6 +1233,10 @@ class ToolExecutor(
                 return withheldResult(lines.joinToString("\n") + "\n\n# Screen\n", e.screen)
             } catch (e: StaleTarget) {
                 lines += "$n. $tool: STOPPED: $STALE"
+                finalScreen = e.fresh
+                break
+            } catch (e: ConfirmedGone) {
+                lines += "$n. $tool: STOPPED: $CONFIRMED_GONE"
                 finalScreen = e.fresh
                 break
             } catch (e: ServiceUnavailableException) {
@@ -1518,6 +1724,8 @@ class ToolExecutor(
         )
         // K20: a browser's address bar is not a search field (see ADDRESS_BAR_IDS).
         private val SEARCH_MARKERS = listOf("검색", "찾기", "search", "query")
+        private val MESSAGE_FIELD = Regex("""сообщени|коммент|ответ|повідомлен|съобщени|отговор|message|comment|reply|mensaje|coment|responder|메시지|댓글|답장""")
+        private val SEARCH_WORDS = Regex("""поиск|искать|найти|пошук|знайти|търс|search|find|buscar|검색|찾기""")
         private val ADDRESS_BAR_IDS = listOf("url_bar", "location_bar", "omnibox", "url_edit", "edit_url", "address_bar", "urlbar", "url_field")
         private const val MAX_WAIT_MS = 5000
         private const val DEFAULT_SWIPE_MS = 300
@@ -1548,6 +1756,9 @@ class ToolExecutor(
             "notifications" to GlobalAction.NOTIFICATIONS,
             "quick_settings" to GlobalAction.QUICK_SETTINGS,
         )
+        private const val CONFIRMED_GONE =
+            "the screen changed while the user was deciding: the button, the message or the open chat is no longer the one " +
+                "on the card, so nothing was done. Tell the user that it was not done and why; ask again before another try."
         private const val STALE = "the screen changed since you read it, so element numbers are stale; choose again on the screen below."
         private val TWO_FINGER_TOOLS = setOf("rotate", "two_finger_swipe")
         private val COORDINATE_GESTURES = setOf("swipe", "pinch") + TWO_FINGER_TOOLS

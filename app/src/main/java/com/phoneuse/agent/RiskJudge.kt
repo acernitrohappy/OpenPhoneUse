@@ -10,9 +10,9 @@ import kotlinx.serialization.json.JsonPrimitive
  * what a tap, long press, typing or swipe on another app's control will really do (the [PROPS] arguments; it sees
  * the screenshot and the whole task, so no second model call runs before the action). [RiskCombine] merges that with
  * RiskGuard's keywords: the declaration can add risk (a Toss "보내기", an amount dialog's "확인", a button in a
- * language the keywords miss) and clear a weak keyword hit ("Your Orders", 게시판), never a strong one, and it never
+ * language the keywords miss); it never clears a send, a payment, a deletion, a security step or a call, and it never
  * authorizes a send (user_authorized is checked as before). Leaving risk out is no opinion: the keywords decide (K20);
- * only an explicit risk "none" clears a weak SEND keyword hit, and nothing clears MONEY, SECURITY, DELETE or CALL.
+ * and nothing clears SEND (K89), MONEY, SECURITY, DELETE or CALL.
  */
 object RiskJudge {
     /**
@@ -101,14 +101,14 @@ object RiskJudge {
  * - No judgment (setting off, a tool or app not judged): the keywords alone.
  * - A strong keyword match always stands; the judgment can only raise it to a more severe category.
  * - A weak keyword match stands too (K20, audit finding 2): a judgment without risk is no opinion, not "harmless".
- *   Only an explicit risk "none" clears it, and only a weak SEND; a weak MONEY, SECURITY or DELETE is never cleared.
+ *   Not even an explicit risk "none" clears it (K89, S8): a weak SEND, MONEY, SECURITY or DELETE always asks.
  * - No keyword match: the judgment's category.
  * The judgment's CHANGE never asks on its own (an ordinary toggle the user asked for) and never clears a hit.
  * Severity: MONEY > SECURITY > CALL > DELETE > SEND > CHANGE.
  */
 object RiskCombine {
-    /** The weak keyword hits an explicit risk "none" may clear. */
-    val CLEARABLE: Set<RiskCategory> = setOf(RiskCategory.SEND, RiskCategory.CHANGE)
+    /** The weak keyword hits an explicit risk "none" may clear. K89 (S8): never a SEND; a post or a submit always asks. */
+    val CLEARABLE: Set<RiskCategory> = setOf(RiskCategory.CHANGE)
 
     fun combine(static: RiskMatch?, ai: RiskJudge.Judgment?): RiskCategory? {
         if (ai == null) return static?.category

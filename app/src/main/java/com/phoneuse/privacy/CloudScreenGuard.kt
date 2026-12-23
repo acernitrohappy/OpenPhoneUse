@@ -23,6 +23,9 @@ import com.phoneuse.screen.CompressedScreen
  * messengers', contacts', gallery's and mail's too: the computer is the owner's, in the owner's home network. Not
  * trusted: the cloud rules above, with "my computer" on the card. Action confirmations are not this gate's business
  * and do not change.
+ *
+ * GOLOS K89 (S3): [neverToComputer] and [SecretScreen] hold for a cloud model as well, before the card: a password, a code or
+ * a password manager's screen goes to no model outside the phone, and no "yes" changes that.
  */
 class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate) : ScreenPrivacy {
     private val allowed = HashSet<String>()
@@ -40,12 +43,13 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
         // The assistant's own chat and cards: what they show is this conversation, which the cloud model already has.
         if (pkg == OWN_PACKAGE || pkg.startsWith("$OWN_PACKAGE.")) return null
         if (!cloud.allowed()) return CLOUD_OFF
-        if (cloud.computer) {
-            // K80: never to the computer, whatever the owner's trust or yes.
-            if (neverToComputer(pkg)) return CLOSED_COMPUTER
-            if (screen != null && SecretScreen.shows(screen)) return SECRET_SCREEN
-            if (cloud.trusted()) return null
+        // K80, K89 (S3): never to any model outside the phone, before any card, whatever the owner's trust or yes.
+        if (neverToComputer(pkg)) return if (cloud.computer) CLOSED_COMPUTER else CLOSED
+        if (screen != null && SecretScreen.shows(screen)) {
+            // A closed app of a cloud run keeps its own notice.
+            return if (!cloud.computer && isClosed(pkg)) CLOSED else SECRET_SCREEN
         }
+        if (cloud.computer && cloud.trusted()) return null
         if (isClosed(pkg)) return CLOSED
         if (pkg in allowed) return null
         if (pkg !in refused && gate.confirm(RiskCategory.SEND, ask(label(), cloud.name, cloud.computer))) {
@@ -60,8 +64,8 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
         private const val OWN_PACKAGE = com.phoneuse.BuildConfig.APPLICATION_ID
 
         const val CLOSED =
-            "PRIVATE APP: the screens of messengers, text messages, the phone, contacts, the gallery, mail, banking apps " +
-                "and the notification shade never go to a cloud model, so this screen was not read and nothing on it can " +
+            "PRIVATE APP: the screens of messengers, text messages, the phone, contacts, the gallery, mail, banking apps, " +
+                "password managers, authenticators and the notification shade never go to a cloud model, so this screen was not read and nothing on it can " +
                 "be operated. Do not try other ways in (screenshots, other tools). Tell the user to do this part " +
                 "themselves or to use the local model."
         const val UNKNOWN_APP =
@@ -81,8 +85,8 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
                 "nothing on it can be operated. Do not try other ways in (screenshots, other tools). Tell the user to do " +
                 "this part themselves."
         const val SECRET_SCREEN =
-            "NOT SENT: this screen shows a password, PIN or code field or a one-time code, which never goes to the " +
-                "computer's model, so it was not read. Do not try other ways in; tell the user to enter it themselves " +
+            "NOT SENT: this screen shows a password, PIN or code field or a one-time code, which never goes to a " +
+                "model outside this phone, so it was not read. Do not try other ways in; tell the user to enter it themselves " +
                 "(hand_to_user), then look again."
 
         /**
@@ -127,7 +131,8 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
         private val SECRET_PARTS = Regex("""passw|keepass|authenticator|(?<![a-z])(otp|2fa|totp)(?![a-z])""")
 
         /**
-         * K80: whether the screens of [packageName] never go to the owner's computer, trusted or not: banks, payment
+         * K80: whether the screens of [packageName] never go to a model outside the phone (the owner's computer, trusted or
+         * not, and since K89 any cloud): banks, payment
          * apps and wallets ([BankAppPolicy], RiskGuard's pay apps), password managers and authenticators, text
          * messages, the notification shade.
          */

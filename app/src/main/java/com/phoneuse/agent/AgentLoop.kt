@@ -441,6 +441,7 @@ class AgentLoop(
         // stops after two such touches, and is never reported done when that chat was not found.
         val messenger = MessengerGuard.parse(message)?.let { MessengerGuard.Watch(it) }
         val sendsBefore = executor.sendsConfirmed
+        val lastSendBefore = executor.lastSend
         // K59: the model's whole-chain plans of this run (one more after one that stopped on the way).
         val plans = skills?.let { com.phoneuse.agent.skills.RunPlan(executor, it) }
         // K86: what this run does on the phone, for the path a done run offers to keep («запомни как …»).
@@ -469,8 +470,10 @@ class AgentLoop(
                 return AgentEvent.Finished(summary, stay, if (success) TaskStatus.COMPLETED else TaskStatus.FAILED)
             }
             if (success && evidence.actions > 0) emit(AgentEvent.Status(TaskStatus.VERIFYING))
+            // K89 (S5): the send this run made, if any: confirmed and gone through.
+            evidence.sent = executor.lastSend?.takeIf { it !== lastSendBefore }
             var pre = ResultCheck.precheck(summary, success, evidence)
-            if (pre.needsModel && evidence.actions > 0) {
+            if ((pre.needsModel || pre.lookAgain) && evidence.actions > 0) {
                 // The screen after the last action may have been read mid-transition (a form still closing after
                 // Save): look once more at the live screen before asking the model.
                 val fresh = try {

@@ -476,7 +476,7 @@ class K67AnyAppTest {
         val yes = loop(dev, gate, model, messenger(dev, gate, shade)).say("Ответь Маше, что буду через десять минут")
         assertEquals(yes.toString(), TaskStatus.COMPLETED, yes.status)
         assertEquals(listOf("0|com.whatsapp|1|masha" to "Буду через десять минут"), shade.sent)
-        assertEquals("Отправил ответ: Маша Иванова (WhatsApp) — «Буду через десять минут».", yes.summary)
+        assertEquals("Ответ для Маша Иванова (WhatsApp) передан приложению: «Буду через десять минут».", yes.summary)
         assertEquals(0, model.calls)
         // Nothing on the screen was touched.
         assertTrue(dev.calls.toString(), dev.calls.none { it.startsWith("tap(") || it.startsWith("setText(") })

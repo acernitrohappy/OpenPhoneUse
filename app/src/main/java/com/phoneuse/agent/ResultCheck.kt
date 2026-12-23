@@ -38,6 +38,17 @@ class RunEvidence {
     var toolError: String? = null
         private set
 
+    /** GOLOS K89 (S5): the send this run made: confirmed on its card, and the tap went through ([ToolExecutor.lastSend]). */
+    var sent: SentProof? = null
+
+    /** K89 (S5): tools that send by themselves (an SMS, a mail) and answered OK in this run. */
+    var toolSent = false
+        private set
+
+    /** K89 (S5): a reply was handed to its app through a notification: whether it was delivered is not known. */
+    var handedOver = false
+        private set
+
     fun action(description: String, ok: Boolean) {
         actions++
         lastAction = description
@@ -59,6 +70,10 @@ class RunEvidence {
         if (ok) {
             if (toolError == name) toolError = null
             outputs += output.take(OUTPUT_CHARS)
+            when {
+                output.startsWith(MessengerModule.HANDED) -> handedOver = true
+                SENDING_TOOL.containsMatchIn(name) -> toolSent = true
+            }
             while (outputs.size > MAX_OUTPUTS) outputs.removeAt(0)
             try {
                 when (name) {
@@ -93,6 +108,7 @@ class RunEvidence {
     val timers = ArrayList<Int>()
 
     private companion object {
+        val SENDING_TOOL = Regex("""(?i)send|reply|forward|post|publish""")
         const val OUTPUT_CHARS = 1500
         const val MAX_OUTPUTS = 6
     }
@@ -117,12 +133,18 @@ object ResultCheck {
     data class Verdict(val status: TaskStatus, val note: String? = null)
 
     /** Code's view: a final verdict, or [needsModel] with the claim's parts not found on the screen. */
-    data class Precheck(val verdict: Verdict?, val missing: List<String> = emptyList()) {
+    data class Precheck(
+        val verdict: Verdict?,
+        val missing: List<String> = emptyList(),
+        /** K89: the new message was not on the screen yet: worth one more look before this verdict stands. */
+        val lookAgain: Boolean = false,
+    ) {
         val needsModel: Boolean get() = verdict == null
     }
 
     fun precheck(summary: String, success: Boolean, ev: RunEvidence): Precheck {
         if (!success) return Precheck(Verdict(TaskStatus.FAILED))
+        if (claimsSent(summary)) unproven(summary, ev)?.let { return it }
         if (ev.actions == 0) {
             ev.toolError?.let { failed ->
                 return Precheck(Verdict(TaskStatus.PARTIAL, notConfirmed(tr("the tool $failed reported an error.", "$failed 도구가 오류를 알렸어요."), ev)))
@@ -156,6 +178,33 @@ object ResultCheck {
         // K34 D5: a tool used after reading the screen (an alarm set from an SMS) answered for its own part of the claim.
         val hay = visible + "\n" + ev.opened.joinToString("\n") + "\n" + ev.outputs.joinToString("\n")
         return decide(parts.filterNot { found(it, hay) }, ev)
+    }
+
+    /** GOLOS K89 (S5): whether [summary] says that something was sent («отправлено», "sent"), not that it was not. */
+    fun claimsSent(summary: String): Boolean = CLAIMS_SENT.containsMatchIn(summary.lowercase().replace('ё', 'е'))
+
+    /**
+     * GOLOS K89 (S5): why a claimed send is not proven, or null. A run that worked on the screen must have made the send:
+     * confirmed on its card, the tap gone through, and in a messenger the message seen in the chat after it (one more
+     * than before) and no longer in the message field. A reply through a notification was only handed to its app. No
+     * model may confirm it instead: an old message or a draft with the same words reads as the new one.
+     */
+    private fun unproven(summary: String, ev: RunEvidence): Precheck? {
+        val what = claimParts(summary).joinToString("") { " «$it»" }
+        fun partial(reason: String, again: Boolean = false) = reason.trimEnd('.').plus(if (what.isEmpty()) "." else ":$what.").let { why -> Precheck(Verdict(TaskStatus.PARTIAL, notConfirmed(why, ev)), lookAgain = again) }
+        if (ev.toolSent) return null
+        val sent = ev.sent
+        if (sent == null) {
+            if (ev.handedOver) return partial(tr("the reply was handed to the app; whether it was sent, only the app knows.", "답장을 앱에 넘겼어요. 실제로 보내졌는지는 앱만 알아요."))
+            if (ev.actions == 0) return null
+            return partial(tr("the send button was not pressed with your confirmation.", "확인을 받고 보내기 버튼을 누른 기록이 없어요."))
+        }
+        if (!sent.chat) return null
+        val screen = ev.screen
+        val text = sent.text ?: return null
+        val gone = screen != null && ScreenSend.draft(screen)?.let { MessengerGuard.norm(it) == MessengerGuard.norm(text) } != true
+        if (screen != null && gone && ScreenSend.shown(text, screen) > sent.before) return null
+        return partial(tr("send was pressed, but the new message is not seen in the chat.", "보내기를 눌렀지만 채팅에 새 메시지가 보이지 않아요."), again = true)
     }
 
     /**
@@ -392,6 +441,12 @@ object ResultCheck {
             "i(?:['’]ve| have)? (?:set|created|sent|saved|added|deleted|removed|turned|enabled|disabled|opened|started|called|dialed|scheduled)|" +
             "(?:is|has been|was|are|have been) (?:set|created|sent|saved|added|deleted|removed|turned on|turned off|enabled|disabled|opened|started|scheduled)" +
             ")(?![а-яёa-z])|맞췄|보냈|저장했|만들었|추가했|삭제했|지웠|켰어|껐어|열었|시작했|걸었|예약했|설정했",
+    )
+
+    /** K89 (S5): a claim that something was sent, in a lowercased answer (ё as е); not after "не". */
+    private val CLAIMS_SENT = Regex(
+        "(?<![а-яa-z])(?<!не )(?<!not )(?<!nothing )(?:отправ(?:ил[аи]?|лен[аоы]?)|отослал[аи]?|послал[аи]?|опубликова(?:л[аи]?|н[аоы]?)|ушло|" +
+            "(?:sent|posted|published)(?= |[.!,:;«\"]|$)|надіслан[оаі]?|надіслав|надіслала|відправлен[оаі]|изпратен[оаи]?|изпратих|enviad[oa]s?|he enviado)(?![а-яa-z])|보냈|전송했",
     )
 
     /**

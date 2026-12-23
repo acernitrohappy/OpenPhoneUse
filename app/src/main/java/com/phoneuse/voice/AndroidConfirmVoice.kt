@@ -55,9 +55,10 @@ class AndroidConfirmVoice(
             context,
             onText = { heard.complete(it) },
             onPartial = {},
-            // An error after some words: use them; the parser only takes a plain answer.
-            onInterrupted = { heard.complete(it) },
+            // K89 (S6): cut short after some words: never a consent, only a refusal already heard.
+            onInterrupted = { heard.complete(ConfirmAnswerParser.fromInterrupted(it)) },
             onAudioActivity = {},
+            onUnfinished = { heard.complete(ConfirmAnswerParser.fromInterrupted(it)) },
         )
         val failed = launch {
             val error = recognizer.state.first { it.phase == VoicePhase.ERROR }.error

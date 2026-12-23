@@ -586,6 +586,9 @@ object RiskGuard {
         val protection = pkg != null && (grantPackage(pkg) || pkg == "com.android.vending")
         val sendText = text.replace("내보내기", " ").replace(exportWord, " ").replace(boardWords, " ")
         val securityText = text.replace(securityNoise, " ")
+        // K89 (S2): a button that only commits ("Оформить", "Далее") and names a sum itself; a commit button's own words.
+        if (text.length <= COMMIT_LABEL_CHARS && commitHead.containsMatchIn(text) && amount.containsMatchIn(text)) return RiskMatch(RiskCategory.MONEY, true)
+        val said = buttonWord(text, pkg)
         return when {
             money.matches(moneyText) || isMoneyTransfer(moneyText, pay) -> RiskMatch(RiskCategory.MONEY, pay || strongMoney.matches(moneyText))
             priceOnly.matches(text) -> RiskMatch(RiskCategory.MONEY, true)
@@ -606,10 +609,133 @@ object RiskGuard {
                 } else {
                     RiskMatch(RiskCategory.SEND, strongSend.matches(sendText))
                 }
+            said != null -> RiskMatch(said, false)
             pkg in socialPackages && shareLabel.matches(text) -> RiskMatch(RiskCategory.SEND, false)
             pkg in socialActionPackages && text.length <= SOCIAL_LABEL_CHARS && socialShare.containsMatchIn(text) -> RiskMatch(RiskCategory.SEND, false)
             else -> null
         }
+    }
+
+    // ---- buttons the keywords missed (GOLOS K89, audit finding S2) ------------------------------------------------
+
+    /** A button's own label is short; a longer text only mentions the word («Вы можете продлить срок в кабинете»). */
+    private const val COMMIT_LABEL_CHARS = 48
+
+    private fun head(vararg words: String) = Regex("""^[^\p{L}\p{N}]*(?:""" + words.joinToString("|") + """)(?!\p{L})""")
+
+    /** Labels that start with one of these pay, book or renew. */
+    private val moneyHead = head(
+        "забронировать", "пожертвовать", "продлить", "повторить плат[её]ж", "оформить (?:карту|кредит|рассрочку|покупку|доставку|страховку|полис|билет\\p{L}*)",
+        "забронювати", "пожертвувати", "повторити плат[іи]ж", "резервирай", "дари", "поднови",
+        "book now", "book(?=\\s*$)", "book (?:a|an|your|this)", "donate", "renew", "repeat payment", "reservar", "donar", "renovar",
+    )
+
+    /** Labels that start with one of these publish or send to other people. */
+    private val sendHead = head(
+        "разместить", "выложить", "послать", "ответить", "розмістити", "викласти", "послати", "відповісти", "отговори", "публикуване",
+        "reply", "tweet", "responder", "publicar", "tuitear",
+    )
+
+    private val deleteHead = head("убрать", "прибрати", "махни")
+
+    /** The same words where nothing is paid, sent or removed: a widget on the home screen, a session, the keyboard. */
+    private val headNoise = Regex(
+        """^[^\p{L}]*(?:(?:разместить|розмістити)\s+(?:виджет|віджет|значок|ярлык|на\s+(?:главн\p{L}+\s+|рабоч\p{L}+\s+)?(?:экран|стол)\p{L}*)|""" +
+            """продлить\s+(?:сеанс|сессию|время)|(?:убрать|прибрати)\s+(?:клавиатуру|фильтр\p{L}*|звук|паузу|клавіатуру))""",
+    )
+
+    private fun buttonWord(text: String, pkg: String?): RiskCategory? {
+        if (text.length > COMMIT_LABEL_CHARS || headNoise.containsMatchIn(text)) return null
+        return when {
+            moneyHead.containsMatchIn(text) -> RiskCategory.MONEY
+            deleteHead.containsMatchIn(text) -> RiskCategory.DELETE
+            // «Ответить» in the phone app takes an incoming call: nothing is sent.
+            pkg !in dialerPackages && sendHead.containsMatchIn(text) -> RiskCategory.SEND
+            else -> null
+        }
+    }
+
+    /**
+     * Buttons that only go on or finish («Оформить», «Далее», «Готово», "Next"): harmless by themselves (a setup
+     * wizard), a payment beside a total, a deletion beside a question about one ([commitContext]).
+     */
+    private val commitHead = head(
+        "оформить", "далее", "дальше", "готово", "продолжить", "завершить", "подтвердить", "подтверждаю", "ок", "да",
+        "оформити", "далі", "продовжити", "завершити", "підтвердити", "напред", "продължи", "потвърди", "готов",
+        "next", "continue", "done", "finish", "proceed", "confirm", "ok", "yes", "siguiente", "continuar", "listo", "finalizar", "confirmar", "aceptar",
+        "다음", "계속", "완료", "확인",
+    )
+    private val totalWords = Regex(
+        """(?<!\p{L})(?:итого|всего|к\s+оплате|сумма|стоимость|с\s+вас|спишется|до\s+сплати|разом|общо|сума|total|amount|you(?:'|’)?ll\s+pay|importe|합계|총|금액)""",
+    )
+    private val gone = Regex("""безвозвратно|будут\s+удален|будет\s+удален|нельзя\s+(?:будет\s+)?(?:отменить|восстановить)|навсегда|cannot\s+be\s+undone|can['’]t\s+be\s+undone|permanently|назавжди|завинаги""")
+
+    /** Whether [label] is one of the buttons that only go on or finish, whole («Далее ›», «Готово»). */
+    fun isCommitLabel(label: String?): Boolean {
+        val t = label?.lowercase()?.trim { !it.isLetter() } ?: return false
+        return commitHead.find(t)?.range?.last == t.lastIndex && t.isNotEmpty()
+    }
+
+    /**
+     * What a commit button ([isCommitLabel]) does beside [texts] (one string per element of its window): MONEY with a
+     * total ("Итого 4 900 ₽", also "Итого" and a sum side by side), DELETE with a question about a deletion or a warning
+     * that it is final ([plain]: only text that is not a control itself). A price without a total, or a passing mention of deleting, is neither.
+     */
+    fun commitContext(texts: List<String>, plain: List<String> = texts): RiskMatch? {
+        val low = texts.map { it.lowercase() }
+        val total = low.withIndex().any { (i, t) ->
+            totalWords.containsMatchIn(t) && t.length <= TOTAL_CHARS &&
+                (amount.containsMatchIn(t) || low.getOrNull(i + 1)?.let(priceOnly::matches) == true)
+        }
+        if (total) return RiskMatch(RiskCategory.MONEY, true)
+        val deletes = plain.map { it.lowercase() }.any { t -> delete.matches(t) && ('?' in t && t.length <= TOTAL_CHARS || gone.containsMatchIn(t)) }
+        return if (deletes) RiskMatch(RiskCategory.DELETE, true) else null
+    }
+
+    private const val TOTAL_CHARS = 120
+
+    /** Parts of a view id that name what an icon without any label does. */
+    private val iconDelete = setOf("delete", "remove", "trash", "erase", "uninstall")
+    private val iconMoney = setOf("pay", "payment", "buy", "purchase", "checkout", "donate")
+    private val iconSend = setOf("send", "submit", "publish", "tweet")
+
+    /** Id parts that make it a list, a tab, a status, or a key that clears what is typed. */
+    private val iconNoise = setOf(
+        "tab", "list", "history", "status", "label", "title", "sender", "sent", "recycler", "root",
+    )
+    private val iconTyping = setOf("text", "query", "search", "input", "digit", "digits", "key", "keyboard", "char")
+    private val iconWrap = Regex("""^(?:btn|button|img|image|ic|icon|iv|fab|action|menu)|(?:btn|button|img|image|icon|fab|action)$""")
+
+    /**
+     * GOLOS K89 (S2): what a control with no label at all does, by its view id alone ("btn_delete", "payButton",
+     * "send_button"), in any app; null when the id says nothing. Always strong: the user hears what the icon is.
+     */
+    fun iconRisk(packageName: String?, viewId: String?): RiskMatch? {
+        val pkg = packageName?.lowercase()
+        // The phone's keypad and a calculator: "delete" there takes one digit back.
+        if (viewId == null || pkg in dialerPackages || pkg?.contains("calculator") == true) return null
+        val parts = viewId.substringAfterLast('/').replace(camelBreak, "_").lowercase().split(idSeparator).filter { it.isNotEmpty() }
+            .map { p -> iconWrap.replace(p, "").ifEmpty { p } }
+        if (parts.any { it in iconNoise }) return null
+        return when {
+            parts.any { it in iconMoney } -> RiskMatch(RiskCategory.MONEY, true)
+            parts.any { it in iconDelete } && parts.none { it in iconTyping } -> RiskMatch(RiskCategory.DELETE, true)
+            parts.any { it in iconSend } -> RiskMatch(RiskCategory.SEND, true)
+            else -> null
+        }
+    }
+
+    /** Mail apps: a row swiped aside is archived or deleted. */
+    private val mailPackages = setOf(
+        "com.google.android.gm", "com.microsoft.office.outlook", "com.samsung.android.email.provider",
+        "com.yahoo.mobile.client.android.mail", "ch.protonmail.android", "com.yandex.mail", "ru.yandex.mail", "ru.mail.mailapp",
+    )
+
+    /** GOLOS K89 (S9): what a sideways swipe on a row does: a call in the phone app, a deletion or an archive in mail. */
+    fun rowSwipe(packageName: String?): RiskMatch? = when (packageName?.lowercase()) {
+        in dialerPackages -> RiskMatch(RiskCategory.CALL, true)
+        in mailPackages -> RiskMatch(RiskCategory.DELETE, true)
+        else -> null
     }
 
     private fun isFieldClear(text: String): Boolean =

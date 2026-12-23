@@ -148,7 +148,7 @@ internal class AnyAppPath(
         return when {
             res.startsWith("OK") -> {
                 evidence.action(tr("Reply to $shown", "${shown}에게 답장"), true)
-                AgentEvent.Finished(tr("Sent the reply to $shown: «${ask.text}».", "${shown}에게 답장했어요: «${ask.text}»."), false, TaskStatus.COMPLETED)
+                AgentEvent.Finished(tr("Handed the reply for $shown to the app: «${ask.text}».", "${shown}에게 보낼 답장을 앱에 넘겼어요: «${ask.text}»."), false, TaskStatus.COMPLETED)
             }
             res.startsWith("CANCELLED") -> failed(tr("Did not send: you did not confirm it.", "보내지 않았어요. 확인하지 않았어요."))
             res.startsWith("NO_REPLY_ACTION") -> failed(tr(

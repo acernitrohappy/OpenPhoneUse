@@ -1,5 +1,7 @@
 package com.phoneuse.service
 
+import com.phoneuse.agent.IntentUri
+
 /**
  * What open_uri may start. The model writes the URI, and a page or message can plant one: an `intent:` URI could
  * name one of our non-exported activities (started from the accessibility service, our own uid, it would run),
@@ -12,7 +14,10 @@ object OpenUriPolicy {
         val lower = uri.lowercase()
         val pkg = ownPackage.lowercase()
         if ("content://$pkg" in lower) return "this app's own files cannot be opened"
-        if (!lower.startsWith("intent:")) return null
+        if (!IntentUri.isIntent(uri)) return null
+        // K89 (S1): the same short list of actions as the executor's check (agent/UriRisk).
+        if (IntentUri.refused(uri)) return "only links to view, dial, write to or a settings page may be opened"
+        if (IntentUri.data(uri).orEmpty().lowercase().startsWith("content://$pkg")) return "this app's own files cannot be opened"
         val extras = lower.substringAfter("#intent;", "").split(';')
         for (part in extras) {
             val target = when {

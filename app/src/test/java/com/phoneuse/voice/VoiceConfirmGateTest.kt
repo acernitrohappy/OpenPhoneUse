@@ -109,7 +109,7 @@ class VoiceConfirmGateTest {
 
     @Test
     fun unknownThenYesAllows() = runTest {
-        val voice = FakeVoice(null, "так точно")
+        val voice = FakeVoice("так точно", "да, отправляй")
         assertTrue(gate(Card(), voice).confirm(RiskCategory.SEND, summary))
         assertEquals(2, voice.listens)
     }
