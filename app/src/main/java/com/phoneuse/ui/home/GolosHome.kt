@@ -85,6 +85,8 @@ fun GolosHome(
     onVoiceTask: (String) -> Unit,
     onOpen: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** GOLOS K91 (V14): what was said when a call took the microphone; kept in the message field. */
+    onInterrupted: (String) -> Unit = {},
     tiles: List<TodayTile> = emptyList(),
     tileActions: TodayTileActions = TodayTileActions(),
     nudgeLog: List<SentNudge> = emptyList(),
@@ -114,6 +116,7 @@ fun GolosHome(
                 onVoiceTask(text)
             }
         },
+        onInterrupted = onInterrupted,
     )
     BoxWithConstraints(modifier) {
         val wide = maxWidth >= WIDE_HOME

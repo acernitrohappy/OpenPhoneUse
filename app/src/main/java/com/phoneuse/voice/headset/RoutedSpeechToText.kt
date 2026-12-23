@@ -55,6 +55,12 @@ class RoutedSpeechToText(
     private var timer: (() -> Unit)? = null
     private var routed = false
 
+    /** GOLOS K91 (V3): who listens to a session whose microphone is not open yet (the link is still coming up). */
+    private var waiting: SpeechToText.Listener? = null
+
+    /** GOLOS K91 (V3): the user is done: no microphone is opened for this session any more. */
+    private var stopped = false
+
     /** The options of the current session, passed on to [inner] (K73). */
     private var options = ListenOptions()
 
@@ -64,6 +70,8 @@ class RoutedSpeechToText(
         this.options = options
         val id = ++session
         cancelTimer()
+        stopped = false
+        waiting = null
         val m = mode()
         val inputs = runCatching { router.inputs() }.getOrDefault(emptyList())
         val plan = MicChoice.plan(m, inputs)
@@ -75,6 +83,7 @@ class RoutedSpeechToText(
         }
         // Bluetooth: wait for the link, at most the fall-back window.
         routed = true
+        waiting = listener
         // Settled once: by the link coming up, or by the fall-back. A link that comes up after the fall-back is ignored.
         var up = false
         var settled = false
@@ -108,10 +117,25 @@ class RoutedSpeechToText(
         return true
     }
 
-    override fun stop() = inner.stop()
+    /**
+     * GOLOS K91 (V3): a stop that comes before the headset's link is up ends the session at once, with nothing heard;
+     * before, it was lost and the microphone opened after the button was let go, with nobody to close it.
+     */
+    override fun stop() {
+        val listener = waiting
+        if (listener != null) {
+            end()
+            listener.onEndOfSpeech()
+            listener.onResults(emptyList())
+            return
+        }
+        stopped = true
+        inner.stop()
+    }
 
     override fun cancel() {
         session++
+        waiting = null
         cancelTimer()
         inner.cancel()
         dropRoute()
@@ -119,6 +143,7 @@ class RoutedSpeechToText(
 
     override fun release() {
         session++
+        waiting = null
         cancelTimer()
         dropRoute()
         inner.release()
@@ -127,6 +152,7 @@ class RoutedSpeechToText(
     /** The session is over without touching [inner] (its owner releases it). */
     fun end() {
         session++
+        waiting = null
         cancelTimer()
         dropRoute()
     }
@@ -139,7 +165,8 @@ class RoutedSpeechToText(
         m: MicMode,
         inputs: List<MicDevice>,
     ): Boolean {
-        val watch = Watch(id, listener)
+        waiting = null
+        val watch = Watch(id, listener, holdReady = plan is MicPlan.Device && plan.needsRoute)
         if (!inner.start(languageTag, watch, options)) {
             dropRoute()
             return false
@@ -147,7 +174,7 @@ class RoutedSpeechToText(
         // A headset that is up but sends nothing: the phone's microphone takes over after the window.
         if (plan is MicPlan.Device && plan.headset) {
             timer = schedule.after(MicFallback.windowMs(m)) {
-                if (id == session && MicFallback.verdict(plan, m, MicFallback.windowMs(m), routeUp = true, heard = watch.heard) == MicFallback.Verdict.FALL_BACK) {
+                if (id == session && !stopped && MicFallback.verdict(plan, m, MicFallback.windowMs(m), routeUp = true, heard = watch.heard) == MicFallback.Verdict.FALL_BACK) {
                     inner.cancel()
                     fallBack(++session, languageTag, listener, m, inputs)
                 }
@@ -178,10 +205,24 @@ class RoutedSpeechToText(
         runCatching { router.prefer(null) }
     }
 
-    /** Passes [listener]'s events on, notes whether sound came, and drops the link when the session ends. */
-    private inner class Watch(private val id: Int, private val listener: SpeechToText.Listener) : SpeechToText.Listener {
+    /**
+     * Passes [listener]'s events on, notes whether sound came, and drops the link when the session ends.
+     * [holdReady], GOLOS K91 (V2): a Bluetooth microphone is ready only once its first sound has come: «speak» said
+     * before that would be answered into a dead microphone.
+     */
+    private inner class Watch(private val id: Int, private val listener: SpeechToText.Listener, private val holdReady: Boolean) : SpeechToText.Listener {
         var heard = false
             private set
+        private var readyHeld = false
+
+        /** Real sound came through this microphone. */
+        private fun live() {
+            heard = true
+            if (readyHeld) {
+                readyHeld = false
+                listener.onReady()
+            }
+        }
 
         private fun current(block: () -> Unit) {
             if (id == session) block()
@@ -192,19 +233,21 @@ class RoutedSpeechToText(
             dropRoute()
         }
 
-        override fun onReady() = current { listener.onReady() }
+        override fun onReady() = current { if (holdReady && !heard) readyHeld = true else listener.onReady() }
         override fun onBeginningOfSpeech() = current {
-            heard = true
+            live()
             listener.onBeginningOfSpeech()
         }
         override fun onLevel(rmsDb: Float) = current {
-            heard = true
+            // K91 (V8): the lowest level is no sound: a mute headset sends it too.
+            if (rmsDb > MicFallback.NO_SOUND_LEVEL) live()
             listener.onLevel(rmsDb)
         }
         override fun onPartial(text: String?) = current {
-            heard = true
+            if (!text.isNullOrBlank()) live()
             listener.onPartial(text)
         }
+        override fun onEndingSoon() = current { listener.onEndingSoon() }
         override fun onEndOfSpeech() = current { listener.onEndOfSpeech() }
         override fun onResults(results: List<String>) = current {
             finished()

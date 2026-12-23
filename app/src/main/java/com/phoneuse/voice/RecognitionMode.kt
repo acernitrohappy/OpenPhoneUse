@@ -52,9 +52,12 @@ class RecognitionModeStore(context: Context) {
             prefs.edit().putString(KEY, value.name).apply()
         }
 
-    /** GOLOS K73: Settings → Voice → "Pause at the end of a phrase" ([EndPause.NORMAL] until the owner picks one). */
+    /**
+     * GOLOS K73: Settings → Voice → "Pause at the end of a phrase". Until the owner picks one: [EndPause.NORMAL], or
+     * [EndPause.LONG] with «Without the screen» on (GOLOS K91, V6).
+     */
     var endPause: EndPause
-        get() = ListenTuning.parsePause(prefs.getString(PAUSE_KEY, null))
+        get() = ListenTuning.pause(prefs.getString(PAUSE_KEY, null), EyesFreeVoice.on)
         set(value) {
             prefs.edit().putString(PAUSE_KEY, value.name).apply()
         }

@@ -196,8 +196,9 @@ class SherpaSpeechToText internal constructor(
         val pass = runCatching { secondPass(languageTag) }.getOrNull()?.also { it.prepare() }
         val audio = pass?.let { PhraseAudio() }
         val stream = SherpaStream(recognizer)
+        var sounded = early.any { it != 0f }
         try {
-            val heard = PhrasePipeline.hear(stream, microphone(id, record, listener), options, Session(id, listener), { SystemClock.elapsedRealtime() }, audio, early)
+            val heard = PhrasePipeline.hear(stream, microphone(id, record, listener) { sounded = true }, options, Session(id, listener), { SystemClock.elapsedRealtime() }, audio, early)
             runCatching { record.stop() }
             if (heard.outcome == PhrasePipeline.Outcome.CANCELLED || id != session) return
             if (heard.outcome == PhrasePipeline.Outcome.FAILED) {
@@ -214,6 +215,11 @@ class SherpaSpeechToText internal constructor(
                 VoiceTrace.add(VoiceTrace.Phrase(heard.speechMs, VoiceTrace.words(phrase.streamed), phrase.secondWords, phrase.taken, heard.end, options.hold))
             }
             val text = phrase.text
+            if (text.isEmpty() && heard.partial.isEmpty() && !sounded) {
+                // K91 (V10): nothing but zeros: a call or another app holds the microphone, the user was not "not heard".
+                post(id) { listener.onError(VoiceError.AUDIO) }
+                return
+            }
             post(id) { listener.onResults(listOfNotNull(text.takeIf { it.isNotEmpty() })) }
         } catch (t: Throwable) {
             warn("local speech recognition failed", t)
@@ -229,10 +235,11 @@ class SherpaSpeechToText internal constructor(
         override fun stopAsked(): Boolean = stopping == id
         override fun onBeginningOfSpeech() = post(id) { listener.onBeginningOfSpeech() }
         override fun onPartial(text: String) = post(id) { listener.onPartial(text) }
+        override fun onEndingSoon() = post(id) { listener.onEndingSoon() }
     }
 
-    /** The microphone as [PhrasePipeline]'s feed: 100 ms reads, each one's level shown. */
-    private fun microphone(id: Int, record: AudioRecord, listener: SpeechToText.Listener): PhrasePipeline.Feed {
+    /** The microphone as [PhrasePipeline]'s feed: 100 ms reads, each one's level shown; [onSound] when one is not mute. */
+    private fun microphone(id: Int, record: AudioRecord, listener: SpeechToText.Listener, onSound: () -> Unit): PhrasePipeline.Feed {
         val pcm = ShortArray(SherpaAudio.CHUNK)
         return PhrasePipeline.Feed {
             val n = record.read(pcm, 0, pcm.size)
@@ -241,6 +248,7 @@ class SherpaSpeechToText internal constructor(
                 n == 0 -> PhrasePipeline.Read.Empty
                 else -> SherpaAudio.toFloat(pcm, n).let { s ->
                     val level = SherpaAudio.levelDb(s)
+                    if (level > SherpaAudio.NO_SOUND_LEVEL) onSound()
                     post(id) { listener.onLevel(level) }
                     PhrasePipeline.Read.Samples(s)
                 }

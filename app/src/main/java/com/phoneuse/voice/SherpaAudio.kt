@@ -61,16 +61,31 @@ object SherpaAudio {
 
     /**
      * Loudness of [samples] on SpeechRecognizer's onRmsChanged scale (roughly -2..10), which the waveform and the
-     * "speaking" check use: -50 dBFS and below is -2, -2 dBFS is 10.
+     * "speaking" check use: -50 dBFS and below is about -2, -2 dBFS is 10.
+     *
+     * GOLOS K91 (V8): exactly [NO_SOUND_LEVEL] only when there is no sound at all (a mute headset sends zeros); a live
+     * microphone in a silent room is a little above it, so it is not taken for a dead one.
      */
     fun levelDb(samples: FloatArray): Float {
-        if (samples.isEmpty()) return -2f
+        val dbfs = dbfs(samples)
+        if (dbfs <= DIGITAL_SILENCE_DB) return NO_SOUND_LEVEL
+        return ((dbfs + 50) / 4 - 2).toFloat().coerceIn(QUIET_LEVEL, 10f)
+    }
+
+    /** The loudness of [samples] in dBFS; [DIGITAL_SILENCE_DB] for zeros or nothing. */
+    fun dbfs(samples: FloatArray): Double {
+        if (samples.isEmpty()) return DIGITAL_SILENCE_DB
         var sum = 0.0
         for (s in samples) sum += s * s
         val rms = sqrt(sum / samples.size)
-        val dbfs = if (rms <= 1e-9) -100.0 else 20 * log10(rms)
-        return ((dbfs + 50) / 4 - 2).toFloat().coerceIn(-2f, 10f)
+        return if (rms <= 1e-5) DIGITAL_SILENCE_DB else 20 * log10(rms)
     }
+
+    const val DIGITAL_SILENCE_DB = -100.0
+
+    /** onRmsChanged's lowest level: no sound. */
+    const val NO_SOUND_LEVEL = -2f
+    private const val QUIET_LEVEL = -1.9f
 
     /**
      * GOLOS K78: a reply cut for the local voice: sentences (after . ! ? … and line ends), a long one cut further at

@@ -49,7 +49,10 @@ import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.voice.ConversationBar
 import com.phoneuse.ui.voice.VoiceSheet
 import com.phoneuse.ui.voice.rememberVoiceInput
+import com.phoneuse.voice.VoiceCue
+import com.phoneuse.voice.VoiceCues
 import com.phoneuse.voice.VoicePhase
+import com.phoneuse.voice.conversation.AnswerWait
 import com.phoneuse.voice.conversation.ConversationPhase
 import com.phoneuse.voice.headset.HandsFree
 import com.phoneuse.voice.headset.HeadsetSettings
@@ -139,7 +142,10 @@ class HeadsetVoiceActivity : ComponentActivity() {
                     HandsFree.setHost(
                         HeadsetVoiceHost {
                             val s = voice.state.phase
-                            if (HandsFreeRun.state.value !is HandsFreeRun.State.Working && (s == VoicePhase.IDLE || s == VoicePhase.ERROR)) {
+                            if (HandsFreeRun.state.value is HandsFreeRun.State.Working) {
+                                // K91 (V10): the press is answered, not swallowed.
+                                VoiceCues.tell(this@HeadsetVoiceActivity, VoiceCue.ERROR, HandsFreeText.STILL_WORKING)
+                            } else if (s == VoicePhase.IDLE || s == VoicePhase.ERROR) {
                                 HandsFreeRun.reset()
                                 voice.toggle()
                             }
@@ -175,8 +181,7 @@ class HeadsetVoiceActivity : ComponentActivity() {
                         LaunchedEffect(s) {
                             // Done: once the answer has been read (or at once when there is nothing to read), close.
                             if (s is HandsFreeRun.State.Done && !conversationHere) {
-                                delay(READ_START_MS)
-                                withTimeoutOrNull(MAX_READ_MS) { ReadAloud.speaking.first { !it } }
+                                AnswerWait.untilRead(ReadAloud.speaking, expect = true)
                                 delay(LINGER_MS)
                                 HandsFreeRun.reset()
                                 finish()
@@ -190,8 +195,6 @@ class HeadsetVoiceActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val READ_START_MS = 1_500L
-        const val MAX_READ_MS = 120_000L
         const val LINGER_MS = 1_500L
 
         /** KeyguardManager.isDeviceLocked; true when it cannot be read. */
@@ -261,6 +264,8 @@ internal object HandsFreeText {
     val WORKING: String get() = tr("Working on it…", "처리하고 있어요…")
     val LOCKED_WORKING: String get() = tr("Thinking about your question…", "질문에 답을 찾고 있어요…")
     val LOCKED_NOTE: String get() = tr("The phone is locked: I only answer questions. Unlock it for anything else.", "휴대폰이 잠겨 있어요. 질문에만 답해요. 다른 일은 잠금을 풀어 주세요.")
+    val STILL_WORKING: String get() = tr("I'm still working on it.", "아직 처리하고 있어요.")
+    val NOT_STARTED: String get() = tr("The task did not start. Try again.", "작업이 시작되지 않았어요. 다시 해 보세요.")
     val NO_ANSWER: String get() = tr("No answer this time.", "이번에는 답이 없어요.")
 }
 
@@ -291,8 +296,12 @@ internal object HandsFreeRun {
         val app = context.applicationContext
         scope.launch {
             val startedAt = System.currentTimeMillis()
+            // K91 (V10): why it could not start or that there is no answer is said too; before, a refusal was shown for
+            // an instant and never heard.
+            var problem: String? = null
             val answer = try {
-                if (send(words, locked)) awaitAnswer(startedAt) else null
+                problem = send(words, locked)
+                if (problem == null) awaitAnswer(startedAt) else null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -300,27 +309,30 @@ internal object HandsFreeRun {
             } finally {
                 if (locked) LockedHandsFree.end()
             }
-            if (answer != null && !AppGraph.settings.readAloud.first()) {
-                ReadAloud.speak(app, answer, AppGraph.settings.voiceLanguage.first().tag ?: Lang.tag)
+            if (answer != null) {
+                if (!AppGraph.settings.readAloud.first()) {
+                    ReadAloud.speak(app, answer, AppGraph.settings.voiceLanguage.first().tag ?: Lang.tag)
+                }
+                _state.value = State.Done(answer)
+            } else {
+                val said = problem ?: HandsFreeText.NO_ANSWER
+                if (!ConversationLoop.stoppedByUser) VoiceCues.tell(app, VoiceCue.ERROR, said)
+                _state.value = State.Done(said)
             }
-            _state.value = State.Done(answer)
         }
     }
 
-    /** Starts the run; false (and something already said) when it cannot. */
-    private suspend fun send(words: String, locked: Boolean): Boolean {
+    /** Starts the run; null when it did, else why it cannot. */
+    private suspend fun send(words: String, locked: Boolean): String? {
         if (locked) {
             LockedHandsFree.begin()
             // A new conversation, no screen read first: the run may only answer.
-            return AppGraph.runner.send(null, words, Source.APP)
+            return if (AppGraph.runner.send(null, words, Source.APP)) null else HandsFreeText.NOT_STARTED
         }
         val result = AssistSession.sender.submit(words, null) {}
-        if (result is SubmitResult.Blocked) {
-            _state.value = State.Done(result.reason)
-            return false
-        }
+        if (result is SubmitResult.Blocked) return result.reason
         // The sender starts the run after the screen settles.
-        return withTimeoutOrNull(START_WAIT_MS) { AppGraph.runner.running.first { it } } != null
+        return if (withTimeoutOrNull(START_WAIT_MS) { AppGraph.runner.running.first { it } } != null) null else HandsFreeText.NOT_STARTED
     }
 
     /** Waits for the run to end and returns its answer, the newest assistant message since [startedAt]. */

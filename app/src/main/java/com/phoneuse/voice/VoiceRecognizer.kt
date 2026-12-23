@@ -13,6 +13,7 @@ import com.phoneuse.voice.headset.AndroidMicRouter
 import com.phoneuse.voice.headset.HandsFree
 import com.phoneuse.voice.headset.HeadsetSettings
 import com.phoneuse.voice.headset.ListenHandle
+import com.phoneuse.voice.headset.MicLoss
 import com.phoneuse.voice.headset.RoutedSpeechToText
 
 /**
@@ -29,6 +30,11 @@ class VoiceRecognizer(
     private val onInterrupted: (String) -> Unit,
     private val onAudioActivity: () -> Unit,
     private val engines: VoiceEngines = VoiceEngines.of(context),
+    /**
+     * GOLOS K91 (V5, V9): the open microphone was closed from outside, with the words heard so far ("" when none).
+     * Without it the words are dropped and the session ends as [VoiceError.NO_MATCH]: a cut-off phrase is no answer.
+     */
+    private val onTaken: ((MicLoss, String) -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow(VoiceState())
     val state: StateFlow<VoiceState> = _state.asStateFlow()
@@ -59,6 +65,7 @@ class VoiceRecognizer(
         HandsFree.install(context)
         // GOLOS K73: the app names the system recognizer is told to expect, read once off the main thread.
         BiasingWords.warm(context)
+        EyesFreeVoice.warm()
     }
 
     /** [r] through the chosen microphone; one wrapper per recognizer the slot made. */
@@ -118,6 +125,7 @@ class VoiceRecognizer(
             endPause = runCatching { tuning.endPause }.getOrDefault(EndPause.NORMAL),
             hold = hold,
             biasing = BiasingWords.now(context, languageTag),
+            noSpeechMs = ListenTuning.WAIT_FOR_SPEECH_MS,
         )
         if (!r.start(languageTag, Listener(id), options)) emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
     }
@@ -154,6 +162,14 @@ class VoiceRecognizer(
         val heard = _state.value.partial
         cancel()
         if (heard.isNotBlank()) onInterrupted(heard)
+    }
+
+    /** GOLOS K91: a call or the app's own speech closes the microphone ([HandsFree]). */
+    private fun taken(loss: MicLoss) {
+        val heard = _state.value.partial
+        val told = onTaken
+        cancel()
+        if (told != null) told(loss, heard) else fail(VoiceError.NO_MATCH)
     }
 
     /** Shows [error] inline without running the recognizer (permission denied, no dialog either). */
@@ -206,7 +222,7 @@ class VoiceRecognizer(
         _state.value = _state.value.reduce(event)
         // K40: an open microphone holds the audio focus (music pauses) and stops an answer being read (barge-in).
         val now = _state.value.listening
-        if (was != now) HandsFree.listening(this, now, ListenHandle(stop = ::stop, cancel = ::interrupt))
+        if (was != now) HandsFree.listening(this, now, ListenHandle(stop = ::stop, close = ::taken))
     }
 
     private inner class Listener(private val id: Int) : SpeechToText.Listener {
@@ -225,6 +241,9 @@ class VoiceRecognizer(
         }
 
         override fun onReady() = current { emit(VoiceEvent.Ready) }
+
+        // K91 (V13): heard while the mic is still held, before the phrase is taken as it is.
+        override fun onEndingSoon() = current { VoiceCues.play(VoiceCue.WARNING) }
         override fun onBeginningOfSpeech() = current {
             emit(VoiceEvent.Ready)
             reportAudioActivity()

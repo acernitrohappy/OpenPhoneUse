@@ -15,8 +15,20 @@ object ConversationText {
         ConversationLine.ADDED -> tr("Added to the current task.", "지금 작업에 추가했어요.")
         ConversationLine.STOPPED -> tr("Stopped.", "멈췄어요.")
         ConversationLine.CARRY_ON -> tr("OK, carrying on.", "네, 계속할게요.")
+        ConversationLine.INTERRUPTED -> tr("Recording was interrupted. Press the button and say it again.", "녹음이 중단됐어요. 버튼을 누르고 다시 말해 주세요.")
+        ConversationLine.NOT_HEARD -> tr("Didn't catch that. Press the button and say it again.", "잘 못 들었어요. 버튼을 누르고 다시 말해 주세요.")
         ConversationLine.BYE -> tr("OK. Call me when you need me.", "네. 필요하면 불러 주세요.")
     }
+
+    /** GOLOS K91 (V10): what is said when a conversation ends by itself; null when the user ended it or was told already. */
+    fun ended(reason: ConversationEnd): String? = when (reason) {
+        ConversationEnd.SILENCE -> tr("I hear nothing, so the conversation is over. Press the mic when you need me.", "말씀이 없어서 대화를 끝낼게요. 필요하면 마이크를 누르세요.")
+        ConversationEnd.NO_RUN -> tr("The task did not start. Try again.", "작업이 시작되지 않았어요. 다시 해 보세요.")
+        ConversationEnd.STOP_WORD, ConversationEnd.CLOSED, ConversationEnd.CANNOT_LISTEN -> null
+    }
+
+    /** GOLOS K91 (V10): the app's window went away, so its microphone may not open. */
+    val WINDOW_GONE: String get() = tr("The app's window is closed, so I can't listen. Open the app.", "앱 창이 닫혀 있어서 들을 수 없어요. 앱을 열어 주세요.")
 
     /** The conversation panel's status line (TalkBack reads it as it changes). */
     fun status(phase: ConversationPhase, listening: Boolean): String = when {

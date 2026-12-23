@@ -40,6 +40,9 @@ interface SpeechToText {
         /** The best guess so far (null when the recognizer sent none). */
         fun onPartial(text: String?)
 
+        /** GOLOS K91 (V13): the longest session is nearly over; what was said so far will be taken. */
+        fun onEndingSoon() = Unit
+
         /** Silence after speech: no more audio is taken. */
         fun onEndOfSpeech()
 

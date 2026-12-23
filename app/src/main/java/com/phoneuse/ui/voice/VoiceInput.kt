@@ -2,10 +2,12 @@ package com.phoneuse.ui.voice
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.speech.RecognizerIntent
 import android.view.HapticFeedbackConstants
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,14 +30,18 @@ import androidx.lifecycle.LifecycleOwner
 import com.phoneuse.app.AppGraph
 import com.phoneuse.app.ReadAloud
 import com.phoneuse.app.voiceLanguageNow
-import com.phoneuse.i18n.Lang
+import com.phoneuse.assist.ConversationLoop
 import com.phoneuse.i18n.tr
+import com.phoneuse.voice.VoiceCue
+import com.phoneuse.voice.VoiceCues
 import com.phoneuse.voice.VoiceEngine
 import com.phoneuse.voice.VoiceEngines
 import com.phoneuse.voice.VoiceError
 import com.phoneuse.voice.VoicePhase
 import com.phoneuse.voice.VoiceRecognizer
 import com.phoneuse.voice.VoiceState
+import com.phoneuse.voice.conversation.KeptWords
+import com.phoneuse.voice.headset.MicLoss
 import com.phoneuse.voice.speechLanguageTag
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -70,13 +76,16 @@ class VoiceInput internal constructor(
     private val ended: () -> Unit,
     /** Drops a start still waiting for the dictation language; true when there was one. */
     private val cancelPending: () -> Boolean = { false },
+    /** GOLOS K91: gives the words kept while the app itself spoke to the owner; true when there were some. */
+    private val giveKept: () -> Boolean = { false },
+    private val dropKept: () -> Unit = {},
 ) {
     val state: VoiceState by stateHolder
 
     /** The mic: starts listening, or finishes when already listening (tap the mic again to stop). */
     fun toggle() {
         when (state.phase) {
-            VoicePhase.IDLE, VoicePhase.ERROR -> if (cancelPending()) ended() else begin(false)
+            VoicePhase.IDLE, VoicePhase.ERROR -> if (cancelPending()) finishPending() else begin(false)
             VoicePhase.STARTING, VoicePhase.LISTENING -> recognizer.stop()
             VoicePhase.PROCESSING -> Unit
         }
@@ -100,12 +109,17 @@ class VoiceInput internal constructor(
 
     /** Done: keep what was said. */
     fun done() {
-        if (cancelPending()) ended() else recognizer.stop()
+        if (cancelPending()) finishPending() else recognizer.stop()
+    }
+
+    private fun finishPending() {
+        if (!giveKept()) ended()
     }
 
     /** The input is being hidden: return anything heard to its draft. */
     fun interrupt() {
         cancelPending()
+        giveKept()
         recognizer.interrupt()
     }
 
@@ -113,6 +127,7 @@ class VoiceInput internal constructor(
     fun cancel() {
         val wasPending = cancelPending()
         val wasActive = state.active
+        dropKept()
         recognizer.cancel()
         if (wasActive || wasPending) ended()
     }
@@ -123,15 +138,20 @@ class VoiceInput internal constructor(
  * start and stop, clears error messages after a moment, and falls back to the system speech dialog only on a
  * device without any usable recognizer and never while Settings "Only local voice" is on: without a voice model the
  * mic then says [VoiceError.NEEDS_MODEL] (on screen, and aloud when a local voice can say it). [onText] gets the recognised text. [onPartial] receives live
- * revisions. [onInterrupted] receives the last words when the recognizer fails or its host goes away.
+ * revisions. [onInterrupted] receives the last words when the recognizer fails, a call takes the microphone or its
+ * host goes away (null: the owner keeps none).
  * [onEnd] reports cancellation, a dismissed dialog, or the end of an error message.
+ *
+ * GOLOS K91: the microphone's opening, closing and every failure are signalled by sound ([VoiceCues]) and the failure is
+ * said (TalkBack, when it is on, reads it from the screen itself). When the app has to speak, the microphone closes, the
+ * words are kept, and it opens again after ([KeptWords]).
  */
 @Composable
 fun rememberVoiceInput(
     onText: (String) -> Unit,
     onEnd: () -> Unit = {},
     onPartial: (String) -> Unit = {},
-    onInterrupted: (String) -> Unit = {},
+    onInterrupted: ((String) -> Unit)? = null,
     onExternalUi: (Boolean) -> Unit = {},
     onAudioActivity: () -> Unit = {},
     canStart: () -> Boolean = { true },
@@ -145,16 +165,32 @@ fun rememberVoiceInput(
     val latestExternalUi by rememberUpdatedState(onExternalUi)
     val latestAudioActivity by rememberUpdatedState(onAudioActivity)
     val latestCanStart by rememberUpdatedState(canStart)
+    val scope = rememberCoroutineScope()
+    val kept = remember { KeptWords() }
+    // K91 (V5, V9): what to do when the microphone is closed from outside; set below, once [listen] is there.
+    val taken = remember { arrayOf<(MicLoss, String) -> Unit>({ _, _ -> }) }
     val recognizer = remember(context) {
         VoiceRecognizer(
             context,
-            onText = { latestText(it) },
+            onText = { latestText(kept.join(it)) },
             onPartial = { latestPartial(it) },
-            onInterrupted = { latestInterrupted(it) },
+            onInterrupted = { latestInterrupted?.invoke(kept.join(it)) },
             onAudioActivity = { latestAudioActivity() },
+            onTaken = { loss, heard -> taken[0](loss, heard) },
         )
     }
-    DisposableEffect(recognizer) { onDispose { recognizer.destroy() } }
+    // The words kept while the app spoke, to whoever keeps a draft, else as the request itself.
+    val giveKept = {
+        val words = kept.take()
+        if (words != null) latestInterrupted?.invoke(words) ?: latestText(words)
+        words != null
+    }
+    DisposableEffect(recognizer) {
+        onDispose {
+            kept.take()?.let { latestInterrupted?.invoke(it) }
+            recognizer.destroy()
+        }
+    }
     val state = recognizer.state.collectAsState()
 
     val dialog = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -166,7 +202,6 @@ fun rememberVoiceInput(
         }
         if (text != null) latestText(text) else latestEnd()
     }
-    val scope = rememberCoroutineScope()
     // The start that is still resolving the dictation language; a stop or cancel meanwhile drops it.
     val pending = remember { arrayOfNulls<Job>(1) }
     val cancelPending = {
@@ -196,6 +231,22 @@ fun rememberVoiceInput(
             }
         }
     }
+    taken[0] = { loss, heard ->
+        if (loss == MicLoss.OWN_SPEECH) {
+            // The app speaks: what was said is kept, and the microphone opens again once it is silent.
+            kept.add(heard)
+            pending[0]?.cancel()
+            pending[0] = scope.launch {
+                ConversationLoop.awaitQuiet()
+                listen(false)
+            }
+        } else {
+            val words = kept.join(heard)
+            val saves = latestInterrupted
+            if (words.isNotBlank()) saves?.invoke(words)
+            VoiceCues.tell(context, VoiceCue.ERROR, if (words.isNotBlank() && saves != null) INTERRUPTED_KEPT else INTERRUPTED)
+        }
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         latestExternalUi(false)
         // A confirmation can hide the mic while Android is showing the permission prompt.
@@ -204,6 +255,8 @@ fun rememberVoiceInput(
         }
     }
     val begin = { hold: Boolean ->
+        // K91 (V5): the user speaks over an answer, also one whose voice is still loading.
+        ReadAloud.stop()
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (recognizer.needsModel) {
             // "Only local voice" without any model: say so before asking for a microphone nothing would use.
@@ -227,21 +280,33 @@ fun rememberVoiceInput(
     val listening = state.value.phase == VoicePhase.LISTENING
     val seen = remember { booleanArrayOf(false) }
     LaunchedEffect(listening) {
-        if (seen[0]) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        if (seen[0]) {
+            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            // K91 (V10): by ear too; a failure has its own signal below.
+            if (listening) VoiceCues.play(VoiceCue.START) else if (state.value.phase != VoicePhase.ERROR) VoiceCues.play(VoiceCue.END)
+        }
         seen[0] = true
     }
     val error = state.value.error
     LaunchedEffect(error) {
         if (error != null) {
-            // Only a local voice can say it: ReadAloud does not start the system one while "Only local voice" is on.
-            if (error == VoiceError.NEEDS_MODEL) ReadAloud.speak(context, error.message, Lang.tag)
+            if (error == VoiceError.NO_MATCH) giveKept()
+            // Said by whatever voice may speak ("Only local voice" is ReadAloud's to follow); TalkBack reads the screen.
+            VoiceCues.tell(context, VoiceCue.ERROR, error.message.takeUnless { talkBackOn(context) })
             delay(errorShowMs(error))
             recognizer.clearError()
             latestEnd()
         }
     }
-    return remember(recognizer) { VoiceInput(recognizer, state, begin, { latestEnd() }, cancelPending) }
+    return remember(recognizer) { VoiceInput(recognizer, state, begin, { latestEnd() }, cancelPending, giveKept, { kept.take() }) }
 }
+
+private val INTERRUPTED: String get() = tr("Recording was interrupted. Press the mic and say it again.", "녹음이 중단됐어요. 마이크를 누르고 다시 말해 주세요.")
+private val INTERRUPTED_KEPT: String get() = tr("Recording was interrupted. What you said is saved.", "녹음이 중단됐어요. 말한 내용은 저장했어요.")
+
+/** A screen reader is on: it reads the inline message itself, so ours would be said twice. */
+private fun talkBackOn(context: Context): Boolean =
+    runCatching { context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }.getOrDefault(false)
 
 /** Chat dictation commits one segment on completion or when the input goes offscreen. */
 @Composable

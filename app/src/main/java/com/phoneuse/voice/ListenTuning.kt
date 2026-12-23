@@ -18,6 +18,8 @@ data class ListenOptions(
     val hold: Boolean = false,
     /** Words the recognizer should expect (app names, frequent commands); only Android 13+ recognizers take them. */
     val biasing: List<String> = emptyList(),
+    /** GOLOS K91 (V7): how long the on-phone recognizer waits for the first word; the mic gives [ListenTuning.WAIT_FOR_SPEECH_MS]. */
+    val noSpeechMs: Long = ListenTuning.NO_SPEECH_MS,
 )
 
 /**
@@ -47,6 +49,19 @@ object ListenTuning {
 
     /** The on-phone recognizer ends a session in which nothing was said after this long (its own rule: 2.4 s). */
     const val NO_SPEECH_MS = 5_000L
+
+    /** GOLOS K91 (V7): the same for a person at the mic, who may think before speaking or start late after the signal. */
+    const val WAIT_FOR_SPEECH_MS = 9_000L
+
+    /**
+     * GOLOS K91 (V6): the text follows the sound this much later: a word that has just appeared was still being said
+     * this long ago, even when it was too quiet for [SoundMeter].
+     */
+    const val TEXT_LAG_MS = 500L
+
+    /** GOLOS K91 (V6): how much longer than the pause a loud room (a TV) may keep a phrase whose text stands still. */
+    private const val LOUD_GRACE_MS = 1_500L
+    private const val LOUD_GRACE_LONG_MS = 3_000L
 
     /** At most this many biasing strings: the recognizer weighs fewer of them better. */
     const val MAX_BIASING = 40
@@ -94,15 +109,27 @@ object ListenTuning {
     /**
      * Whether the on-phone recognizer's phrase has ended: its own endpoint rule fired ([endpoint]: some trailing
      * silence) and, after words were heard, the text has not changed for the chosen pause, after at least
-     * [MIN_LENGTH_MS] of listening; with nothing heard, after [NO_SPEECH_MS]. Never while the mic is held.
+     * [MIN_LENGTH_MS] of listening; with nothing heard, after [ListenOptions.noSpeechMs]. Never while the mic is held.
+     *
+     * GOLOS K91 (V6): with [sinceSoundMs] (how long ago the last loud sound was, [SoundMeter]) the pause is counted from
+     * the end of the sound, not from the text: a long or slow word being said has no text yet. A room that stays loud
+     * holds the phrase only a little longer than the pause.
      */
-    fun sherpaEnded(endpoint: Boolean, sinceStartMs: Long, sinceTextChangeMs: Long, heard: Boolean, options: ListenOptions): Boolean {
+    fun sherpaEnded(
+        endpoint: Boolean,
+        sinceStartMs: Long,
+        sinceTextChangeMs: Long,
+        heard: Boolean,
+        options: ListenOptions,
+        sinceSoundMs: Long? = null,
+    ): Boolean {
         if (options.hold || !endpoint) return false
-        return if (heard) {
-            sinceTextChangeMs >= options.endPause.silenceMs && sinceStartMs >= MIN_LENGTH_MS
-        } else {
-            sinceStartMs >= NO_SPEECH_MS
-        }
+        if (!heard) return sinceStartMs >= options.noSpeechMs
+        if (sinceStartMs < MIN_LENGTH_MS) return false
+        val pause = options.endPause.silenceMs
+        if (sinceSoundMs == null) return sinceTextChangeMs >= pause
+        val grace = if (options.endPause == EndPause.LONG) LOUD_GRACE_LONG_MS else LOUD_GRACE_MS
+        return minOf(sinceSoundMs, sinceTextChangeMs + TEXT_LAG_MS) >= pause || sinceTextChangeMs >= pause + grace
     }
 
     /** sherpa-onnx's endpoint rules (seconds): trailing silence without words, after words, the longest phrase. */
@@ -117,4 +144,8 @@ object ListenTuning {
 
     /** The stored name of a pause; an unknown or missing one is [EndPause.NORMAL]. */
     fun parsePause(name: String?): EndPause = EndPause.entries.firstOrNull { it.name == name } ?: EndPause.NORMAL
+
+    /** GOLOS K91 (V6): as [parsePause], but with «Without the screen» on the pause nobody has picked is [EndPause.LONG]. */
+    fun pause(name: String?, eyesFree: Boolean): EndPause =
+        EndPause.entries.firstOrNull { it.name == name } ?: if (eyesFree) EndPause.LONG else EndPause.NORMAL
 }

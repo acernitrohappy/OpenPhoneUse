@@ -121,9 +121,9 @@ class SecondPass(
         /** How long the user may wait after the phrase for the accurate text (GOLOS K41 card: 2.5 s). */
         const val BUDGET_MS = 2_500L
 
-        /** The second pass's text when it heard something, else the first pass's. */
         private fun letters(text: String): Int = text.count { it.isLetterOrDigit() }
 
+        /** The second pass's text when it heard something and lost nothing, else the first pass's. */
         fun choose(firstPass: String, secondPass: String?): Result {
             val second = secondPass?.trim().orEmpty()
             if (second.isEmpty()) return Result(firstPass, Source.FIRST_PASS_EMPTY)
@@ -131,6 +131,8 @@ class SecondPass(
             // «бизнес», «ответь на сообщение» «ответь». It may fix the first pass's letters, never shorten the phrase.
             // Counted in letters, not words: «ю туп» → «ютуб» is a fix, «ватсап бизнес» → «бизнес» a loss.
             if (letters(second) * 4 < letters(firstPass) * 3) return Result(firstPass.trim(), Source.FIRST_PASS_LONGER)
+            // GOLOS K91 (V4): nor lose a single word that matters: «не отправляй» → «отправляй», «кофе» → «ко».
+            if (PhraseLoss.lost(firstPass, second)) return Result(firstPass.trim(), Source.FIRST_PASS_LONGER)
             return Result(second, Source.SECOND_PASS)
         }
     }

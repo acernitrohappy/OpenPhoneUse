@@ -70,6 +70,9 @@ object MicFallback {
     fun windowMs(mode: MicMode): Long = if (mode == MicMode.HEADSET) HEADSET_WINDOW_MS else AUTO_WINDOW_MS
 
     const val AUTO_WINDOW_MS = 1_500L
+
+    /** GOLOS K91 (V8): onRmsChanged's lowest level (dB) and below: the microphone sends nothing. */
+    const val NO_SOUND_LEVEL = -2f
     const val HEADSET_WINDOW_MS = 3_000L
 
     enum class Verdict { WAIT, KEEP, FALL_BACK }

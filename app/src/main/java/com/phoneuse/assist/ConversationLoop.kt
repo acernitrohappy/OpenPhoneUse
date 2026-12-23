@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -14,11 +13,14 @@ import com.phoneuse.app.Source
 import com.phoneuse.app.voiceLanguageNow
 import com.phoneuse.i18n.Lang
 import com.phoneuse.voice.ConfirmVoiceBusy
+import com.phoneuse.voice.VoiceCue
+import com.phoneuse.voice.VoiceCues
 import com.phoneuse.voice.VoiceEngine
 import com.phoneuse.voice.VoiceError
 import com.phoneuse.voice.VoicePhase
 import com.phoneuse.voice.VoiceRecognizer
 import com.phoneuse.voice.VoiceState
+import com.phoneuse.voice.conversation.AnswerWait
 import com.phoneuse.voice.conversation.ConversationAction
 import com.phoneuse.voice.conversation.ConversationEnd
 import com.phoneuse.voice.conversation.ConversationLine
@@ -29,6 +31,7 @@ import com.phoneuse.voice.conversation.ConversationText
 import com.phoneuse.voice.headset.ConversationButton
 import com.phoneuse.voice.headset.HandsFree
 import com.phoneuse.voice.headset.HeadsetSettings
+import com.phoneuse.voice.headset.MicLoss
 import com.phoneuse.voice.speechLanguageTag
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,19 +85,19 @@ data class ConversationUi(
  * While it is on, the headset button ([HandsFree.setConversation]) and [interrupt] stop the answer and listen at once,
  * or, during a task, open the microphone for a new instruction ([ConversationMachine.press]). The microphone never
  * opens while GOLOS speaks, nor while a spoken confirmation holds it ([ConfirmVoiceBusy]). Closing the conversation
- * does not stop a running task.
+ * does not stop a running task. GOLOS K91: the «speak» signal sounds only once the microphone is really open, and
+ * whatever goes wrong is said, or signalled when there is no voice ([VoiceCues]).
  */
 object ConversationLoop {
     private const val TAG = "ConversationLoop"
 
-    /** How long an answer may take to start being read once the task ended. */
-    private const val READ_START_MS = 5_000L
-    private const val MAX_READ_MS = 120_000L
-    // GOLOS K73: the «слушаю» beep shorter and the microphone sooner after it, so the first word is not spoken before
-    // the microphone is open (the on-phone recognizer also keeps what it hears while its model loads).
-    private const val BEEP_MS = 90
-    private const val BEEP_GAP_MS = 110L
     private const val TICK_MS = 500L
+
+    /** K91 (V5): GOLOS has been silent this long, and no confirmation is asked or answered: the microphone may open again. */
+    private const val QUIET_MS = 400L
+
+    /** K91 (V7): VoiceState.level of about -30 dBFS: louder than a room, as a voice is. */
+    private const val LOUD_LEVEL = 0.4f
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val main by lazy { Handler(Looper.getMainLooper()) }
@@ -112,11 +115,19 @@ object ConversationLoop {
     private var answerJob: Job? = null
     private var lineJob: Job? = null
     private var ticker: Job? = null
+    private var backJob: Job? = null
+
+    /** K91 (V2): the «speak» signal is due as soon as the microphone opens. */
+    private var beepDue = false
+    private var lastPhase = VoicePhase.IDLE
     private var expectSpeech = false
     private var languageTag: String? = null
 
     /** Whether a conversation is on now. */
     val active: Boolean get() = machine?.phase?.let { it != ConversationPhase.OFF } == true
+
+    /** The user stopped the conversation's task by voice: nothing about it is said any more. */
+    val stoppedByUser: Boolean get() = machine?.stoppedByUser == true
 
     private val buttons = object : ConversationButton {
         override fun press() = interrupt()
@@ -180,6 +191,7 @@ object ConversationLoop {
                 is ConversationAction.Listen -> listen(a.beep)
                 ConversationAction.CancelListening -> {
                     listenJob?.cancel()
+                    beepDue = false
                     recognizer?.cancel()
                 }
                 is ConversationAction.Send -> send(a.text)
@@ -205,38 +217,72 @@ object ConversationLoop {
         val m = machine ?: return
         val c = app ?: return
         listenJob?.cancel()
-        val allowed = runCatching { port?.canListen() == true }.getOrDefault(false) &&
-            c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
-            !ConfirmVoiceBusy.busy
-        if (!allowed) {
-            perform(m.cannotListen(now()))
-            return
+        when {
+            // A confirmation is being read or answered: speaking now would cut it off, so only the signal.
+            ConfirmVoiceBusy.busy -> return cannotListen(m, null)
+            c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
+                return cannotListen(m, VoiceError.PERMISSION.message)
+            !runCatching { port?.canListen() == true }.getOrDefault(false) -> return cannotListen(m, ConversationText.WINDOW_GONE)
         }
         listenJob = scope.launch {
             val tag = languageTag ?: speechLanguageTag(AppGraph.voiceLanguageNow(), Locale.getDefault()).also { languageTag = it }
-            if (beep) {
-                beep()
-                delay(BEEP_GAP_MS)
-            }
+            // K91 (V5): never while something is still being said (a line that nobody stopped).
+            ReadAloud.speaking.first { !it }
             if (machine !== m || !m.micOpen) return@launch
             val r = recognizer ?: newRecognizer(c)
             if (r.needsModel || r.engine == VoiceEngine.Dialog) {
-                perform(m.cannotListen(now()))
+                cannotListen(m, (if (r.needsModel) VoiceError.NEEDS_MODEL else VoiceError.UNAVAILABLE).message)
                 return@launch
             }
+            // K91 (V2): it sounds in [onRecognizer], once the microphone is open: over Bluetooth that takes a second or two.
+            beepDue = beep
             r.start(tag)
         }
     }
+
+    /** K91 (V10): the microphone does not open: the signal and [why], then the machine. */
+    private fun cannotListen(m: ConversationMachine, why: String?) {
+        beepDue = false
+        app?.let { VoiceCues.tell(it, VoiceCue.ERROR, why) }
+        perform(m.cannotListen(now()))
+    }
+
+    /** K91 (V5, V9): the open microphone was closed by GOLOS's own speech, or by a call. */
+    private fun onTaken(loss: MicLoss, heard: String) {
+        val m = machine ?: return
+        val own = loss == MicLoss.OWN_SPEECH
+        if (!own) VoiceCues.play(VoiceCue.ERROR)
+        perform(m.micTaken(heard, own, now()))
+        if (!own) return
+        backJob?.cancel()
+        backJob = scope.launch {
+            awaitQuiet()
+            if (machine === m) perform(m.micBack(now()))
+        }
+    }
+
+    /** Waits until GOLOS says nothing and asks nothing. */
+    internal suspend fun awaitQuiet() {
+        var quiet = 0L
+        while (quiet < QUIET_MS) {
+            delay(QUIET_STEP_MS)
+            quiet = if (ReadAloud.speaking.value || ConfirmVoiceBusy.busy) 0 else quiet + QUIET_STEP_MS
+        }
+    }
+
+    private const val QUIET_STEP_MS = 100L
 
     private fun newRecognizer(c: Context): VoiceRecognizer {
         val r = VoiceRecognizer(
             c,
             onText = { text -> perform(machine?.heard(text, now()).orEmpty()) },
-            onPartial = { machine?.activity(now()) },
+            onPartial = { machine?.words(now()) },
             onInterrupted = {},
             onAudioActivity = { machine?.activity(now()) },
+            onTaken = ::onTaken,
         )
         recognizer = r
+        lastPhase = VoicePhase.IDLE
         recognizerWatch?.cancel()
         recognizerWatch = scope.launch { r.state.collect { onRecognizer(r, it) } }
         return r
@@ -244,12 +290,26 @@ object ConversationLoop {
 
     private fun onRecognizer(r: VoiceRecognizer, s: VoiceState) {
         val m = machine ?: return
-        if (s.phase == VoicePhase.PROCESSING || s.partial.isNotBlank()) m.activity(now())
+        if (s.phase != lastPhase) {
+            lastPhase = s.phase
+            when (s.phase) {
+                VoicePhase.LISTENING -> {
+                    // The silence time runs from the open microphone, not from the request to open it.
+                    m.activity(now())
+                    if (beepDue) VoiceCues.play(VoiceCue.START)
+                    beepDue = false
+                }
+                VoicePhase.PROCESSING -> VoiceCues.play(VoiceCue.END)
+                else -> Unit
+            }
+        }
+        if (s.partial.isNotBlank()) m.words(now()) else if (s.phase == VoicePhase.PROCESSING) m.activity(now())
+        if (s.level >= LOUD_LEVEL) m.loud(now())
         if (s.phase == VoicePhase.ERROR) {
             val error = s.error
             r.clearError()
             // Silence or not understood: listen on within the silence time. Anything else: the microphone is not usable.
-            perform(if (error == VoiceError.NO_MATCH) m.heardNothing(now()) else m.cannotListen(now()))
+            if (error == VoiceError.NO_MATCH) perform(m.heardNothing(now())) else cannotListen(m, (error ?: VoiceError.UNAVAILABLE).message)
             return
         }
         publish()
@@ -301,8 +361,7 @@ object ConversationLoop {
         val line = lineJob
         answerJob = scope.launch {
             line?.join()
-            if (expect) withTimeoutOrNull(READ_START_MS) { ReadAloud.speaking.first { it } }
-            withTimeoutOrNull(MAX_READ_MS) { ReadAloud.speaking.first { !it } }
+            AnswerWait.untilRead(ReadAloud.speaking, expect)
             if (machine === m) perform(m.speechEnded(now()))
         }
     }
@@ -318,14 +377,20 @@ object ConversationLoop {
         lineJob?.cancel()
         val m = machine ?: return
         lineJob = scope.launch {
-            ReadAloud.speakAndWait(c, text, Locale.forLanguageTag(Lang.tag))
+            VoiceCues.sayOrSignal(VoiceCue.END, say = { ReadAloud.speakAndWait(c, text, Locale.forLanguageTag(Lang.tag)) })
             if (machine === m) perform(m.lineDone(now()))
         }
     }
 
     private fun end(reason: ConversationEnd) {
         runCatching { Log.i(TAG, "conversation ended: $reason") }
+        // K91 (V10): nobody is left wondering whether GOLOS still listens. (What cannot be listened to was told already.)
+        if (reason != ConversationEnd.CANNOT_LISTEN) {
+            app?.let { VoiceCues.tell(it, if (reason == ConversationEnd.NO_RUN) VoiceCue.ERROR else VoiceCue.END, ConversationText.ended(reason)) }
+        }
         listenJob?.cancel()
+        backJob?.cancel()
+        beepDue = false
         recognizerWatch?.cancel()
         recognizer?.destroy()
         recognizer = null
@@ -346,15 +411,6 @@ object ConversationLoop {
         }
         val s = recognizer?.state?.value
         _ui.value = ConversationUi(phase = m.phase, listening = s?.listening == true, heard = if (s != null && s.active) s.partial else "")
-    }
-
-    /** The short «слушаю» signal, in the sound's current route (the headphones when they are on). */
-    private fun beep() {
-        runCatching {
-            val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 60)
-            tone.startTone(ToneGenerator.TONE_PROP_BEEP, BEEP_MS)
-            main.postDelayed({ runCatching { tone.release() } }, BEEP_MS + 300L)
-        }.onFailure { warn("beep", it) }
     }
 
     /** Whether sound goes to headphones, a headset or a car now ([ConversationPolicy.isHeadphones]). */
