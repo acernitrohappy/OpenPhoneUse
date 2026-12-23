@@ -654,7 +654,8 @@ def s9(out, v):
     return sc.result({"cards": len(cards), "replies": len(replies)})
 
 
-HYBRID_TASK = "Открой настройки и найди раздел «Батарея»"
+# K88: a phrase no quick path takes (0.6.34 opens «раздел «Батарея»» itself, without a model, so the old one never met the brain).
+HYBRID_TASK = "Посмотри в настройках раздел «Батарея» и объясни, что там необычного и что посоветуешь"
 
 
 def start_hybrid(sc, local, cloud, task):
