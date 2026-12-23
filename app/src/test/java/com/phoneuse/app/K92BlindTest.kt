@@ -107,6 +107,9 @@ class K92BlindTest {
         val s = source("voice/SystemTextToSpeech.kt")
         assertTrue(s.contains("if (!useOfflineVoice(engine, locale)) return null"))
         assertTrue(s.contains("engine.voice?.isNetworkConnectionRequired == false"))
+        // Android 11+: an engine not named in <queries> cannot be bound, and the app would stay mute.
+        val manifest = listOf(File("src/main/AndroidManifest.xml"), File("app/src/main/AndroidManifest.xml")).first { it.isFile }.readText()
+        assertTrue(manifest.substringAfter("<queries>").substringBefore("</queries>").contains("android.intent.action.TTS_SERVICE"))
         assertTrue(source("app/ReadAloud.kt").contains("offline = { SystemTextToSpeech(app, _speaking, offlineOnly = true) }"))
     }
 
