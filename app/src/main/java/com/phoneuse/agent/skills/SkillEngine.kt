@@ -107,6 +107,11 @@ internal class SkillEngine(
     /** K90: the screen the last touch was made on. */
     private var touchedOn: CompressedScreen? = null
 
+    /** K90 (E1): what the last touch was on, and the screen the last text was typed on: what an [Expect] is held against. */
+    private var touched: Selector? = null
+    private var touchedLabel: String? = null
+    private var typedOn: CompressedScreen? = null
+
     private class Stop(val why: Why, val detail: String) : Exception(detail)
 
     suspend fun FlowCollector<AgentEvent>.run(skill: Skill, params: Map<String, String> = emptyMap(), start: CompressedScreen? = null): Outcome {
@@ -115,6 +120,9 @@ internal class SkillEngine(
         behind.clear()
         started = false
         touchedOn = null
+        touched = null
+        touchedLabel = null
+        typedOn = null
         val total = skill.steps.size
         val sendsBefore = executor.sendsConfirmed
         // The app a step opened is a parameter of the steps after it ({app_package}).
@@ -248,11 +256,18 @@ internal class SkillEngine(
         evidence?.action(shown, true)
         behind += Behind(on, find)
         touchedOn = on
+        touched = find
+        touchedLabel = on.elements[index]?.let { n -> n.text?.takeIf { it.isNotBlank() } ?: PathLabel.title(n) ?: on.fullLabels[index] }
         screen = r.screen ?: on
     }
 
     /** [find] on [s]: a recorded path's very element, a plan's or a built-in path's best one. */
-    private fun pick(s: CompressedScreen, find: Selector): Int? = if (recorded) SkillMatch.exact(s, find) else SkillMatch.find(s, find)
+    private fun pick(s: CompressedScreen, find: Selector): Int? = when {
+        recorded -> SkillMatch.exact(s, find)
+        // K90 (E1): a row to open is a result, never «Нет результатов по запросу …» or the search bar itself.
+        find.role == Selector.Role.ROW -> SkillMatch.result(s, find)
+        else -> SkillMatch.find(s, find)
+    }
 
     /**
      * K90: «назад» (a gesture) sends no event, so a demonstration may lack it: «Оценки», back, «Журнал». When the step's
@@ -338,6 +353,7 @@ internal class SkillEngine(
         val r = tool("type_text", args, shown, on)
         ending(r)
         watch?.seen("type_text", r.output, r.screen)
+        typedOn = on
         screen = r.screen ?: on
         if (submit && !byEnter) sendQuery(text, shown)
         evidence?.action(shown, true)
@@ -418,13 +434,50 @@ internal class SkillEngine(
             look()
             miss = missing(expect) ?: return
         }
+        if (miss == NOTHING) throw Stop(Why.EXPECT, tr("the search found nothing", "검색 결과가 없어요"))
+        if (miss == NO_RESULTS) throw Stop(Why.EXPECT, tr("no results came up on the screen", "화면에 결과가 나타나지 않았어요"))
+        if (miss == NOT_OPENED) {
+            val what = touched?.shown.orEmpty()
+            throw Stop(Why.EXPECT, tr("the page that came up is not «$what»", "열린 화면이 «$what»이(가) 아니에요"))
+        }
         if (miss == NOT_PLAYING) throw Stop(Why.EXPECT, tr("the video did not start playing", "동영상이 재생되지 않았어요"))
         throw Stop(Why.EXPECT, tr("the screen after it is not the expected one ($miss)", "그 뒤 화면이 예상과 달라요 ($miss)"))
     }
 
     /** What of [expect] does not hold now: the screen's part ([SkillMatch.miss]), then the playback (K67). */
     private fun missing(expect: Expect): String? =
-        SkillMatch.miss(screen, expect) ?: if (expect.playing && !executor.playingOrInCall()) NOT_PLAYING else null
+        SkillMatch.miss(screen, expect) ?: when {
+            // K90: music that played before is not this video: its page must have come up too.
+            expect.playing && (!executor.playingOrInCall() || screen?.text == touchedOn?.text) -> NOT_PLAYING
+            expect.opened && !openedPage(expect.titled) -> NOT_OPENED
+            expect.results -> noResults()
+            else -> null
+        }
+
+    /** K90 (E1): the touched row led to its page: another screen, no search field on it, and the name of what was looked for. */
+    private fun openedPage(titled: Boolean): Boolean {
+        val s = screen ?: return false
+        val find = touched ?: return false
+        if (s.text == touchedOn?.text) return false
+        if (s.elements.any { (i, n) -> n.editable && !n.covered && SkillMatch.searchy(s, i, n) }) return false
+        // A chat is known by the name asked for, not by its row's title: a group's row may only quote that name.
+        val said = find.any + find.text + find.desc + listOfNotNull(touchedLabel.takeIf { !titled })
+        val names = Selector(any = said.filter { it.isNotBlank() }, role = Selector.Role.ROW)
+        return SkillMatch.candidates(s, names).any { i ->
+            !SkillMatch.nothingFound(s.fullLabels[i].orEmpty()) && (!titled || s.elements.getValue(i).bounds.top < s.displayHeight * TITLE_SHARE)
+        }
+    }
+
+    /** K90: what is wrong with the results of the search just typed; null: something new is on the screen. */
+    private fun noResults(): String? {
+        val s = screen ?: return NO_RESULTS
+        fun lines(c: CompressedScreen?) = c?.elements?.filter { (_, n) -> !n.editable && !n.covered }?.keys?.map { c.fullLabels[it].orEmpty().trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        val now = lines(s)
+        if (now.any(SkillMatch::nothingFound)) return NOTHING
+        val before = lines(typedOn).toSet()
+        val query = s.elements.values.filter { it.editable }.mapNotNull { it.text?.trim() }.toSet()
+        return if (now.any { it !in before && it !in query }) null else NO_RESULTS
+    }
 
     /** A short wait for the app, then the screen read again. */
     private suspend fun FlowCollector<AgentEvent>.look() {
@@ -483,6 +536,12 @@ internal class SkillEngine(
         /** K67: looks for playback to start after a tap on a video. */
         const val PLAY_LOOKS = 5
         private const val NOT_PLAYING = "nothing is playing"
+        private const val NOT_OPENED = "not opened"
+        private const val NOTHING = "nothing found"
+        private const val NO_RESULTS = "no results"
+
+        /** A page's title is in this top part of the screen. */
+        private const val TITLE_SHARE = 0.2
 
         /** K67: the button that starts a typed search («Поиск» right of TikTok's field). */
         val SEARCH_GO = listOf("Поиск", "Search", "Найти", "Искать", "검색")

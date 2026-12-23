@@ -708,6 +708,13 @@ object PathDemo {
         return r
     }
 
+    /** K90: whether [pkg] is a home screen now (for a check that something else came to the front). */
+    fun homeScreen(pkg: String): Boolean = home(pkg) || try {
+        pkg in homes()
+    } catch (e: Exception) {
+        false
+    }
+
     /** K90: a home screen: one the system names as such, or by its package's name. */
     private fun home(pkg: String): Boolean = pkg in homeApps || HOME_WORDS.any { it in pkg.lowercase() }
 

@@ -28,6 +28,32 @@ object SkillMatch {
         return scored.sortedWith(compareByDescending<Triple<Int, Int, Int>> { it.second }.thenBy { it.third }).map { it.first }
     }
 
+    // ---- K90 (E1): a search's results ----------------------------------------------------------------------------------
+
+    /** «Нет результатов по запросу «…»», «Ничего не найдено»: words about the search, not a result of it. */
+    private val NOTHING_FOUND = Regex(
+        "^(?:к сожалению |извините |sorry )?(?:(?:по|на) (?:вашему )?запрос[уа]? .{0,80}?)?(?:ничего не (?:найдено|нашлось|нашли)|нет (?:результатов|совпадений)|" +
+            "(?:результатов|совпадений) (?:нет|не найдено)|(?:результаты|совпадения) не найдены|не найдено|не удалось найти|мы не нашли|0 результатов|" +
+            "no (?:results|matches|matching|items found)|nothing (?:was )?found|0 results|(?:we )?(?:couldn t|could not|can t) find|검색 결과(?:가)? ?없|결과 없음)",
+    )
+
+    /** «Искать «…» в интернете»: an offer to search on. */
+    private val SEARCH_ON = Regex("^(?:искать|найти|поиск|поискать|search|find)(?: for| в| на| по)? ")
+
+    fun nothingFound(label: String): Boolean = label.length <= 200 && NOTHING_FOUND.containsMatchIn(norm(label))
+
+    /** The best result row for [s]: under the search field (when one is there), never a message about the search. */
+    fun result(screen: CompressedScreen, s: Selector): Int? {
+        val rows = candidates(screen, s).filter { i ->
+            val label = screen.fullLabels[i].orEmpty()
+            val l = norm(label)
+            val wanted = (s.any + s.text + s.desc).any { norm(it) == l }
+            !nothingFound(label) && (wanted || !SEARCH_ON.containsMatchIn(l))
+        }
+        val field = screen.elements.values.filter { it.editable && !it.covered }.minOfOrNull { it.bounds.bottom }
+        return rows.firstOrNull { field == null || screen.elements.getValue(it).bounds.top >= field } ?: rows.firstOrNull()
+    }
+
     // ---- K90: a recorded path ------------------------------------------------------------------------------------------
 
     /**

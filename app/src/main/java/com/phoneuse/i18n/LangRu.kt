@@ -1872,6 +1872,7 @@ internal object LangRuData {
         m["no labels"] = "нет подписей"
         m["no model on the phone"] = "на телефоне нет модели"
         m["no model on the phone yet"] = "на телефоне пока нет модели"
+        m["no results came up on the screen"] = "результаты на экране не появились"
         m["no room in the window"] = "нет места в окне"
         m["no tool"] = "без инструмента"
         m["no version on the last screen"] = "на последнем экране нет версии"
@@ -1879,10 +1880,10 @@ internal object LangRuData {
         m["none"] = "нет"
         m["not available"] = "недоступен"
         m["not checked"] = "не проверялось"
-        m["not connected"] = "не подключена"
     }
 
     private fun exact15(m: HashMap<String, String>) {
+        m["not connected"] = "не подключена"
         m["not done"] = "нет"
         m["not found"] = "не найден"
         m["not recognised: goes to the model"] = "не распознано: уйдёт в модель"
@@ -1955,6 +1956,7 @@ internal object LangRuData {
         m["the prompt or the tools changed"] = "изменились промпт или инструменты"
         m["the screen could not be read"] = "экран не прочитался"
         m["the screen shows an error:"] = "на экране сообщение об ошибке:"
+        m["the search found nothing"] = "по этому запросу ничего не нашлось"
         m["the service is off"] = "служба выключена"
         m["the service is on"] = "служба включена"
         m["the tools answered another time than"] = "инструменты ответили другим временем, чем"
@@ -2001,11 +2003,11 @@ internal object LangRuData {
         m["wrong key"] = "неверный ключ"
         m["wrong way"] = "путь неверный"
         m["yes"] = "да"
-        m["you did not confirm it"] = "вы не подтвердили"
-        m["your Google Drive files"] = "ваши файлы Google Диска"
     }
 
     private fun exact16(m: HashMap<String, String>) {
+        m["you did not confirm it"] = "вы не подтвердили"
+        m["your Google Drive files"] = "ваши файлы Google Диска"
         m["your calendar"] = "ваш календарь"
         m["your call history"] = "ваш журнал звонков"
         m["your contacts"] = "ваши контакты"
@@ -2051,7 +2053,9 @@ internal object LangRuData {
         l.add(arrayOf("Asked the clock app for a timer of {0}, but could not check that it started. Please look in the clock app.", "Попросил приложение «Часы» запустить таймер на {0}, но проверить, что он запущен, не удалось. Посмотрите, пожалуйста, в приложении «Часы».", ""))
         l.add(arrayOf("Asked the clock app for an alarm at {0}, but could not check that it was set. Please look in the clock app.", "Попросил приложение «Часы» поставить будильник на {0}, но проверить, что он поставлен, не удалось. Посмотрите, пожалуйста, в приложении «Часы».", ""))
         l.add(arrayOf("Asked the phone to call {0}, but could not see the call start. Please look at the screen.", "Попросил телефон позвонить: {0}, но не увидел, что звонок начался. Посмотрите, пожалуйста, на экран.", ""))
+        l.add(arrayOf("Asked the phone to open the map with «{0}» nearby, but the map did not appear.", "Попросил телефон открыть карту: «{0}» рядом, но карта не появилась.", ""))
         l.add(arrayOf("Asked the phone to open the settings page «{0}», but it did not appear.", "Попросил телефон открыть страницу настроек «{0}», но она не появилась.", ""))
+        l.add(arrayOf("Asked the phone to open the web search «{0}», but no browser appeared.", "Попросил телефон открыть поиск «{0}», но браузер не появился.", ""))
         l.add(arrayOf("Asked the phone to open «{0}», but its screen did not appear.", "Попросил телефон открыть «{0}», но его экран не появился.", ""))
         l.add(arrayOf("At start{0}", "В начале{0}", ""))
         l.add(arrayOf("Attached only the first {0} pages of the PDF", "Прикреплены только первые {0} стр. PDF", ""))
@@ -2138,11 +2142,11 @@ internal object LangRuData {
         l.add(arrayOf("I don't know the path «{0}».", "Я не знаю пути «{0}».", ""))
         l.add(arrayOf("I found several: {0}. Whom should I answer?", "Нашёл несколько: {0}. Кому ответить?", ""))
         l.add(arrayOf("I found several: {0}. Whom should I call?", "Нашёл несколько: {0}. Кому позвонить?", ""))
-        l.add(arrayOf("I opened «{0}», but I cannot do the rest without the neural network yet.", "«{0}» открыл, остальное без нейросети пока не умею.", ""))
-        l.add(arrayOf("I went through all the steps of the path «{0}» ({1}), but after the last button «{2}» the screen did not change.", "Прошёл все шаги пути «{0}», их {1}, но после кнопки «{2}» экран не изменился.", ""))
     }
 
     private fun templates1(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("I opened «{0}», but I cannot do the rest without the neural network yet.", "«{0}» открыл, остальное без нейросети пока не умею.", ""))
+        l.add(arrayOf("I went through all the steps of the path «{0}» ({1}), but after the last button «{2}» the screen did not change.", "Прошёл все шаги пути «{0}», их {1}, но после кнопки «{2}» экран не изменился.", ""))
         l.add(arrayOf("I went through all the steps of the path «{0}» ({1}), but the last touch changed nothing on the screen.", "Прошёл все шаги пути «{0}», их {1}, но после последнего нажатия экран не изменился.", ""))
         l.add(arrayOf("I went through all the steps of the path «{0}» ({1}), but the screen says: «{2}».", "Прошёл все шаги пути «{0}», их {1}, но на экране написано: «{2}».", ""))
         l.add(arrayOf("Input field: {0}.", "Поле ввода: {0}.", ""))
@@ -2261,11 +2265,11 @@ internal object LangRuData {
         l.add(arrayOf("Refunds {0}", "Возвраты {0}", ""))
         l.add(arrayOf("Remembered the path «{0}» ({1} steps). Say «{2}» to repeat it.", "Запомнил путь «{0}» (шагов: {1}). Скажите «{2}», чтобы повторить.", ""))
         l.add(arrayOf("Remembered the skill «{0}» ({1} steps). Say «skill {2}» to run it again.", "Запомнил навык «{0}» (шагов: {1}). Скажите «навык {2}», чтобы повторить.", ""))
-        l.add(arrayOf("Remembered: {0}", "Запомнено: {0}", ""))
-        l.add(arrayOf("Remind at {0}", "Напомнить в {0}", ""))
     }
 
     private fun templates2(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("Remembered: {0}", "Запомнено: {0}", ""))
+        l.add(arrayOf("Remind at {0}", "Напомнить в {0}", ""))
         l.add(arrayOf("Remind me to get ready at {0}", "Напомни собраться в {0}", ""))
         l.add(arrayOf("Remind me to get ready to leave at {0}", "Напомни собраться выходить в {0}", ""))
         l.add(arrayOf("Reminder at {0}: {1}.", "Напоминание в {0}: {1}.", ""))
@@ -2358,6 +2362,7 @@ internal object LangRuData {
         l.add(arrayOf("The last self-check stopped without finishing at {0} (the app closed). It is in the next report.", "Прошлая самопроверка оборвалась на {0} (приложение закрылось). Это будет в следующем отчёте.", ""))
         l.add(arrayOf("The local voice said {0} phrases into memory; pause at the end of a phrase: {1} s", "Локальный голос произнёс в память фраз: {0}; пауза в конце фразы: {1} с", ""))
         l.add(arrayOf("The loop guard stopped the run: at most {0} reads in a row without an action", "Защита от зацикливания остановила прогон: не больше {0} чтений экрана подряд без действия", ""))
+        l.add(arrayOf("The map found no «{0}» nearby.", "Карта не нашла рядом: «{0}».", ""))
         l.add(arrayOf("The model did not act: it answered at once ({0}) and pressed nothing", "Модель не стала действовать: ответила сразу ({0}) и ничего не нажала", ""))
         l.add(arrayOf("The model did not open the app: it read Lucirion Voice's screen {0} times", "Модель не открыла приложение: прочитала экран Lucirion Voice {0} раз", ""))
         l.add(arrayOf("The model download is waiting for Wi-Fi: {0}% downloaded. Connect to Wi-Fi and wait until it finishes", "Загрузка модели ждёт Wi-Fi: скачано {0}%. Подключитесь к Wi-Fi и дождитесь окончания", ""))
@@ -2383,12 +2388,12 @@ internal object LangRuData {
         l.add(arrayOf("The {0} limit is used up (per minute). Wait a minute and try again.", "Исчерпан лимит {0} (в минуту). Подождите минуту и попробуйте ещё раз.", ""))
         l.add(arrayOf("There is no button «{0}», but there is «{1}». Press it?", "Кнопки «{0}» нет, есть «{1}». Нажать её?", ""))
         l.add(arrayOf("There is no new message from «{0}» in the notifications: a reply goes only to someone whose message is there. Nothing was sent.", "В уведомлениях нет нового сообщения от «{0}»: ответить через уведомление можно только тому, кто написал. Ничего не отправил.", ""))
-        l.add(arrayOf("There is no skill «{0}».", "Навыка «{0}» нет.", ""))
-        l.add(arrayOf("There is no such app on this phone: «{0}».", "Такого приложения на телефоне нет: «{0}».", ""))
-        l.add(arrayOf("There is nothing to keep before the typed text. Say «remember as {0} with text» to keep typing as a blank to fill in.", "До ввода текста сохранять нечего. Скажите «запомни как {0} с текстом», чтобы путь вводил текст, который вы скажете.", ""))
     }
 
     private fun templates3(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("There is no skill «{0}».", "Навыка «{0}» нет.", ""))
+        l.add(arrayOf("There is no such app on this phone: «{0}».", "Такого приложения на телефоне нет: «{0}».", ""))
+        l.add(arrayOf("There is nothing to keep before the typed text. Say «remember as {0} with text» to keep typing as a blank to fill in.", "До ввода текста сохранять нечего. Скажите «запомни как {0} с текстом», чтобы путь вводил текст, который вы скажете.", ""))
         l.add(arrayOf("There is: {0}.", "Есть: {0}.", ""))
         l.add(arrayOf("This phone has {0} GB of memory; the model is meant for {1} GB or more. It may work slowly or not start.", "У телефона {0} ГБ памяти, а модель рассчитана на {1} ГБ и больше. Модель может работать медленно или не запуститься.", ""))
         l.add(arrayOf("This phone: {0}, Android {1} (SDK {2}){3}.", "Этот телефон: {0}, Android {1} (SDK {2}){3}.", ""))
@@ -2480,6 +2485,7 @@ internal object LangRuData {
         l.add(arrayOf("that time has already passed ({0})", "это время уже прошло ({0})", ""))
         l.add(arrayOf("the alarm was set for {0}, and the request gives", "будильник поставлен на {0}, а в просьбе указано", ""))
         l.add(arrayOf("the app «{0}» is not on this phone", "приложения «{0}» нет на этом телефоне", ""))
+        l.add(arrayOf("the page that came up is not «{0}»", "открылся не «{0}»", ""))
         l.add(arrayOf("the screen after it is not the expected one ({0})", "после него экран не тот, что ожидался ({0})", ""))
         l.add(arrayOf("the timer was set for {0} s, and the request gives", "таймер поставлен на {0} с, а в просьбе указано", ""))
         l.add(arrayOf("the tool {0} reported an error.", "инструмент {0} сообщил об ошибке.", ""))
@@ -2505,13 +2511,13 @@ internal object LangRuData {
         l.add(arrayOf("{0} before an event with a location", "За {0} до события с местом", ""))
         l.add(arrayOf("{0} chars", "{0} симв.", ""))
         l.add(arrayOf("{0} did not answer in {1} s — the step was stopped. Check the internet or try later; on the free tier choose a Flash-Lite model.", "{0} не ответил за {1} с — шаг прерван. Проверьте интернет или попробуйте позже; на бесплатном тарифе выберите модель Flash-Lite.", ""))
+    }
+
+    private fun templates4(l: ArrayList<Array<String>>) {
         l.add(arrayOf("{0} did not work.", "{0} — не получилось.", ""))
         l.add(arrayOf("{0} did not work: the current volume could not be read.", "{0} — не получилось: не удалось прочитать текущую громкость.", ""))
         l.add(arrayOf("{0} draft", "Черновик: {0}", ""))
         l.add(arrayOf("{0} gave no answer in {1} s of waiting — the step was stopped. Try later or switch to \"My computer\".", "{0} не дал ответа за {1} с ожидания — шаг прерван. Попробуйте позже или переключитесь на «Мой компьютер».", ""))
-    }
-
-    private fun templates4(l: ArrayList<Array<String>>) {
         l.add(arrayOf("{0} h ago", "{0} ч назад", ""))
         l.add(arrayOf("{0} h {1} min", "{0} ч {1} мин", ""))
         l.add(arrayOf("{0} hours", "{0} ч", ""))

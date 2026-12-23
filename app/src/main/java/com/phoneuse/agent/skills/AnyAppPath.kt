@@ -59,6 +59,9 @@ internal class AnyAppPath(
         val out = r.output.trimStart()
         return when {
             out.startsWith("CANCELLED") -> failed(tr("Did not open the search: you did not confirm it.", "검색을 열지 않았어요. 확인하지 않았어요."))
+            // K90: the link was taken, but nothing came to the front: not «результаты на экране».
+            out.startsWith("OK") && nothingOpened(r.screen) ->
+                AgentEvent.Finished("", false, TaskStatus.PARTIAL, tr("Asked the phone to open the web search «$query», but no browser appeared.", "웹 검색 «$query»을(를) 열라고 했지만 브라우저가 보이지 않았어요."))
             out.startsWith("OK") -> {
                 evidence.action(tr("Search the web: $query", "웹 검색: $query"), true)
                 AgentEvent.Finished(tr("Opened the web search «$query»: the results are on the screen.", "웹 검색 «$query»을(를) 열었어요. 결과가 화면에 있어요."), true, TaskStatus.COMPLETED)
@@ -92,9 +95,24 @@ internal class AnyAppPath(
         if (chooser(screen)) {
             return AgentEvent.Finished(tr("The phone asks which map to open «${what}» with: choose one on the screen.", "어느 지도로 «${what}»을(를) 열지 휴대폰이 묻고 있어요. 화면에서 골라 주세요."), true, TaskStatus.PARTIAL)
         }
+        if (places.isEmpty()) {
+            // K90: the link was taken, but was a map opened, and did it find anything?
+            if (nothingOpened(screen)) {
+                return AgentEvent.Finished("", false, TaskStatus.PARTIAL, tr("Asked the phone to open the map with «${what}» nearby, but the map did not appear.", "근처 «${what}» 지도를 열라고 했지만 지도가 보이지 않았어요."))
+            }
+            if (screen?.fullLabels?.values?.any(SkillMatch::nothingFound) == true) {
+                return failed(tr("The map found no «${what}» nearby.", "지도에서 근처 «${what}»을(를) 찾지 못했어요."))
+            }
+        }
         if (places.isEmpty()) return AgentEvent.Finished("$opened " + tr("I could not read the list: look at the screen.", "목록은 읽지 못했어요. 화면을 봐 주세요."), true, TaskStatus.COMPLETED)
         val list = places.joinToString("; ") { "${it.name} — ${it.distance}" }
         return AgentEvent.Finished("$opened " + tr("The first: $list.", "처음 몇 곳: $list."), true, TaskStatus.COMPLETED)
+    }
+
+    /** K90: the screen after a link is still the home screen or the system's: no app took it. A screen that was not given is not judged. */
+    private fun nothingOpened(screen: CompressedScreen?): Boolean {
+        val front = (screen ?: return false).packageName
+        return front == null || front == "com.android.systemui" || PathDemo.homeScreen(front)
     }
 
     /** The system's «open with» sheet (several map apps, none chosen): the user's choice, not the code's. */

@@ -302,6 +302,8 @@ class K67AnyAppTest {
     @Test fun aWebSearchOpensItsLinkOnlyAfterTheCard() = runTest {
         val dev = FakeDeviceController(listOf(home))
         dev.apps = apps
+        // K90: the browser comes up; without it the search is not reported as opened (K90BuiltinResultsTest).
+        dev.snapshotHook = { if (dev.calls.any { it.startsWith("openUri(") }) screen("com.android.chrome", node("Погода в Софии", 300, 0)) else home }
         val gate = FakeUserGate().apply { confirmResult = false }
         val model = NoModel()
         val no = loop(dev, gate, model).say("Найди в гугле погода в Софии")

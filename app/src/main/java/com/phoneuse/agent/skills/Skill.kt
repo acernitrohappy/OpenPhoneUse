@@ -110,7 +110,15 @@ data class Expect(
     val gone: Selector? = null,
     /** K67: sound or video must be playing (the phone's media state, not the screen): «включи» checked, not assumed. */
     val playing: Boolean = false,
+    /** K90 (E1): the row just tapped opened its own page: the search is gone, and the page names what was looked for. */
+    val opened: Boolean = false,
+    /** K90: with [opened], the name must be in the page's title (a chat's header), not anywhere on it. */
+    val titled: Boolean = false,
+    /** K90: the typed search has shown something it did not show before, and not «ничего не найдено». */
+    val results: Boolean = false,
 ) {
+    val empty: Boolean get() = app.isEmpty() && has == null && gone == null && !playing && !opened && !results
+
     fun with(params: Map<String, String>): Expect = copy(app = app.map { fill(it, params) }, has = has?.with(params), gone = gone?.with(params))
 }
 
@@ -229,7 +237,7 @@ object SkillJson {
             "expect", "check" -> SkillStep.Check(expect ?: expect(o))
             else -> throw Bad("step $n: unknown \"do\": $kind (open_app, tap, type, scroll_until, expect, back)")
         }.also {
-            if (it is SkillStep.Check && it.expect.app.isEmpty() && it.expect.has == null && it.expect.gone == null && !it.expect.playing) {
+            if (it is SkillStep.Check && it.expect.empty) {
                 throw Bad("step $n: expect needs \"app\", \"has\", \"gone\" or \"playing\"")
             }
         }
@@ -240,6 +248,9 @@ object SkillJson {
         has = selector(o["has"]),
         gone = selector(o["gone"]),
         playing = bool(o, "playing") == true,
+        opened = bool(o, "opened") == true,
+        titled = bool(o, "titled") == true,
+        results = bool(o, "results") == true,
     )
 
     /** A selector from an object, or from a plain string ("Поиск|Search": any of the words). */
@@ -301,6 +312,9 @@ object SkillJson {
         e.has?.let { put("has", encode(it)) }
         e.gone?.let { put("gone", encode(it)) }
         if (e.playing) put("playing", true)
+        if (e.opened) put("opened", true)
+        if (e.titled) put("titled", true)
+        if (e.results) put("results", true)
     }
 
     fun encode(s: Selector): JsonObject = buildJsonObject {
