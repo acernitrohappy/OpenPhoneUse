@@ -98,8 +98,9 @@ class K56QuickSettingsTest {
         // As before: the model (K43, K54), the switches stay with the model and its cards.
         "Открой приложение Калькулятор" to "open:калькулятор",
         "Открой настройки" to "settings",
-        "Включи вай-фай" to "model",
-        "Выключи блютуз" to "model",
+        // K93: a switch asked for opens its page (the change stays with the user); inside a compound request, the model.
+        "Включи вай-фай" to "page:wifi",
+        "Выключи блютуз" to "page:bluetooth",
         "Открой настройки и включи wi-fi" to "model",
         "Не открывай вай-фай" to "model",
         "Открой настройки и не трогай блютуз" to "model",

@@ -1,5 +1,7 @@
 package com.phoneuse.voice.conversation
 
+import com.phoneuse.agent.skills.PathDemo
+import com.phoneuse.agent.skills.PathPhrases
 import com.phoneuse.voice.ConfirmAnswerParser
 
 /** The answer to «A task is still running: finish it first, cancel it for the new one, or add this to it?». */
@@ -33,10 +35,16 @@ object ConversationWords {
     /** A phrase longer than this is a task, never a command to the conversation. */
     const val MAX_WORDS = 6
 
+    /** GOLOS K93: «замолчи», «тихо», «остановись»: they silence the voice and stop the task wherever they are said. */
+    private val SILENCE = words(
+        "замолчи", "замолкни", "заткнись", "помолчи", "молчи", "тихо", "остановись", "останавливайся", "прекрати", "перестань", "отстань", "стой",
+        "quiet", "silence",
+    )
+
     /** Words that end the conversation when the whole phrase is made of them (with [FILLERS]). */
     private val END = words(
         // ru
-        "хватит", "стоп", "всё", "спасибо", "пока", "отбой", "достаточно", "закончили", "конец", "свободен", "закончим",
+        "хватит", "стоп", "всё", "спасибо", "пока", "отбой", "достаточно", "закончили", "конец", "свободен", "закончим", "прощай",
         // uk
         "досить", "дякую", "все", "бувай", "кінець",
         // bg
@@ -67,7 +75,7 @@ object ConversationWords {
 
     /** Words that may go with the others without changing what the phrase means. */
     private val FILLERS = words(
-        "ну", "пожалуйста", "голос", "golos", "люцирион", "лусирион", "lucirion", "войс", "voice", "на", "сегодня", "этом", "это", "ок", "окей", "ладно", "хорошо",
+        "ну", "пожалуйста", "голос", "golos", "люцирион", "луцирион", "лусирион", "lucirion", "слушай", "говорить", "читать", "болтать", "сейчас", "войс", "voice", "на", "сегодня", "этом", "это", "ок", "окей", "ладно", "хорошо",
         "большое", "тебе", "вам", "уже", "же", "всё", "все", "так", "просто", "давай",
         "ok", "okay", "you", "it", "for", "now", "that", "is", "very", "much", "please", "for", "today",
         "por", "hoy", "es", "todo", "muchas", "vale", "ya",
@@ -114,10 +122,25 @@ object ConversationWords {
     private val NEVERMIND_PAIRS = listOf(listOf("не", "надо"), listOf("never", "mind"), listOf("не", "нужно"))
 
     /** «Хватит», «спасибо, всё», «на сегодня всё», "that's all, thanks": the conversation ends. */
-    fun endsConversation(text: String?): Boolean = onlyOf(text, END)
+    fun endsConversation(text: String?): Boolean {
+        // K93: while a path is being shown («смотри и запомни»), «всё» and «хватит» end the recording, not the conversation.
+        if (text != null && PathDemo.open && PathPhrases.parse(text, recording = true) == PathPhrases.Ask.Finish) return false
+        return onlyOf(text, END + SILENCE) || goodbye(text)
+    }
+
+    /** «До свидания», «до встречи», «спокойной ночи»: two words that say one thing. */
+    private fun goodbye(text: String?): Boolean {
+        val said = ConfirmAnswerParser.tokens(text ?: return false).filter { it !in FILLERS && it !in END }
+        return said in GOODBYES
+    }
+
+    private val GOODBYES = listOf("до свидания", "до свиданья", "до встречи", "до завтра", "спокойной ночи").map { ConfirmAnswerParser.tokens(it) }
+
+    /** K93: a plain order to stop now («стоп», «замолчи», «хватит»), typed or said to a running task: never an instruction for it. */
+    fun stopsNow(text: String?): Boolean = onlyOf(text, STOP_TASK + SILENCE)
 
     /** «Стоп», «отмена», «хватит», «подожди»: the running task stops. An ending phrase stops it too. */
-    fun stopsTask(text: String?): Boolean = onlyOf(text, STOP_TASK + END)
+    fun stopsTask(text: String?): Boolean = onlyOf(text, STOP_TASK + END + SILENCE)
 
     /** The answer to the question about a new task while one runs. */
     fun choice(text: String?): NewTaskChoice {

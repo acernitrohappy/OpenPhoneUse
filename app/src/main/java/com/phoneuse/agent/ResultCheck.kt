@@ -256,7 +256,12 @@ object ResultCheck {
             }
         }.toList()
         if (each.isEmpty()) return emptySet()
-        return (each + each.sum()).toSet()
+        // K93: «1 час 20», «2 часа 30»: the number left without its unit is in the next one down.
+        val bare = ASKED_BARE.findAll(words.lowercase()).map { m ->
+            val u = if (m.groupValues[2].startsWith("ч")) 3600 else 60
+            (m.groupValues[1].ifEmpty { "1" }).toInt() * u + m.groupValues[3].toInt() * u / 60
+        }
+        return (each + each.sum() + bare).toSet()
     }
 
     /** The verdict when the code could not decide: [answer] is the model's reply to [ask], or null (no reply). */
@@ -375,6 +380,9 @@ object ResultCheck {
 
     /** "в 7 утра", "на 8 часов", "at 7 pm", "at 7 o'clock": an hour with a word that makes it a time of day. */
     private val ASKED_HOUR = Regex("""(?<![а-яёa-z])(?:в|на|к|at|for)\s+(\d{1,2})\s*(утра|вечера|дня|ночи|час(?:а|ов)?|am|pm|o['’]clock)(?![а-яёa-z])""")
+
+    /** "1 час 20", "минуту 30": the second number has no unit. */
+    private val ASKED_BARE = Regex("""(?<![\d:.а-яё])(\d{0,3})\s*(час(?:а|ов)?|минут[уы]?)\s+([1-5]?\d)(?![\d:.])(?!\s*(?:сек|мин|час))""")
 
     /** "5 минут", "90 сек", "1 час", "10 min", "3분". */
     private val ASKED_LENGTH = Regex("""(?<![\d:.])(\d{1,5})\s*(секунд[а-яё]*|сек|минут[а-яё]*|мин|час(?:а|ов)?|ч(?![а-яё])|seconds?|secs?|minutes?|mins?|hours?|h(?![a-z])|초|분|시간)""")

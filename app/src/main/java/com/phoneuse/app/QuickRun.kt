@@ -25,6 +25,8 @@ object QuickRun {
         }
         // A call goes the model's way on a build without the call tools (the dialer's screen): the computer stays in play.
         val intent = QuickIntent.parse(text) ?: return false
+        // K93: a lone «дальше» is the player's only after a pause; otherwise it is a word to the model.
+        if (intent is QuickIntent.Media && intent.bare) return com.phoneuse.agent.MediaMemory.justPaused
         return intent !is QuickIntent.Call
     }
 

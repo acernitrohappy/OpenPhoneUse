@@ -1,5 +1,7 @@
 package com.phoneuse.eyesfree
 
+import com.phoneuse.agent.intent.Spoken
+
 /**
  * GOLOS K65 «Глаза закрыты»: the spoken screen commands done without the model ([EyesFreePath]). Only whole phrases of
  * the user's own words, Russian first and a little English; anything else (a second action, a send, a name of a chat to
@@ -27,7 +29,7 @@ sealed interface EyesFreeCommand {
     /** «нажми <текст>»: the element whose label is [label]. */
     data class Press(val label: String) : EyesFreeCommand
 
-    /** «открой третий», «второй пункт»: [number] (1-based) of the list said last. */
+    /** «открой третий», «второй пункт»: [number] (1-based; [EyesFreeParser.LAST_ITEM]: the last one) of the list said last. */
     data class OpenNth(val number: Int) : EyesFreeCommand
 
     /** «назад». */
@@ -45,6 +47,9 @@ sealed interface EyesFreeCommand {
 }
 
 internal object EyesFreeParser {
+    /** «открой последний»: the last item of the list said ([EyesFreeCommand.OpenNth.number]). */
+    const val LAST_ITEM = -1
+
     private const val L = "а-яa-z0-9"
     private const val B = "(?<![$L])"
     private const val E = "(?![$L])"
@@ -53,7 +58,9 @@ internal object EyesFreeParser {
     private val TAIL = Regex("(?:[,\\s]+(?:пожалуйста|please))+$")
 
     /** The message lower-cased, «ё» as «е», without the edge punctuation and polite fillers. */
-    fun normalize(message: String): String {
+    fun normalize(message: String): String = plain(Spoken.core(message))
+
+    private fun plain(message: String): String {
         var t = message.trim().lowercase().replace('ё', 'е')
         t = t.trim { it.isWhitespace() || it in ".,!?…;:\"«»" }
         t = FILLERS.replace(t, "")
@@ -62,7 +69,8 @@ internal object EyesFreeParser {
     }
 
     private val DESCRIBE = Regex(
-        "^(?:(?:что|чего)\\s+(?:сейчас\\s+|тут\\s+|теперь\\s+)?(?:у меня\\s+)?(?:есть\\s+)?на\\s+экране(?:\\s+сейчас)?" +
+        "^(?:(?:что|чего|че|шо|чо)\\s+(?:там\\s+)?(?:сейчас\\s+|тут\\s+|теперь\\s+)?(?:у меня\\s+)?(?:есть\\s+)?на\\s+(?:экран[еи]?|икране)(?:\\s+(?:сейчас|написано|видно|есть))?" +
+            "|что\\s+(?:ты\\s+)?(?:сейчас\\s+)?видишь|что\\s+(?:тут|здесь)\\s+за\\s+кнопки|какие\\s+(?:тут|здесь|есть|на\\s+экране)\\s+(?:есть\\s+)?кнопки(?:\\s+(?:тут|здесь|есть|на\\s+экране))?" +
             "|(?:опиши|расскажи|озвучь)(?:\\s+мне)?(?:\\s+что)?\\s+(?:на\\s+)?экран(?:е)?" +
             "|что\\s+(?:тут|здесь|видно)(?:\\s+на экране)?" +
             "|что\\s+я\\s+вижу" +
@@ -72,22 +80,25 @@ internal object EyesFreeParser {
         "^(?:где\\s+я(?:\\s+сейчас)?(?:\\s+нахожусь)?|что\\s+(?:сейчас\\s+)?открыто|какое\\s+(?:сейчас\\s+)?приложение(?:\\s+открыто)?|where\\s+am\\s+i)$",
     )
     private val READ_ALL = Regex(
-        "^(?:(?:про|за)?читай|прочти)\\s+(?:мне\\s+)?(?:все|весь\\s+экран|экран(?:\\s+целиком)?|все\\s+на\\s+экране|с\\s+начала|сначала)$|^read\\s+(?:it\\s+)?all$",
+        "^(?:(?:про|за)?читай|прочти)\\s+(?:мне\\s+)?(?:все|весь\\s+экран|экран(?:\\s+целиком)?|все\\s+на\\s+экране|с\\s+начала|сначала|(?:мне\\s+)?вслух|все\\s+(?:что\\s+)?(?:тут\\s+|здесь\\s+|там\\s+)?(?:написано|есть|вслух)(?:\\s+на\\s+экране)?|что\\s+(?:тут|здесь|там)\\s+написано)$|^read\\s+(?:it\\s+)?all$",
     )
     private val READ_MORE = Regex(
         "^(?:(?:про|за)?читай|прочти)\\s+(?:дальше|еще|следующие|следующее)$|^(?:продолжи|продолжай)\\s+читать$|^read\\s+more$",
     )
     private val MORE_BARE = Regex("^(?:дальше|еще|продолжай|следующие|следующее|continue|next)$")
     private val SCROLL = Regex(
-        "^(?:листай|пролистай|полистай|прокрути|прокрутить|листать|скролль|scroll)(?:\\s+(?:экран|страницу|список))?(?:\\s+(вниз|вверх|дальше|назад|обратно|наверх|down|up))?$",
+        "^(?:листай|листни|пролистай|пролистни|перелистни|полистай|крути|прокрути|прокрутить|листать|скролль|scroll)(?:\\s+(?:экран|страницу|список))?(?:\\s+(вниз|вверх|дальше|назад|обратно|наверх|ниже|выше|down|up))?$",
     )
+
+    /** K93: «вниз», «вверх», «ниже» alone. */
+    private val SCROLL_BARE = Regex("^(?:экран\\s+)?(вниз|вверх|ниже|выше|наверх)(?:\\s+(вниз|вверх))?$")
     private val NTH = Regex(
-        "^(?:открой|выбери|нажми|зайди\\s+в|open|tap)(?:\\s+на)?(?:\\s+(?:пункт|номер|элемент|строку|строчку|чат))?\\s+(\\S+)(?:\\s+(?:пункт|элемент|чат|строку|строчку|по\\s+счету|item))?$" +
+        "^(?:открой|прочитай|выбери|нажми|зайди\\s+в|open|tap)(?:\\s+на)?(?:\\s+(?:пункт|номер|элемент|строку|строчку|чат|сообщение)){0,2}\\s+(\\S+)(?:\\s+(?:пункт|элемент|чат|строку|строчку|сообщение|письмо|ссылку|результат|видео|сверху|по\\s+(?:счету|списку)|в\\s+списке|item)){0,2}$" +
             "|^(?:пункт|номер)\\s+(\\S+)$",
     )
-    private val PRESS = Regex("^(?:нажми|тапни|кликни|ткни|коснись|tap|press)(?:\\s+(?:на|по|on))?(?:\\s+(?:кнопку|кнопке|button|ссылку|вкладку))?\\s+(.+)$")
-    private val BACK = Regex("^(?:назад|вернись(?:\\s+назад)?|шаг\\s+назад|go\\s+back|back)$")
-    private val HOME = Regex("^(?:домой|иди\\s+домой|на\\s+главный\\s+экран|на\\s+рабочий\\s+стол|главный\\s+экран|go\\s+home|home\\s+screen)$")
+    private val PRESS = Regex("^(?:нажми|тапни|кликни|ткни|коснись|жми|tap|press)(?:\\s+пожалуйста)?(?:\\s+(?:на|по|в|on))?(?:\\s+(?:кнопку|кнопке|button|ссылку|вкладку))?\\s+(.+)$")
+    private val BACK = Regex("^(?:назад|вернись(?:\\s+(?:назад|обратно))?|верни(?:сь)?\\s+назад|обратно|шаг\\s+назад|go\\s+back|back)$")
+    private val HOME = Regex("^(?:домой|сверни(?:\\s+(?:все|приложение|это|окно))?|(?:выйди|вернись|перейди)\\s+(?:домой|на\\s+(?:главный|рабочий)(?:\\s+(?:экран|стол))?|на\\s+главную)|на\\s+главную|иди\\s+домой|на\\s+главный\\s+экран|на\\s+рабочий\\s+стол|главный\\s+экран|go\\s+home|home\\s+screen)$")
     private val PHOTO = Regex(
         "^(?:что\\s+(?:на|это\\s+за)\\s+(?:этом\\s+|этой\\s+)?(?:фото|фотографии|фотке|картинке|изображении|снимке|картинка|фотография)" +
             "|опиши\\s+(?:это\\s+)?(?:фото|фотографию|картинку|изображение|снимок)" +
@@ -98,6 +109,9 @@ internal object EyesFreeParser {
         "перв" to 1, "втор" to 2, "трет" to 3, "четверт" to 4, "пят" to 5, "шест" to 6, "седьм" to 7, "восьм" to 8,
         "девят" to 9, "десят" to 10, "first" to 1, "second" to 2, "third" to 3, "fourth" to 4, "fifth" to 5,
     )
+    /** K93: «открой последний». */
+    private val LAST = Regex("^последн(?:ий|юю|ее|яя|ем)$")
+
     /** The endings of an ordinal after its stem: «третий», «третью», «второй», «первую», «пятое» (not «вторник»). */
     private val ORDINAL_END = Regex("ий|ой|ый|ая|ую|ое|ья|ью|ье|ого|ей|ым")
     private val CARDINALS = mapOf(
@@ -108,6 +122,7 @@ internal object EyesFreeParser {
     /** «третий», «3», «3-й», «третью», «три»: the number, or null when [word] is not one. */
     fun number(word: String): Int? {
         val w = word.trim().removeSuffix(".")
+        if (LAST.matches(w)) return LAST_ITEM
         Regex("^(\\d{1,2})(?:-?(?:й|я|е|ю|ой|ий|ый|ую|st|nd|rd|th))?$").find(w)?.let { return it.groupValues[1].toInt().takeIf { n -> n in 1..99 } }
         CARDINALS[w]?.let { return it }
         // An ordinal: the stem and a short ending («третий», «третью», «пятый», «первое»).
@@ -124,17 +139,21 @@ internal object EyesFreeParser {
         if (READ_ALL.matches(t)) return EyesFreeCommand.ReadAll
         if (READ_MORE.matches(t)) return EyesFreeCommand.ReadMore()
         if (MORE_BARE.matches(t)) return EyesFreeCommand.ReadMore(bare = true)
+        SCROLL_BARE.matchEntire(t)?.let { return EyesFreeCommand.Scroll(down = it.groupValues[1] in setOf("вниз", "ниже")) }
         SCROLL.find(t)?.let { m ->
             val dir = m.groupValues[1]
-            return EyesFreeCommand.Scroll(down = dir !in setOf("вверх", "назад", "обратно", "наверх", "up"))
+            return EyesFreeCommand.Scroll(down = dir !in setOf("вверх", "назад", "обратно", "наверх", "выше", "up"))
         }
         if (BACK.matches(t)) return EyesFreeCommand.Back
         if (HOME.matches(t)) return EyesFreeCommand.Home
         NTH.find(t)?.let { m ->
             val word = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            // «прочитай последнее сообщение» is about the messages, not the list on the screen.
+            if (t.startsWith("прочитай") && ("сообщени" in t || "письм" in t || !t.contains(Regex("пункт|элемент|строк")))) return@let
             number(word)?.let { return EyesFreeCommand.OpenNth(it) }
         }
-        PRESS.find(t)?.let { m ->
+        // K93: only the start is cleaned here: the end is the button's own words.
+        PRESS.find(TAIL.replace(plain(Spoken.lead(message)), ""))?.let { m ->
             val label = m.groupValues[1].trim().trim('"', '«', '»', '\'')
             // «нажми и …», a send or a payment in the words: a second action or a risky one stays with the model.
             if (label.isEmpty() || SECOND.containsMatchIn(label)) return null

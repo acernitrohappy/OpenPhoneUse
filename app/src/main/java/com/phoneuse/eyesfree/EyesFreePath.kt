@@ -190,7 +190,8 @@ internal class EyesFreePath(
         return tap(screen, index, screen.fullLabels[index].orEmpty().ifBlank { label })
     }
 
-    private suspend fun FlowCollector<AgentEvent>.openNth(number: Int): AgentEvent.Finished {
+    private suspend fun FlowCollector<AgentEvent>.openNth(said: Int): AgentEvent.Finished {
+        val number = if (said == EyesFreeParser.LAST_ITEM) EyesFreeMemory.count().coerceAtLeast(1) else said
         val item = EyesFreeMemory.item(number)
         if (item == null) {
             return failed(

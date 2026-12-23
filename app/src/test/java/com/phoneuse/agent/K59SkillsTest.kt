@@ -345,7 +345,7 @@ class K59SkillsTest {
         val file = File(dir, "skills.json")
         val book = SkillBook(SkillStore(file))
         val model = K59Model(listOf(call("p1", RunPlan.NAME, goodPlan), finish("f1")))
-        loop(youtube(), FakeUserGate(), model, book).run(emptyList(), "Включи на ютубе котиков", observeFirst = false).toList()
+        loop(youtube(), FakeUserGate(), model, book).run(emptyList(), "Устрой мне на ютубе показ котиков", observeFirst = false).toList()
         assertFalse(file.exists())
 
         val none = K59Model(emptyList())

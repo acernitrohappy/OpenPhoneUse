@@ -49,6 +49,9 @@ object EyesFreeMemory {
         return numbered.getOrNull(number - 1)?.let { it to numberedApp }
     }
 
+    /** How many items the list said last has. */
+    @Synchronized fun count(): Int = numbered.size
+
     @Synchronized fun hasList(): Boolean = numbered.isNotEmpty()
 
     /** A «прочитай всё» is going on (read recently, not reset): a bare «дальше» then means «читай дальше». */

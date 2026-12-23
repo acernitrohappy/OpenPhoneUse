@@ -167,6 +167,8 @@ class K43QuickCommandsTest {
         QuickIntent.AboutPhone -> "about"
         is QuickIntent.SettingsPage -> "page:${i.page.name.lowercase()}"
         is QuickIntent.PhoneStatus -> "status:${i.fact.name.lowercase()}"
+        // K93's own ones are in K93PhrasesTest.
+        else -> "k93:$i"
     }
 
     private val table = listOf(
@@ -215,7 +217,7 @@ class K43QuickCommandsTest {
         "не ставь будильник" to "model",
         "Удали будильник" to "model",
         "Выключи будильник" to "model",
-        "Какой будильник стоит?" to "model",
+        "Какой будильник стоит?" to "k93:NextAlarm" /* K93: told by next_alarm */,
         "Поставь будильник" to "model",
         "Будильник по будням в 7" to "model",
         "Слушай, разбуди меня завтра в семь… а, нет, давай лучше в восемь." to "model",
@@ -255,7 +257,7 @@ class K43QuickCommandsTest {
         "Напиши маме" to "model",
         "Вызови такси до аэропорта через Яндекс Го." to "model",
         "Позвони ей" to "model",
-        "Перезвони" to "model",
+        "Перезвони" to "k93:Redial(dialled=false)" /* K93: the last call, on its CALL card */,
         "Включи фонарик" to "light:on",
         "Выключи фонарик" to "light:off",
         "Громкость на 50%" to "volume:50",

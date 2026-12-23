@@ -54,6 +54,13 @@ object FuzzyIntent {
         Kind.STORAGE_LEVEL, Kind.BATTERY_LEVEL, Kind.RAM_LEVEL,
     )
 
+    /** Kinds that only say something. */
+    private val TELLS = setOf(Kind.READ_MESSAGES, Kind.TIME, Kind.DATE, Kind.SCREEN, Kind.READ_SCREEN, Kind.STORAGE_LEVEL, Kind.BATTERY_LEVEL, Kind.RAM_LEVEL)
+
+    /** Kinds of a few fixed words, asked about only when every word fits. */
+    private val EXACT = setOf(Kind.TIME, Kind.DATE, Kind.LOUDER, Kind.QUIETER, Kind.BACK, Kind.HOME)
+    private const val EXACT_SCORE = 0.8
+
     // ---- the words of the examples -------------------------------------------------------------------------------------
 
     private const val FIND = "найди|найти|поищи|поищите|ищи|найдите|отыщи|поиск|искать|покажи:0.95|посмотри:0.9"
@@ -169,6 +176,11 @@ object FuzzyIntent {
         val m = best ?: return null
         if (m.score < MEDIUM) return null
         val kind = m.template.kind
+        // K93: a story or a question is not a command («таймер уже сработал»); these kinds only tell, so they may be asked so.
+        if (kind !in TELLS && Spoken.told(words)) return null
+        // «время обедать», «сделай погромче телевизор»: a word left over is about something else; asking would only annoy.
+        if (kind in EXACT && m.score < EXACT_SCORE) return null
+        if ((kind == Kind.TIMER || kind == Kind.ALARM) && !ClockWords.asked(message)) return null
         // «позвони» with no one named: a question, nothing is looked up or called.
         if (kind == Kind.CALL_WHO) return if (m.score >= HIGH) Guess(kind, "", Level.HIGH, m.score, ASK_WHO) else null
         val phrase = canonical(m) ?: return null

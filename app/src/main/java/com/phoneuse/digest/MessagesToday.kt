@@ -309,6 +309,21 @@ object MessagesToday {
         return lines.joinToString("\n")
     }
 
+    /** GOLOS K93: the last messages of the person said as [who] ([messages], oldest first), with their texts. */
+    fun speakFrom(who: String, messages: List<JournalMessage>, now: ZonedDateTime, accessOn: Boolean): String {
+        if (messages.isEmpty()) {
+            val none = tr("No messages from «$who» today.", "오늘 «$who»의 메시지는 없어요.")
+            return if (accessOn) none else none + "\n" + NO_ACCESS
+        }
+        val n = messages.size
+        val lines = arrayListOf(tr("Messages from «$who» today: $n.", "오늘 «$who»의 메시지: ${n}개."))
+        for (m in messages.takeLast(MAX_FROM)) lines += "• ${sender(m).take(40)}, ${m.appLabel}, ${DailyDigest.clock(m.at, now)}: ${m.text.take(MAX_FROM_CHARS)}"
+        return lines.joinToString("\n")
+    }
+
+    private const val MAX_FROM = 5
+    private const val MAX_FROM_CHARS = 300
+
     private fun chatLine(c: ChatSummary, now: ZonedDateTime): String {
         val kind = when {
             c.channel -> tr(" (channel)", " (채널)")

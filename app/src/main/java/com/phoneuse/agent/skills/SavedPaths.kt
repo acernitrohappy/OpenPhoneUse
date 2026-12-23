@@ -30,6 +30,9 @@ internal class SavedPaths(
     /** A model can take the task when a path breaks (false: none is set up, K85/K86). */
     private val modelReady: Boolean = true,
 ) {
+    /** «открывать домофон»: an action's name. */
+    private val INFINITIVE = Regex("^[а-яё]+(?:ть|ти|чь|ться|тись)(?![а-яё])", RegexOption.IGNORE_CASE)
+
     /** For the model when a saved path broke on the way (null: none did): what was done and where it stopped. */
     var handoff: String? = null
         private set
@@ -163,7 +166,8 @@ internal class SavedPaths(
             r.skill?.let { withoutBanks(it, labels, r.banks.toMutableList()) }
                 ?: return failed(tr("I did not record any steps. Say «watch and learn» and show me again.", "기록한 단계가 없어요. «보고 배워»라고 말하고 다시 보여 주세요."))
         } else {
-            book.lastPlan ?: return null
+            // K93: «запомни, как открывать домофон» with nothing shown yet: the owner means to show it now.
+            book.lastPlan ?: return if (INFINITIVE.containsMatchIn(ask.title)) teach(PathPhrases.Ask.Teach(ask.title, ask.withText)) else null
         }
         // K59: the model's whole plan is kept as it is, as «запомни как навык …» keeps it.
         return keep(skill, ask.title, ask.withText || !recorded)

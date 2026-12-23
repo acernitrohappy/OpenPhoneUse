@@ -1,5 +1,9 @@
 package com.phoneuse.digest
 
+import com.phoneuse.agent.QuickParser
+import com.phoneuse.agent.intent.Spoken
+import com.phoneuse.agent.skills.KinNames
+import com.phoneuse.agent.skills.SkillMatch
 import java.time.ZonedDateTime
 
 /**
@@ -9,10 +13,18 @@ import java.time.ZonedDateTime
  * QuickPath (K56 works there); the runner asks once, before the model ([JournalQuickRun.reply]).
  */
 object JournalQuick {
-    enum class Kind { WHO, APP, COUNT }
+    enum class Kind {
+        WHO, APP, COUNT,
 
-    /** [app]: a [JournalApps.FILTERS] key, or null for every app. */
-    data class Ask(val kind: Kind, val app: String? = null)
+        /** GOLOS K93: «что пишет мама», «прочитай сообщения от Маши»: that person's messages ([Ask.who]). */
+        FROM,
+
+        /** GOLOS K93: «прочитай уведомления»: the notifications in the shade ([NoticesQuick]). */
+        NOTICES,
+    }
+
+    /** [app]: a [JournalApps.FILTERS] key, or null for every app. [who]: a person's name as said ([Kind.FROM]). */
+    data class Ask(val kind: Kind, val app: String? = null, val who: String? = null)
 
     private const val WHATSAPP = "ватсап[а-я]*|вацап[а-я]*|вотсап[а-я]*|вотсапп[а-я]*|ватсапп[а-я]*|whatsapp|what's\\s+app|watsap"
     private const val TELEGRAM = "телеграм[а-я]*|телеграмм[а-я]*|телег[аеиу]|тг|telegram"
@@ -27,12 +39,12 @@ object JournalQuick {
     private fun re(p: String) = Regex(p, RegexOption.IGNORE_CASE)
 
     private val WHO = re(
-        "^(?:а\\s+)?кто\\s+(?:мне\\s+)?(?:сегодня\\s+)?(?:написал[аи]?|писал[аи]?|пишет|звонил[аи]?\\s+и\\s+писал[аи]?)(?:\\s+мне)?$TODAY$IN_APP$TODAY$|" +
+        "^(?:а\\s+)?(?:мне\\s+)?(?:кто|кто-нибудь|кто-то)\\s+(?:там\\s+)?(?:мне\\s+)?(?:сегодня\\s+)?(?:написал[аи]?|писал[аи]?|пишет|звонил[аи]?\\s+и\\s+писал[аи]?)(?:\\s+мне)?$TODAY$IN_APP$TODAY$|" +
             "^who\\s+(?:has\\s+)?(?:texted|wrote|written|messaged)(?:\\s+(?:to\\s+)?me)?$TODAY$IN_APP$TODAY$",
     )
 
     private val IN = re(
-        "^(?:а\\s+)?что\\s+(?:там\\s+|нового\\s+|пришло\\s+|у\\s+меня\\s+|мне\\s+)?(?:пишут\\s+|написали\\s+|нового\\s+)?(?:в|во|на|по)\\s+(?:$APP)$TODAY$|" +
+        "^(?:а\\s+)?что\\s+(?:там\\s+|нового\\s+|пришло\\s+|у\\s+меня\\s+|мне\\s+)?(?:пишут\\s+|написали\\s+|нового\\s+)?(?:в|во|на|по)\\s+(?:$APP)(?:\\s+(?:нового|пишут|пришло|есть))?$TODAY$|" +
             "^(?:what's|what\\s+is)\\s+(?:new\\s+)?(?:in|on)\\s+(?:$APP)$TODAY$",
     )
 
@@ -41,10 +53,33 @@ object JournalQuick {
             "^how\\s+many\\s+(?:new\\s+)?messages(?:\\s+(?:did\\s+i\\s+get|do\\s+i\\s+have))?$TODAY$IN_APP$TODAY$",
     )
 
+    private const val NAME = "([а-яa-z][а-яa-z'-]*(?:\\s+[а-яa-z][а-яa-z'-]*){0,2}?)"
+
+    /** K93: «сообщения от мамы», «что пишет мама»: whose messages. */
+    private val FROM = listOf(
+        re(
+            "^(?:(?:прочитай|прочти|зачитай|почитай|читай|озвучь|покажи|есть(?:\\s+ли)?|какие)\\s+)?(?:мне\\s+)?(?:последн[а-я]*\\s+|нов[а-я]*\\s+|все\\s+)*" +
+                "(?:сообщени[а-я]*|смс|письм[оа]|что-нибудь)\\s+от\\s+$NAME$TODAY$",
+        ),
+        re("^что\\s+(?:там\\s+)?(?:мне\\s+)?(?:сегодня\\s+)?(?:пишет|написал[а]?|прислал[а]?|пишут|написали)\\s+(?:мне\\s+)?$NAME$TODAY$"),
+        re("^что\\s+(?:там\\s+)?$NAME\\s+(?:мне\\s+)?(?:пишет|написал[а]?|прислал[а]?)$TODAY$"),
+        re("^(?:прочитай|прочти)\\s+что\\s+(?:мне\\s+)?(?:пишет|написал[а]?|прислал[а]?)\\s+(?:мне\\s+)?$NAME$TODAY$"),
+    )
+    private val NOT_NAMES = re("(?<![а-яa-z])(?:в|во|на|из|по|от|и|или|мне|там|кто|что|нового|новое|сегодня|вчера|ты|он|она|они|не|$APP)(?![а-яa-z])")
+
+    private val NOTICES = re(
+        "^(?:(?:прочитай|прочти|зачитай|почитай|читай|озвучь|покажи|какие|есть(?:\\s+ли)?|что\\s+(?:там\\s+)?(?:в|за))\\s+)?(?:мне\\s+)?(?:(?:у\\s+меня|там|есть|все|мои|последние|новые)\\s+)*" +
+            "уведомлени(?:я|ях|й)(?:\\s+(?:у\\s+меня|есть|пришли|там))*$|^(?:read\\s+)?(?:my\\s+)?notifications$",
+    )
+
     /** The question [text] asks of the journal, or null for anything else. */
     fun parse(text: String): Ask? {
-        val t = text.trim().lowercase().replace('ё', 'е').trimEnd('?', '!', '.', ',', '…', ' ').replace(Regex("\\s+"), " ")
+        val t = Spoken.core(text).lowercase().replace('ё', 'е').trimEnd('?', '!', '.', ',', '…', ' ').replace(Regex("\\s+"), " ")
         if (t.isEmpty() || t.length > MAX_LENGTH) return null
+        if (NOTICES.matches(t)) return Ask(Kind.NOTICES)
+        FROM.firstNotNullOfOrNull { it.matchEntire(t) }?.groupValues?.get(1)?.trim()?.let { who ->
+            return if (NOT_NAMES.containsMatchIn(who)) null else Ask(Kind.FROM, who = who)
+        }
         val kind = when {
             COUNT.matches(t) -> Kind.COUNT
             WHO.matches(t) -> Kind.WHO
@@ -71,10 +106,37 @@ object JournalQuick {
     suspend fun answer(ask: Ask, source: JournalSource, now: ZonedDateTime): String {
         val window = DailyDigest.window("today", now)
         val heads = source.heads(window.from, window.to).filter { JournalApps.matches(ask.app, it.packageName) }
+        if (ask.kind == Kind.FROM) {
+            val who = ask.who.orEmpty()
+            val opened = source.open(MessagesToday.toOpen(heads, perChat = QUICK_OPEN, budget = QUICK_OPEN, from = who))
+            val own = opened.filter { m -> !m.fromOwner && isFrom(who, m.from.ifBlank { m.chat }) || !m.group && isFrom(who, m.chat) && !m.fromOwner }
+            return MessagesToday.speakFrom(who, own.sortedBy { it.at }, now, source.accessEnabled())
+        }
         val opened = if (ask.kind == Kind.COUNT) emptyList() else source.open(MessagesToday.toOpen(heads, perChat = 1, budget = QUICK_OPEN))
         return MessagesToday.speak(ask, MessagesToday.build(heads, opened, lastPerChat = 1), now, source.accessEnabled())
     }
 
+    /** Whether [name] (a sender in the journal) is the person said as [who], in any case («от Маши», «Ивана», «мамы»). */
+    fun isFrom(who: String, name: String): Boolean =
+        (QuickParser.nameForms(who) + genitive(who) + KinNames.alternates(who)).distinct().any { SkillMatch.words(it, listOf(name)) >= NAME_FIT }
+
+    /** «от Ивана» → «Иван», «от Маши» → «Маша», «от Сергея» → «Сергей». */
+    private fun genitive(who: String): List<String> {
+        val forms = who.split(' ').map { w ->
+            val stem = w.dropLast(1)
+            when {
+                w.length < 3 -> listOf(w)
+                w.endsWith("ы") -> listOf(stem + "а")
+                w.endsWith("и") -> listOf(stem + "а", stem + "я", stem + "ь")
+                w.endsWith("а") -> listOf(stem, w)
+                w.endsWith("я") -> listOf(stem + "й", stem + "ь", w)
+                else -> listOf(w)
+            }
+        }
+        return (0 until forms.maxOf { it.size }).map { k -> forms.joinToString(" ") { it.getOrElse(k) { _ -> it.first() } } }
+    }
+
+    private const val NAME_FIT = 40
     private const val MAX_LENGTH = 80
     const val QUICK_OPEN = 40
 }

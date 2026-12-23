@@ -2,6 +2,7 @@ package com.phoneuse.agent.skills
 
 import com.phoneuse.agent.intent.Aligner
 import com.phoneuse.agent.intent.Fuzzy
+import com.phoneuse.agent.intent.Spoken
 import com.phoneuse.i18n.tr
 import com.phoneuse.privacy.SecretScreen
 import com.phoneuse.risk.BankAppPolicy
@@ -591,24 +592,27 @@ object PathPhrases {
 
     private val TEACH = listOf(
         Regex("^(?:смотри|посмотри|следи)\\s+и\\s+(?:запоминай|запомни|учись)(?:\\s+как\\s+(.+?))?($TEXT_TAIL)?$", O),
+        // K93: «запомни путь», «запомни как я это делаю».
+        Regex("^запомни\\s+(?:этот\\s+|мой\\s+)?путь()()$|^запомни\\s*,?\\s+как\\s+(?:я\\s+)?(?:это\\s+)?(?:делаю|делать|делается)(?:\\s+это)?()()$", O),
         Regex("^(?:запиши|записывай|начни\\s+записывать|начни\\s+запись)\\s+(?:мой\\s+)?(?:путь|маршрут\\s+по\\s+телефону)(?:\\s+(?:как\\s+)?(.+?))?($TEXT_TAIL)?$", O),
         Regex("^(?:научись|учись)(?:\\s+(?:как\\s+)?(.+?))?($TEXT_TAIL)?$", O),
         Regex("^(?:watch\\s+and\\s+learn|record\\s+(?:a\\s+|the\\s+|my\\s+)?path|learn\\s+this)(?:\\s+as\\s+(.+?))?($TEXT_TAIL)?$", O),
     )
     private val FINISH = Regex(
-        "^(?:готово|все|всё|я\\s+все|я\\s+всё|стоп|стоп\\s+запись|останови\\s+запись|закончи\\s+запись|конец\\s+записи|закончил|закончила|хватит|" +
+        "^(?:готово|(?:все|всё|ну|вот)\\s+готово|все|всё|(?:ну|вот)\\s+(?:и\\s+)?(?:все|всё)|я\\s+(?:все\\s+|всё\\s+)?(?:закончил|закончила|сделал|сделала|показал|показала)|я\\s+все|я\\s+всё|стоп|стоп\\s+запись|останови\\s+запись|закончи\\s+запись|конец\\s+записи|закончил|закончила|хватит|" +
             "done|stop|stop\\s+recording|finished|that'?s\\s+it)$",
         O,
     )
     private val SAVE = listOf(
-        Regex("^(?:запомни|сохрани)(?:\\s+(?:это|этот\\s+путь|путь|так))?\\s+как\\s+(.+?)($TEXT_TAIL)?$", O),
+        Regex("^(?:запомни|сохрани)(?:\\s+(?:это|этот\\s+путь|путь|так))?\\s*,?\\s+как\\s+(.+?)($TEXT_TAIL)?$", O),
         Regex("^(?:сохрани|запомни)\\s+путь\\s+(.+?)($TEXT_TAIL)?$", O),
         Regex("^(?:remember|save)(?:\\s+(?:this|it|this\\s+path|the\\s+path))?\\s+as\\s+(.+?)($TEXT_TAIL)?$", O),
     )
     private val LIST = listOf(
         Regex("^какие\\s+(?:у\\s+тебя\\s+)?(?:есть\\s+)?пути(?:\\s+ты\\s+знаешь)?$", O),
         Regex("^какие\\s+пути\\s+(?:ты\\s+)?(?:знаешь|помнишь)$", O),
-        Regex("^(?:мои|покажи|покажи\\s+мои|все|список)\\s+(?:пути|путей|маршруты)$", O),
+        Regex("^(?:мои|покажи|покажи\\s+мои|все|список|(?:покажи|прочитай|назови)\\s+список|(?:перечисли|назови)(?:\\s+(?:мои|все))?)\\s+(?:пути|путей|маршруты)$", O),
+        Regex("^какие\\s+пути\\s+(?:(?:ты|я)\\s+)?(?:запомнил|запомнила|записал|записала|сохранил|сохранила|сохранены|есть)$|^что\\s+ты\\s+(?:запомнил|запомнила)$", O),
         Regex("^(?:what|which)\\s+paths\\s+do\\s+you\\s+know$|^(?:my|list|show)\\s+(?:my\\s+)?paths$", O),
     )
     private val FORGET = listOf(
@@ -622,7 +626,10 @@ object PathPhrases {
     private val NO = setOf("нет", "не", "не надо", "неа", "нет не надо", "отмена", "не нужно", "no", "nope", "cancel")
 
     private fun clean(message: String): String =
-        message.trim().replace(Regex("[«»\"“”„]"), "").replace(Regex("\\s+"), " ").trimEnd('.', '!', '?', ' ')
+        Spoken.core(message).replace(Regex("[«»\"“”„]"), "").replace(Regex("\\s+"), " ").trimEnd('.', '!', '?', ' ')
+
+    /** K93: «научись говорить быстрее» asks about the helper itself: not a path. */
+    private val NOT_A_PATH = Regex("^(?:не\\s|говорить|читать|слушать|слышать|понимать|отвечать|разговаривать|молчать|быть|думать|работать|меня\\s)", O)
 
     private fun title(raw: String?): String? = raw?.trim()?.trimEnd('.', '!', '?', ',')?.takeIf { it.length in 1..60 }
 
@@ -641,6 +648,7 @@ object PathPhrases {
         if (recording && FINISH.matches(t)) return Ask.Finish
         TEACH.firstNotNullOfOrNull { it.find(t) }?.let { m ->
             val name = title(m.groupValues[1].takeIf { it.isNotBlank() })
+            if (name != null && NOT_A_PATH.containsMatchIn(name)) return null
             return Ask.Teach(name, m.groupValues[2].isNotBlank())
         }
         SAVE.firstNotNullOfOrNull { it.find(t) }?.let { m ->
@@ -677,23 +685,35 @@ object PathMatch {
 
     /** The best saved path for [message], or null. */
     fun best(message: String, saved: List<Skill>): Match? {
-        val said = words(message)
+        val said = words(Spoken.core(message))
         if (said.isEmpty()) return null
         var best: Match? = null
         for (skill in saved) {
             val own = words(skill.title)
             if (own.isEmpty()) continue
+            // K93: a refusal, a story or a question about the path («не отметь», «отметил», «надо ли отметить») never runs it.
+            if (said != own && stray(said, own)) continue
             val m = when {
                 said == own -> Match(skill, 1.0, null)
                 // «<путь> <текст>»: the words after the phrase are the text of its typed step.
                 PathBuild.TEXT in skill.params && said.size > own.size && said.subList(0, own.size) == own ->
-                    Match(skill, 1.0, tail(message, own.size))
+                    Match(skill, 1.0, tail(Spoken.lead(message), own.size))
                 else -> score(said, own).takeIf { it >= ASK }?.let { Match(skill, it, null) }
             } ?: continue
             if (best == null || m.score > best.score) best = m
         }
         return best
     }
+
+    /** K93: words of [said] (not of the path's own phrase) that make it anything but the request to do it now. */
+    private fun stray(said: List<String>, own: List<String>): Boolean {
+        val typed = own.size < said.size && said.subList(0, own.size) == own
+        val rest = if (typed) emptyList() else said.filter { it !in own }
+        return rest.any { it in STRAY || Spoken.past(it) } || typed && said[own.size] in LATER
+    }
+
+    private val LATER = setOf("завтра", "вчера", "потом", "позже", "послезавтра", "нельзя", "нет")
+    private val STRAY = LATER + setOf("не", "ли", "почему", "зачем", "уже", "когда", "никогда", "отмена", "стоп", "don't", "not", "never")
 
     /** The words of [message] after the first [n] (as said, punctuation aside). */
     private fun tail(message: String, n: Int): String? {
