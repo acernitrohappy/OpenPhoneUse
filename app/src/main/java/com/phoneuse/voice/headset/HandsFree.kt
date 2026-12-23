@@ -17,8 +17,42 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-/** What the headset button and a lost focus can do to an open microphone. */
-class ListenHandle(val stop: () -> Unit, val cancel: () -> Unit)
+/** GOLOS K91: why an open microphone is closed from outside. */
+enum class MicLoss {
+    /** A call or another app took the sound. */
+    TAKEN,
+
+    /** GOLOS itself is about to speak: the microphone must not hear it (V5). */
+    OWN_SPEECH,
+}
+
+/** What the headset button, a lost focus and the app's own speech can do to an open microphone. */
+class ListenHandle(val stop: () -> Unit, val close: (MicLoss) -> Unit)
+
+/**
+ * GOLOS K91 (V5): the open microphones beside [focus]: any speech of GOLOS's own closes them first, so a question or an
+ * answer is never heard as the user's words. Pure; [HandsFree] carries the focus actions out.
+ */
+class OpenMicrophones(val focus: FocusMachine = FocusMachine()) {
+    /** By owner (one per VoiceRecognizer). */
+    private val open = LinkedHashMap<Any, ListenHandle>()
+
+    fun listening(owner: Any, on: Boolean, handle: ListenHandle): List<FocusAction> {
+        if (on) open[owner] = handle else open.remove(owner)
+        return focus.listen(open.isNotEmpty())
+    }
+
+    /** GOLOS's own speech starts ([on]) or is over. */
+    fun speech(on: Boolean): List<FocusAction> {
+        if (on) closeAll(MicLoss.OWN_SPEECH)
+        return focus.answer(on)
+    }
+
+    /** Ends every phrase, keeping what was heard. */
+    fun stopAll() = open.values.toList().forEach { runCatching { it.stop() } }
+
+    fun closeAll(loss: MicLoss) = open.values.toList().forEach { runCatching { it.close(loss) } }
+}
 
 /**
  * GOLOS K66: the voice conversation ([com.phoneuse.assist.ConversationLoop]) while one is on. It keeps GOLOS's media
@@ -42,6 +76,7 @@ fun interface HeadsetVoiceHost {
  * - audio focus: an answer read aloud ([ReadAloud.speaking]) holds AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK (music lowered),
  *   an open microphone ([listening], from [com.phoneuse.voice.VoiceRecognizer]) AUDIOFOCUS_GAIN_TRANSIENT (music
  *   paused); both are given back when done, and the music comes back by itself;
+ * - its own speech (an answer, a question) closes an open microphone first ([OpenMicrophones], K91);
  * - barge-in: opening the microphone (the mic button, the headset button) while an answer is heard stops it;
  * - the headset button: a MediaSession that is active only while GOLOS answers, listens, shows the hands-free window
  *   or holds a conversation (K66, [ConversationButton]) ([HeadsetButton]): a press stops the answer, ends the phrase,
@@ -51,7 +86,8 @@ fun interface HeadsetVoiceHost {
 object HandsFree {
     private const val TAG = "HandsFree"
 
-    private val machine = FocusMachine()
+    private val microphones = OpenMicrophones()
+    private val machine: FocusMachine get() = microphones.focus
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -61,8 +97,6 @@ object HandsFree {
     private var request: AudioFocusRequest? = null
     private var session: MediaSession? = null
 
-    /** Open microphones, by owner (one per VoiceRecognizer). */
-    private val listeners = LinkedHashMap<Any, ListenHandle>()
     private var host: HeadsetVoiceHost? = null
     private var conversation: ConversationButton? = null
 
@@ -76,13 +110,12 @@ object HandsFree {
             audio = c.getSystemService(AudioManager::class.java)
             app = c
         }
-        scope.launch { ReadAloud.speaking.collect { onMain { apply(machine.answer(it)) } } }
+        scope.launch { ReadAloud.speaking.collect { onMain { apply(microphones.speech(it)) } } }
     }
 
     /** A recognizer's microphone opened or closed. */
     fun listening(owner: Any, on: Boolean, handle: ListenHandle) = onMain {
-        if (on) listeners[owner] = handle else listeners.remove(owner)
-        apply(machine.listen(listeners.isNotEmpty()))
+        apply(microphones.listening(owner, on, handle))
     }
 
     /** The hands-free window opened ([host]) or closed (null). */
@@ -107,7 +140,7 @@ object HandsFree {
                 is FocusAction.Request -> request(a.kind)
                 FocusAction.Abandon -> abandon()
                 FocusAction.StopAnswer -> ReadAloud.stop()
-                FocusAction.StopListening -> listeners.values.toList().forEach { runCatching { it.cancel() } }
+                FocusAction.StopListening -> microphones.closeAll(MicLoss.TAKEN)
             }
         }
         updateSession()
@@ -190,7 +223,7 @@ object HandsFree {
                 // K66: in a conversation the press that stops the answer also opens the microphone (barge-in by button).
                 conv?.speechStopped()
             }
-            ButtonAction.STOP_LISTENING -> listeners.values.toList().forEach { runCatching { it.stop() } }
+            ButtonAction.STOP_LISTENING -> microphones.stopAll()
             ButtonAction.LISTEN -> if (conv != null) conv.press() else host?.listenAgain()
             ButtonAction.NONE -> Unit
         }

@@ -225,6 +225,7 @@ fun ChatScreen(
                     },
                     onOpen = { vm.select(it) },
                     modifier = Modifier.fillMaxSize(),
+                    onInterrupted = onAppendSpeech,
                     tiles = tiles,
                     tileActions = TodayTileActions(
                         onParcel = {

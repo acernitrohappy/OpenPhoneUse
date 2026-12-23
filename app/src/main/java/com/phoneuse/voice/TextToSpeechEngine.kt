@@ -1,5 +1,6 @@
 package com.phoneuse.voice
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.Locale
 
 /**
@@ -22,4 +23,41 @@ interface TextToSpeechEngine {
 
     /** Silences it now; a waiting [speakAndWait] returns false. */
     fun stop()
+}
+
+/**
+ * GOLOS K91 (V1): which reading is the current one, and [speaking] with it, under one lock. Before, a stop that came
+ * while the voice was still loading cleared [speaking] and the reading then set it for good: the music stayed lowered
+ * and the headset button «stopped» a silent answer. Pure.
+ */
+class ReadingGate(private val speaking: MutableStateFlow<Boolean>) {
+    private var current = 0
+
+    /** A new reading, replacing the one before; its number. */
+    @Synchronized
+    fun next(): Int = ++current
+
+    @Synchronized
+    fun isCurrent(id: Int): Boolean = id == current
+
+    /** Reading [id] is about to be heard; false when it was stopped or replaced meanwhile (then it must stay silent). */
+    @Synchronized
+    fun start(id: Int): Boolean {
+        if (id != current) return false
+        speaking.value = true
+        return true
+    }
+
+    /** Reading [id] is over, or never came to a sound; nothing when another one took its place. */
+    @Synchronized
+    fun end(id: Int) {
+        if (id == current) speaking.value = false
+    }
+
+    /** Whatever is read or about to be read is not any more. */
+    @Synchronized
+    fun stop() {
+        current++
+        speaking.value = false
+    }
 }

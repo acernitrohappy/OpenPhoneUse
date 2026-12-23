@@ -2,6 +2,8 @@ package com.phoneuse.voice.conversation
 
 import com.phoneuse.agent.skills.PathDemo
 import com.phoneuse.agent.skills.PathPhrases
+import com.phoneuse.voice.PhraseJoin
+import com.phoneuse.voice.PhraseLoss
 
 /** Where a voice conversation is. */
 enum class ConversationPhase {
@@ -40,7 +42,15 @@ enum class ConversationEnd {
 }
 
 /** The short sentences the conversation says itself ([ConversationText] words them). */
-enum class ConversationLine { ASK_FINISH_OR_CANCEL, ASK_AGAIN, CANCEL_AND_START, AFTER_THIS, ADDED, STOPPED, CARRY_ON, BYE }
+enum class ConversationLine {
+    ASK_FINISH_OR_CANCEL, ASK_AGAIN, CANCEL_AND_START, AFTER_THIS, ADDED, STOPPED, CARRY_ON, BYE,
+
+    /** GOLOS K91 (V9): a call or another app took the microphone; the button opens it again. */
+    INTERRUPTED,
+
+    /** GOLOS K91 (V10): an instruction during a task was not understood. */
+    NOT_HEARD,
+}
 
 /** What the driver ([com.phoneuse.assist.ConversationLoop]) must do after an event, in order. */
 sealed interface ConversationAction {
@@ -88,8 +98,9 @@ sealed interface ConversationAction {
  *   it; add hands it to the running task. Not understood twice, or not heard: finish (nothing is lost or cut short).
  *
  * The microphone is never open while GOLOS speaks: listening starts only after the answer or a line has been said
- * (no echo of its own voice is taken for the user's words). Pure: times come in as [now] (ms), the driver carries the
- * actions out.
+ * (no echo of its own voice is taken for the user's words). GOLOS K91: when it must speak while the user does, the
+ * microphone is closed first and opened again after ([micTaken], [micBack]); the words said before are kept ([kept]).
+ * Pure: times come in as [now] (ms), the driver carries the actions out.
  */
 class ConversationMachine(
     val silenceMs: Long = DEFAULT_SILENCE_MS,
@@ -123,6 +134,16 @@ class ConversationMachine(
     private var listenAfterLine = false
     private var unclear = 0
 
+    /** GOLOS K91 (V11): words have come through the microphone that is open now. */
+    private var talking = false
+
+    /** GOLOS K91 (V5): the microphone closed only for GOLOS's own speech and opens again after it. */
+    private var resume = false
+    private var loudAt: Long? = null
+
+    /** GOLOS K91 (V5, V11): what the user had said when GOLOS's own speech closed the microphone. */
+    private val kept = KeptWords()
+
     /** The host has just started a task from the user's voice: the conversation begins by waiting for it. */
     fun follow(now: Long): List<ConversationAction> {
         if (phase != ConversationPhase.OFF) return emptyList()
@@ -143,9 +164,12 @@ class ConversationMachine(
     fun runEnded(now: Long): List<ConversationAction> {
         if (phase == ConversationPhase.OFF || !runActive) return emptyList()
         runActive = false
+        resume = false
         val out = mutableListOf<ConversationAction>()
-        // A press-to-talk still open when the task ends: closed, so the answer is not heard by the microphone.
-        if (micOpen) {
+        // A press-to-talk still open when the task ends: closed, so the answer is not heard by the microphone. K91 (V11):
+        // not when the user is in the middle of a phrase: it is the next request ([heard]); the answer, when it starts
+        // to be read, closes the microphone itself ([micTaken]).
+        if (micOpen && !(talking && phase == ConversationPhase.THINKING)) {
             micOpen = false
             out += ConversationAction.CancelListening
         }
@@ -166,6 +190,12 @@ class ConversationMachine(
     fun speechEnded(now: Long): List<ConversationAction> {
         if (phase != ConversationPhase.SPEAKING) return emptyList()
         if (next == Next.SEND_AFTER_ANSWER) return sendPending(now)
+        if (micOpen) {
+            // K91 (V11): nothing was read and the user is still talking: go on hearing them.
+            phase = ConversationPhase.LISTENING
+            silenceSince = now
+            return emptyList()
+        }
         return listen(now, beep = true)
     }
 
@@ -175,9 +205,7 @@ class ConversationMachine(
         lineSpeaking = false
         if (listenAfterLine && phase == ConversationPhase.ASKING) {
             listenAfterLine = false
-            micOpen = true
-            silenceSince = now
-            return listOf(ConversationAction.Listen(beep = true))
+            return openMic(now, beep = true)
         }
         listenAfterLine = false
         return emptyList()
@@ -186,9 +214,10 @@ class ConversationMachine(
     /** The user said [text] (the recognizer's final text). */
     fun heard(text: String, now: Long): List<ConversationAction> {
         if (phase == ConversationPhase.OFF) return emptyList()
-        val words = text.trim()
-        if (words.isEmpty()) return heardNothing(now)
+        if (text.isBlank()) return heardNothing(now)
         micOpen = false
+        // A stop word is never glued to what was said before it.
+        val words = if (ConversationWords.stopsTask(text)) text.trim().also { kept.take() } else kept.join(text)
         return when (phase) {
             ConversationPhase.LISTENING -> if (ConversationWords.endsConversation(words) && !endsRecording(words)) {
                 end(ConversationEnd.STOP_WORD, mic = false, bye = true)
@@ -209,7 +238,17 @@ class ConversationMachine(
                 }
             }
             ConversationPhase.ASKING -> answer(ConversationWords.choice(words), now)
-            ConversationPhase.SPEAKING, ConversationPhase.OFF -> emptyList()
+            // K91 (V11): said during the task, finished after it ended: the next request, once the answer has been read.
+            ConversationPhase.SPEAKING -> if (ConversationWords.stopsTask(words)) {
+                pending = null
+                next = Next.NONE
+                listOf(ConversationAction.StopSpeech) + listen(now, beep = true)
+            } else {
+                pending = listOfNotNull(pending, words).joinToString("\n")
+                next = Next.SEND_AFTER_ANSWER
+                emptyList()
+            }
+            ConversationPhase.OFF -> emptyList()
         }
     }
 
@@ -222,13 +261,14 @@ class ConversationMachine(
         micOpen = false
         return when (phase) {
             ConversationPhase.LISTENING -> if (now - silenceSince >= silenceMs) {
-                end(ConversationEnd.SILENCE, mic = false)
+                silence(now, mic = false)
             } else {
                 // Still within the silence time: listen on, without another beep.
                 micOpen = true
                 listOf(ConversationAction.Listen(beep = false))
             }
             ConversationPhase.ASKING -> answer(NewTaskChoice.UNKNOWN, now)
+            ConversationPhase.THINKING -> kept.take()?.let { heard(it, now) } ?: say(ConversationLine.NOT_HEARD)
             else -> emptyList()
         }
     }
@@ -238,10 +278,58 @@ class ConversationMachine(
         if (phase == ConversationPhase.LISTENING) silenceSince = now
     }
 
+    /** GOLOS K91 (V11): [activity] with words in it: the user is in the middle of a phrase. */
+    fun words(now: Long) {
+        if (micOpen) talking = true
+        activity(now)
+    }
+
+    /** GOLOS K91 (V7): the microphone is loud, no words yet: somebody may have just begun to speak ([tick]). */
+    fun loud(now: Long) {
+        loudAt = now
+    }
+
     /** A clock tick while listening: the silence time is over with nothing said. */
     fun tick(now: Long): List<ConversationAction> {
-        if (phase != ConversationPhase.LISTENING || !micOpen || now - silenceSince < silenceMs) return emptyList()
-        return end(ConversationEnd.SILENCE, mic = true)
+        if (phase != ConversationPhase.LISTENING || lineSpeaking || resume) return emptyList()
+        val quiet = now - silenceSince
+        // K91 (V9): the microphone was taken away: the button works for a while, then the conversation is over.
+        if (!micOpen) return if (quiet >= PAUSED_MS) end(ConversationEnd.SILENCE, mic = false) else emptyList()
+        if (quiet < silenceMs) return emptyList()
+        // K91 (V7): begun to speak in the last second of the silence time: a moment more for the words to come.
+        if (quiet < silenceMs + LATE_START_MS && loudAt?.let { now - it < LOUD_NOW_MS } == true) return emptyList()
+        return silence(now, mic = true)
+    }
+
+    /** The silence time is over: what was kept is the request, else the conversation ends. */
+    private fun silence(now: Long, mic: Boolean): List<ConversationAction> {
+        val words = kept.take() ?: return end(ConversationEnd.SILENCE, mic)
+        return (if (mic) listOf(ConversationAction.CancelListening) else emptyList()) + heard(words, now)
+    }
+
+    /**
+     * GOLOS K91 (V5, V9): the open microphone was closed from outside with [heard] said so far. [ownSpeech]: GOLOS
+     * itself has something to say (a confirmation, a late answer): the words are kept and [micBack] opens it again.
+     * Otherwise a call or another app took the sound: that is said, and the button opens the microphone.
+     */
+    fun micTaken(heard: String, ownSpeech: Boolean, now: Long): List<ConversationAction> {
+        if (phase == ConversationPhase.OFF || !micOpen) return emptyList()
+        micOpen = false
+        silenceSince = now
+        if (ownSpeech) {
+            if (phase != ConversationPhase.ASKING) kept.add(heard)
+            // After an answer the conversation listens anyway.
+            resume = phase != ConversationPhase.SPEAKING
+            return emptyList()
+        }
+        kept.take()
+        return if (phase == ConversationPhase.SPEAKING) emptyList() else say(ConversationLine.INTERRUPTED)
+    }
+
+    /** GOLOS K91 (V5): GOLOS's own speech that closed the microphone is over. */
+    fun micBack(now: Long): List<ConversationAction> {
+        if (!resume || micOpen || lineSpeaking) return emptyList()
+        return openMic(now, beep = true)
     }
 
     /**
@@ -250,7 +338,9 @@ class ConversationMachine(
      * (the press ends the phrase where the microphone is handled).
      */
     fun press(now: Long): List<ConversationAction> = when (phase) {
-        ConversationPhase.SPEAKING -> if (next == Next.SEND_AFTER_ANSWER) {
+        ConversationPhase.SPEAKING -> if (micOpen) {
+            emptyList()
+        } else if (next == Next.SEND_AFTER_ANSWER) {
             listOf(ConversationAction.StopSpeech) + sendPending(now)
         } else {
             listOf(ConversationAction.StopSpeech) + listen(now, beep = true)
@@ -258,22 +348,30 @@ class ConversationMachine(
         ConversationPhase.ASKING -> if (lineSpeaking) {
             lineSpeaking = false
             listenAfterLine = false
-            micOpen = true
-            listOf(ConversationAction.StopSpeech, ConversationAction.Listen(beep = false))
+            listOf(ConversationAction.StopSpeech) + openMic(now, beep = false)
+        } else if (!micOpen) {
+            openMic(now, beep = true)
         } else {
             emptyList()
         }
         ConversationPhase.THINKING -> if (micOpen) {
             emptyList()
         } else {
-            micOpen = true
             val out = mutableListOf<ConversationAction>()
             if (lineSpeaking) out += ConversationAction.StopSpeech
             lineSpeaking = false
             listenAfterLine = false
-            out + ConversationAction.Listen(beep = true)
+            out + openMic(now, beep = true)
         }
-        ConversationPhase.LISTENING, ConversationPhase.OFF -> emptyList()
+        // K91 (V9): the microphone was taken away: the button opens it again.
+        ConversationPhase.LISTENING -> if (micOpen) {
+            emptyList()
+        } else {
+            val out = if (lineSpeaking) listOf(ConversationAction.StopSpeech) else emptyList()
+            lineSpeaking = false
+            out + openMic(now, beep = true)
+        }
+        ConversationPhase.OFF -> emptyList()
     }
 
     /** The microphone could not be opened (no permission, no recognizer, a confirmation holds it, the window went). */
@@ -368,7 +466,14 @@ class ConversationMachine(
 
     private fun listen(now: Long, beep: Boolean): List<ConversationAction> {
         phase = ConversationPhase.LISTENING
+        return openMic(now, beep)
+    }
+
+    private fun openMic(now: Long, beep: Boolean): List<ConversationAction> {
         micOpen = true
+        talking = false
+        resume = false
+        loudAt = null
         silenceSince = now
         return listOf(ConversationAction.Listen(beep))
     }
@@ -398,10 +503,44 @@ class ConversationMachine(
         lineSpeaking = false
         listenAfterLine = false
         unclear = 0
+        talking = false
+        resume = false
+        loudAt = null
+        kept.take()
     }
 
     companion object {
+        /** K91 (V9): how long a conversation whose microphone was taken away waits for the button. */
+        const val PAUSED_MS = 60_000L
+
+        /** K91 (V7): how much longer than the silence time a voice that has just begun is waited for. */
+        const val LATE_START_MS = 4_000L
+        private const val LOUD_NOW_MS = 1_000L
+
         /** «Тишина N секунд», the default of the setting. */
         const val DEFAULT_SILENCE_MS = 8_000L
     }
+}
+
+/**
+ * GOLOS K91 (V5, V11): what the user had said when the app's own speech closed the microphone on them. The next phrase
+ * goes on from it, or repeats it from the start (people do both). Pure.
+ */
+class KeptWords {
+    private var words = ""
+
+    fun add(heard: String) {
+        words = join(heard)
+    }
+
+    /** The whole phrase: the kept words and [text] after them, or [text] alone when it says them again. Forgets them. */
+    fun join(text: String): String {
+        val before = take() ?: return text.trim()
+        val now = text.trim()
+        if (now.isEmpty()) return before
+        return if (PhraseLoss.sameStart(before, now)) PhraseJoin.best(now, before) else "$before $now"
+    }
+
+    /** The kept words, forgotten; null when there are none. */
+    fun take(): String? = words.takeIf { it.isNotBlank() }.also { words = "" }
 }

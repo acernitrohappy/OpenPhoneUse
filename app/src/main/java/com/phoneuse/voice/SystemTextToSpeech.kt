@@ -1,6 +1,8 @@
 package com.phoneuse.voice
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -12,12 +14,33 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
+ * GOLOS K91 (V16): how long the system voice may take. It lives in another process, and one that has died or hung never
+ * reports back: before, «speaking» then stayed on and a spoken question waited for ever. Pure.
+ */
+object SpeechLimits {
+    /** The engine has not started by then: given up, and tried anew with the next text. */
+    const val ENGINE_START_MS = 15_000L
+
+    /** Room for the first sound of a reading. */
+    private const val READ_START_MS = 15_000L
+
+    /** Even the slowest speech rate says a character faster than this (about 70 ms at the normal one). */
+    private const val CHAR_MS = 400L
+
+    /** A reading of [chars] characters is over by then, whatever the engine says. */
+    fun readMs(chars: Int): Long = READ_START_MS + chars * CHAR_MS
+}
+
+/**
  * [TextToSpeechEngine] on Android's TextToSpeech (the code [com.phoneuse.app.ReadAloud] had before GOLOS K10).
  * The engine starts on first use; text asked for before it is ready is spoken once it is. [speaking] is true while
  * a reading is heard.
  *
  * GOLOS K92: [offlineOnly] (while Settings "Only local voice" is on and no local voice is downloaded) speaks only with a
  * voice that works on the device ([OfflineSystemVoice]); without one [canSpeak] is false and nothing is said.
+ *
+ * [speaking] is also true from just before a reading (K91, V5: the microphones close first). Every wait has a limit
+ * ([SpeechLimits], K91).
  */
 class SystemTextToSpeech(
     context: Context,
@@ -28,6 +51,10 @@ class SystemTextToSpeech(
 
     private var tts: TextToSpeech? = null
     private var ready = false
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+
+    /** The engine reported before its constructor returned (no engine at all does). */
+    private var earlyStatus: Int? = null
     private var pending: Pair<String, Locale>? = null
 
     /** Callers waiting for the engine to start: completed with it, or null when it is unavailable. */
@@ -47,7 +74,7 @@ class SystemTextToSpeech(
         val engine = tts
         if (engine == null) {
             pending = text to locale
-            tts = TextToSpeech(context) { status -> onInit(status) }
+            startEngine()
             return
         }
         if (!ready) {
@@ -68,21 +95,44 @@ class SystemTextToSpeech(
     }
 
     @Synchronized
+    private fun startEngine() {
+        earlyStatus = null
+        val engine = TextToSpeech(context) { status -> onInit(status) }
+        tts = engine
+        earlyStatus?.let { onInit(it) }
+        main.postDelayed({ if (stillStarting(engine)) unavailable("no answer") }, SpeechLimits.ENGINE_START_MS)
+    }
+
+    @Synchronized
+    private fun stillStarting(engine: TextToSpeech): Boolean = tts === engine && !ready
+
+    /** There is no engine now; what was to be read is signalled, not swallowed. The next text tries again. */
+    @Synchronized
+    private fun unavailable(why: String) {
+        Log.w(TAG, "text-to-speech unavailable ($why)")
+        runCatching { tts?.shutdown() }
+        tts = null
+        ready = false
+        if (pending != null) VoiceCues.play(VoiceCue.ERROR)
+        pending = null
+        starting.forEach { it.complete(null) }
+        starting.clear()
+    }
+
+    @Synchronized
     private fun onInit(status: Int) {
-        val engine = tts ?: return
+        val engine = tts
+        if (engine == null) {
+            earlyStatus = status
+            return
+        }
         if (status != TextToSpeech.SUCCESS) {
-            Log.w(TAG, "text-to-speech unavailable ($status)")
-            engine.shutdown()
-            tts = null
-            pending = null
-            starting.forEach { it.complete(null) }
-            starting.clear()
+            unavailable(status.toString())
             return
         }
         ready = true
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                speaking.value = true
                 com.phoneuse.speed.SpeedMarks.speaking() // K62
             }
 
@@ -115,7 +165,7 @@ class SystemTextToSpeech(
             if (engine != null && ready) return engine
             CompletableDeferred<TextToSpeech?>().also {
                 starting += it
-                if (engine == null) tts = TextToSpeech(context) { status -> onInit(status) }
+                if (engine == null) startEngine()
             }
         }
         return withTimeoutOrNull(INIT_WAIT_MS) { waiter.await() }.also {
@@ -160,7 +210,7 @@ class SystemTextToSpeech(
             say(engine, text, locale, CONFIRM) { id -> finished[id] = done } ?: return false
         }
         try {
-            return done.await()
+            return withTimeoutOrNull(SpeechLimits.readMs(text.length)) { done.await() } ?: false
         } finally {
             if (finished.remove(last) != null) stop()
         }
@@ -185,14 +235,26 @@ class SystemTextToSpeech(
         val last = "$prefix-$id-${parts.lastIndex}"
         lastChunk = last
         beforeSpeak(last)
+        // K91 (V5): now, not at the engine's onStart: whoever listens closes the microphone before the first sound.
+        speaking.value = true
+        main.postDelayed({ timeUp(last) }, SpeechLimits.readMs(text.length))
         parts.forEachIndexed { i, part ->
             val queued = engine.speak(part, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "$prefix-$id-$i")
             if (queued != TextToSpeech.SUCCESS) {
                 finished.remove(last)
+                lastChunk = null
+                speaking.value = false
+                VoiceCues.play(VoiceCue.ERROR)
                 return null
             }
         }
         return last
+    }
+
+    /** K91 (V16): the reading [last] ends must be over by now; if the engine never said so, it is ended here. */
+    @Synchronized
+    private fun timeUp(last: String) {
+        if (last == lastChunk && speaking.value) stop()
     }
 
     private companion object {

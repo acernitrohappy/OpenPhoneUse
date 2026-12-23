@@ -22,6 +22,11 @@ object MicRouting {
     @Volatile
     var preferredInput: AudioDeviceInfo? = null
         internal set
+
+    /** GOLOS K91 (V2): the headset's call-audio link is up, so only the call stream is heard in it ([com.phoneuse.voice.VoiceCues]). */
+    @Volatile
+    var linkUp: Boolean = false
+        internal set
 }
 
 /**
@@ -66,7 +71,7 @@ class AndroidMicRouter(context: Context) : MicRouter {
         val type = commType(device.kind) ?: return false
         val target = am.availableCommunicationDevices.firstOrNull { it.type == type } ?: return false
         val listener = AudioManager.OnCommunicationDeviceChangedListener { d ->
-            if (d?.type == type) main.post(onUp)
+            if (d?.type == type) main.post { up(onUp) }
         }
         am.addOnCommunicationDeviceChangedListener(Executor { main.post(it) }, listener)
         commListener = listener
@@ -74,8 +79,14 @@ class AndroidMicRouter(context: Context) : MicRouter {
             clear()
             return false
         }
-        if (am.communicationDevice?.type == type) main.post(onUp)
+        if (am.communicationDevice?.type == type) main.post { up(onUp) }
         return true
+    }
+
+    private fun up(onUp: () -> Unit) {
+        // A report that comes after [clear] is about a link that is gone.
+        if (commListener != null || scoStarted) MicRouting.linkUp = true
+        onUp()
     }
 
     @Suppress("DEPRECATION") // The only way below Android 12.
@@ -86,7 +97,7 @@ class AndroidMicRouter(context: Context) : MicRouter {
                 val state = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, AudioManager.SCO_AUDIO_STATE_ERROR)
                 if (state == AudioManager.SCO_AUDIO_STATE_CONNECTED) {
                     am.isBluetoothScoOn = true
-                    onUp()
+                    up(onUp)
                 }
             }
         }
@@ -126,6 +137,7 @@ class AndroidMicRouter(context: Context) : MicRouter {
         }.onFailure { warn("stopping SCO failed", it) }
         scoReceiver = null
         scoStarted = false
+        MicRouting.linkUp = false
         MicRouting.preferredInput = null
     }
 

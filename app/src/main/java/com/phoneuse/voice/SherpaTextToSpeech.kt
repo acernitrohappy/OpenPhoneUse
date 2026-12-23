@@ -14,7 +14,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.Locale
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * [TextToSpeechEngine] on the phone: a sherpa-onnx voice ([TtsModel], Supertonic) makes the audio on a worker
@@ -25,7 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class SherpaTextToSpeech(
     private val model: TtsModel,
-    private val speaking: MutableStateFlow<Boolean>,
+    speaking: MutableStateFlow<Boolean>,
     private val fallback: (() -> TextToSpeechEngine)?,
     private val onBroken: (LocalVoiceModel) -> Unit,
     private val load: (TtsModel) -> OfflineTts = SherpaModels::tts,
@@ -33,8 +32,8 @@ class SherpaTextToSpeech(
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "sherpa-tts").apply { isDaemon = true } }
 
-    /** Bumped by every reading and every stop; a reading that is no longer current stops at its next chunk. */
-    private val reading = AtomicInteger()
+    /** The current reading and [speaking]; a reading that is no longer current stops at its next chunk (K91, V1). */
+    private val reading = ReadingGate(speaking)
 
     @Volatile
     private var track: AudioTrack? = null
@@ -54,7 +53,8 @@ class SherpaTextToSpeech(
         worker.execute {
             val said = say(id, text, locale)
             val other = fallback
-            if (said == null && other != null) main.post { other().speak(text, locale) }
+            // Not after a stop: the voice may have taken seconds to fail (K91, V1).
+            if (said == null && other != null) main.post { if (reading.isCurrent(id)) other().speak(text, locale) }
         }
     }
 
@@ -66,22 +66,23 @@ class SherpaTextToSpeech(
         val said = try {
             done.await()
         } catch (e: CancellationException) {
-            if (reading.get() == id) stop()
+            if (reading.isCurrent(id)) stop()
             throw e
         }
         // The model did not load: the system voice says it instead, unless only the local voice may speak.
-        return said ?: fallback?.invoke()?.speakAndWait(text, locale) ?: false
+        if (said != null) return said
+        if (!reading.isCurrent(id)) return false
+        return fallback?.invoke()?.speakAndWait(text, locale) ?: false
     }
 
     override fun stop() {
-        reading.incrementAndGet()
+        reading.stop()
         silence()
-        speaking.value = false
     }
 
     /** A new reading replaces the one being heard. */
     private fun begin(): Int {
-        val id = reading.incrementAndGet()
+        val id = reading.next()
         silence()
         return id
     }
@@ -91,8 +92,15 @@ class SherpaTextToSpeech(
     }
 
     /** Makes and plays [text]; true once heard to the end, false when stopped or failed, null when the model did not load. */
-    private fun say(id: Int, text: String, locale: Locale): Boolean? {
-        if (reading.get() != id) return false
+    private fun say(id: Int, text: String, locale: Locale): Boolean? = try {
+        play(id, text, locale)
+    } finally {
+        // However it went, also without a sound (no voice, no audio output).
+        reading.end(id)
+    }
+
+    private fun play(id: Int, text: String, locale: Locale): Boolean? {
+        if (!reading.isCurrent(id)) return false
         val tts = try {
             load(model)
         } catch (t: Throwable) {
@@ -105,19 +113,19 @@ class SherpaTextToSpeech(
         track = out
         var written = 0L
         try {
+            if (!reading.start(id)) return false
             out.play()
-            speaking.value = true
             val config = GenerationConfig(sid = VOICE, speed = 1.0f, extra = mapOf("lang" to locale.language))
             // GOLOS K78: no callback into Kotlin from inside sherpa-onnx's native generate() any more. With one, the
             // owner's phone still died (SIGABRT, thread «sherpa-tts», CheckJNI NewPrimitiveArray in
             // generateWithConfigImpl; 12:40, 15:08 and 21:45 on 08.12, the last after K74). The reply is cut into
             // sentences, each made whole (no callback) under one lock for the shared voice, then played.
             for (piece in SherpaAudio.speechPieces(text)) {
-                if (reading.get() != id) break
+                if (!reading.isCurrent(id)) break
                 val audio = synchronized(SherpaModels.TTS_LOCK) { tts.generateWithConfig(piece, config) }
                 val samples = audio.samples
                 if (samples.isEmpty()) continue
-                if (reading.get() != id) break
+                if (!reading.isCurrent(id)) break
                 if (written == 0L) runCatching { com.phoneuse.speed.SpeedMarks.speaking() } // K62: the first sound
                 val n = out.write(samples, 0, samples.size, AudioTrack.WRITE_BLOCKING)
                 if (n < 0) break // the track was stopped or is gone
@@ -125,10 +133,10 @@ class SherpaTextToSpeech(
             }
             // Let the last of it play out.
             val deadline = SystemClock.elapsedRealtime() + written * 1000 / tts.sampleRate() + DRAIN_SLACK_MS
-            while (reading.get() == id && out.playbackHeadPosition < written && SystemClock.elapsedRealtime() < deadline) {
+            while (reading.isCurrent(id) && out.playbackHeadPosition < written && SystemClock.elapsedRealtime() < deadline) {
                 Thread.sleep(DRAIN_POLL_MS)
             }
-            return reading.get() == id && written > 0
+            return reading.isCurrent(id) && written > 0
         } catch (t: Throwable) {
             warn("local speech failed", t)
             return false
@@ -136,7 +144,6 @@ class SherpaTextToSpeech(
             runCatching { out.stop() }
             out.release()
             if (track === out) track = null
-            if (reading.get() == id) speaking.value = false
         }
     }
 

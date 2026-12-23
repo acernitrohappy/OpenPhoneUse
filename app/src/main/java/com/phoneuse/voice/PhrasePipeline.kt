@@ -57,7 +57,13 @@ object PhrasePipeline {
         fun onBeginningOfSpeech() {}
 
         fun onPartial(text: String) {}
+
+        /** GOLOS K91 (V13): the session's time is nearly over ([WARN_BEFORE_MS] left). Once. */
+        fun onEndingSoon() {}
     }
+
+    /** GOLOS K91 (V13): how long before [SherpaAudio.MAX_SESSION_MS] the speaker is warned. */
+    const val WARN_BEFORE_MS = 8_000L
 
     enum class Outcome { ENDED, CANCELLED, FAILED }
 
@@ -106,6 +112,9 @@ object PhrasePipeline {
         var speech = false
         var stopAt: Long? = null
         var speechMs = 0L
+        val sound = SoundMeter()
+        var loudAt: Long? = null
+        var warned = false
         var pending: FloatArray? = early.takeIf { it.isNotEmpty() }
         fun heard(outcome: Outcome, end: VoiceTrace.End) = Heard(outcome, end, speechMs, shown, fed, stopAt)
         while (true) {
@@ -136,8 +145,13 @@ object PhrasePipeline {
                 session.onPartial(text)
             }
             speechMs = now - started
+            if (sound.loud(samples)) loudAt = now
+            if (!warned && speechMs >= SherpaAudio.MAX_SESSION_MS - WARN_BEFORE_MS) {
+                warned = true
+                session.onEndingSoon()
+            }
             // After a stop only the tail is heard: a pause does not end it sooner.
-            if (stoppedAt == null && ListenTuning.sherpaEnded(stream.endpoint(), now - started, now - changed, speech, options)) {
+            if (stoppedAt == null && ListenTuning.sherpaEnded(stream.endpoint(), now - started, now - changed, speech, options, loudAt?.let { now - it })) {
                 return heard(Outcome.ENDED, VoiceTrace.End.PAUSE)
             }
             if (now - started > SherpaAudio.MAX_SESSION_MS) return heard(Outcome.ENDED, VoiceTrace.End.TOO_LONG)
@@ -177,5 +191,34 @@ object PhrasePipeline {
             at = end
             return Read.Samples(out)
         }
+    }
+}
+
+/**
+ * GOLOS K91 (V6): whether a chunk of the microphone's audio is louder than the room: well above the quietest sound heard
+ * so far (which rises slowly, so a steady noise becomes the room) and not far below the loudest. One per phrase.
+ */
+class SoundMeter {
+    private var room = Double.NaN
+    private var peak = SILENT_DB
+
+    fun loud(samples: FloatArray): Boolean {
+        if (samples.isEmpty()) return false
+        val db = SherpaAudio.dbfs(samples)
+        val seconds = samples.size.toDouble() / SherpaAudio.SAMPLE_RATE
+        room = if (room.isNaN()) minOf(db, FIRST_ROOM_DB) else minOf(db, room + ROOM_RISE_DB_PER_S * seconds)
+        peak = maxOf(peak, db)
+        return db >= SILENT_DB && db - room >= maxOf(MIN_ABOVE_DB, (peak - room) * SHARE_OF_PEAK)
+    }
+
+    private companion object {
+        /** Quieter than this is never speech. */
+        const val SILENT_DB = -55.0
+
+        /** The room is never taken for louder than this from the first chunk: the speaker may already be talking. */
+        const val FIRST_ROOM_DB = -45.0
+        const val ROOM_RISE_DB_PER_S = 3.0
+        const val MIN_ABOVE_DB = 8.0
+        const val SHARE_OF_PEAK = 0.5
     }
 }
