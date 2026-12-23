@@ -3,6 +3,7 @@ package com.phoneuse.voice
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,8 +15,15 @@ import java.util.concurrent.ConcurrentHashMap
  * [TextToSpeechEngine] on Android's TextToSpeech (the code [com.phoneuse.app.ReadAloud] had before GOLOS K10).
  * The engine starts on first use; text asked for before it is ready is spoken once it is. [speaking] is true while
  * a reading is heard.
+ *
+ * GOLOS K92: [offlineOnly] (while Settings "Only local voice" is on and no local voice is downloaded) speaks only with a
+ * voice that works on the device ([OfflineSystemVoice]); without one [canSpeak] is false and nothing is said.
  */
-class SystemTextToSpeech(context: Context, private val speaking: MutableStateFlow<Boolean>) : TextToSpeechEngine {
+class SystemTextToSpeech(
+    context: Context,
+    private val speaking: MutableStateFlow<Boolean>,
+    private val offlineOnly: Boolean = false,
+) : TextToSpeechEngine {
     private val context = context.applicationContext
 
     private var tts: TextToSpeech? = null
@@ -117,7 +125,31 @@ class SystemTextToSpeech(context: Context, private val speaking: MutableStateFlo
 
     override suspend fun canSpeak(locale: Locale): Boolean {
         val engine = engine() ?: return false
+        if (offlineOnly) return offlineVoice(engine, locale) != null
         return runCatching { engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
+    }
+
+    /** The engine's own voice for [locale] that needs no network, or null. */
+    private fun offlineVoice(engine: TextToSpeech, locale: Locale): Voice? {
+        val voices = runCatching { engine.voices }.getOrNull().orEmpty().filterNotNull()
+        val picked = OfflineSystemVoice.pick(voices.map(::describe), locale) ?: return null
+        return voices.firstOrNull { it.name == picked.name && !it.isNetworkConnectionRequired }
+    }
+
+    private fun describe(v: Voice): SystemVoice = SystemVoice(
+        name = v.name.orEmpty(),
+        locale = v.locale ?: Locale.ROOT,
+        networkRequired = v.isNetworkConnectionRequired,
+        notInstalled = v.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true,
+        quality = v.quality,
+    )
+
+    /** Sets a voice that works on the device; false (and nothing may be said) when there is none or it was refused. */
+    private fun useOfflineVoice(engine: TextToSpeech, locale: Locale): Boolean {
+        val voice = offlineVoice(engine, locale) ?: return false
+        if (runCatching { engine.setVoice(voice) }.getOrDefault(TextToSpeech.ERROR) != TextToSpeech.SUCCESS) return false
+        // What the engine really took, not what was asked: an engine that keeps a network voice stays silent.
+        return runCatching { engine.voice?.isNetworkConnectionRequired == false }.getOrDefault(false)
     }
 
     override suspend fun speakAndWait(text: String, locale: Locale): Boolean {
@@ -141,7 +173,11 @@ class SystemTextToSpeech(context: Context, private val speaking: MutableStateFlo
         prefix: String = UTTERANCE,
         beforeSpeak: (String) -> Unit = {},
     ): String? {
-        if (engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) engine.language = locale
+        if (offlineOnly) {
+            if (!useOfflineVoice(engine, locale)) return null
+        } else if (engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) {
+            engine.language = locale
+        }
         // Long answers go in pieces the engine accepts; the first flushes whatever was being read.
         val max = TextToSpeech.getMaxSpeechInputLength() - 1
         val parts = text.chunked(max)

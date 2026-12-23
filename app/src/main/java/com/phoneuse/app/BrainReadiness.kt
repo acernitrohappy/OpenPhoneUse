@@ -33,6 +33,15 @@ enum class BrainFix(val code: String) {
 sealed class BrainProblem(val fix: BrainFix) {
     abstract val text: String
 
+    /**
+     * GOLOS K92 (UX-05): the home screen's words. Without a neural network the simple commands work all the same
+     * ([quickWorks]: Settings "Quick commands without the neural network"), so the banner does not say otherwise.
+     */
+    open fun banner(quickWorks: Boolean): String = if (quickWorks) SIMPLE_WORK else text
+
+    /** Whether the quick commands run in spite of this problem ([CloudOff] refuses every task before its first step). */
+    open val simpleWork: Boolean get() = true
+
     /** The button under the message. */
     open val button: String get() = fix.label
 
@@ -50,6 +59,8 @@ sealed class BrainProblem(val fix: BrainFix) {
         enum class Stage { DOWNLOADING, WAITING_WIFI, WAITING_NETWORK, CHECKING }
 
         override val button: String get() = tr("Show the download", "다운로드 보기")
+
+        override fun banner(quickWorks: Boolean): String = if (quickWorks) "$SIMPLE_NOW $text" else text
 
         override val text: String
             get() = when (stage) {
@@ -93,6 +104,13 @@ sealed class BrainProblem(val fix: BrainFix) {
     /** A cloud provider is chosen while "Allow the cloud model" is off (home screen only; a task says the same, K08). */
     data object CloudOff : BrainProblem(BrainFix.OPEN_SETTINGS) {
         override val text: String get() = PrivacyPolicy.CLOUD_OFF
+        override val simpleWork: Boolean get() = false
+        override fun banner(quickWorks: Boolean): String = text
+    }
+
+    companion object {
+        val SIMPLE_NOW: String get() = tr("Simple commands already work.", "간단한 명령은 이미 돼요.")
+        val SIMPLE_WORK: String get() = SIMPLE_NOW + " " + tr("For complex ones you can add a neural network.", "복잡한 일은 신경망을 추가하면 할 수 있어요.")
     }
 }
 
@@ -102,7 +120,8 @@ object BrainReadiness {
      * key, an address; AgentRunner.resolveBackend != null). [download]: the phone model's download, if one is queued or
      * running. [pcChosen]: GOLOS PC is paired and on ([pcChosen] of the pairing). [pcReachable]: it answered (true), did
      * not (false), or was not asked (null: counted as able to help, so the home screen does not nag on a guess).
-     * [cloudAllowed]: Settings "Allow the cloud model", which GOLOS PC needs as well (K37).
+     * [cloudAllowed]: Settings "Allow the cloud model", which GOLOS PC needs as well (K37). [phoneModel]: a model file is on
+     * the phone, whatever brain is chosen: it takes GOLOS PC's tasks while the computer is off (K80, K92).
      */
     data class Facts(
         val mode: AuthMode,
@@ -111,6 +130,7 @@ object BrainReadiness {
         val pcChosen: Boolean = false,
         val pcReachable: Boolean? = null,
         val cloudAllowed: Boolean = false,
+        val phoneModel: Boolean = false,
     )
 
     /** GOLOS PC would be tried for a task: paired, on, complete (the same test as PcBrain.choose). */
@@ -119,7 +139,7 @@ object BrainReadiness {
 
     /** Why a task cannot start now, or null when it can (also when GOLOS PC takes it). */
     fun problem(f: Facts): BrainProblem? {
-        if (f.pcChosen && f.cloudAllowed && f.pcReachable != false) return null
+        if (f.pcChosen && f.cloudAllowed && (f.pcReachable != false || f.phoneModel)) return null
         if (f.configured) return if (PrivacyPolicy.refusal(f.mode, f.cloudAllowed) != null) BrainProblem.CloudOff else null
         return whyNot(f)
     }

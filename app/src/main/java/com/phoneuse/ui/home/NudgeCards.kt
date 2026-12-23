@@ -2,7 +2,6 @@ package com.phoneuse.ui.home
 
 import com.phoneuse.i18n.tr
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,7 +50,7 @@ fun runNudgeAction(context: Context, id: String, action: NudgeAction, startPromp
         is CardAction.Prompt -> if (startPrompt(card.text)) {
             system.opened(id)
         } else {
-            Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+            com.phoneuse.app.Refusals.tell(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"))
         }
         else -> {
             runCardAction(context, card) { }
@@ -108,14 +108,14 @@ private fun NudgeButton(label: String, primary: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Box(
         Modifier
-            .height(36.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(if (primary) c.primary else c.sunken)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (primary) c.onPrimary else c.text, maxLines = 1)
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (primary) c.onPrimary else c.text, maxLines = 2)
     }
 }
 

@@ -50,6 +50,9 @@ object DiagnosticInputs {
     /** The phrase of the built-in recording (res/raw/diag_ru_phrase.wav) and of "Say: …". */
     const val SPOKEN_PHRASE = "Голос, поставь будильник на семь утра"
 
+    /** What the owner is asked to say into the microphone (GOLOS K92: the new name; the recording above keeps its words). */
+    const val ASKED_PHRASE = "Люцирион, поставь будильник на семь утра"
+
     /** What the local voice reads aloud. */
     const val VOICE_PHRASE = "Проверка голоса. Будильник поставлен на семь утра."
 

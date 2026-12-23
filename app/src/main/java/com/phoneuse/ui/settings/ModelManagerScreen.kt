@@ -337,7 +337,7 @@ private fun DeleteButton(model: CatalogModel, label: String, onClick: () -> Unit
 
 /** The consent dialog: size, source, license, what is sent, Wi-Fi only unless mobile data is allowed. */
 @Composable
-private fun DownloadDialog(model: CatalogModel, profile: DeviceProfile, onDownload: (wifiOnly: Boolean) -> Unit, onDismiss: () -> Unit) {
+internal fun DownloadDialog(model: CatalogModel, profile: DeviceProfile, onDownload: (wifiOnly: Boolean) -> Unit, onDismiss: () -> Unit) {
     val c = pu
     var mobile by remember { mutableStateOf(false) }
     val warnings = remember(profile) { profile.fit(model).warnings }
@@ -421,7 +421,7 @@ private fun LicenseNote(model: CatalogModel) {
 }
 
 /** The status line; [step] is the 10 % step to say while running (null: the current value). */
-private fun statusText(model: CatalogModel, status: ModelStatus, step: Int?): String = when (status) {
+internal fun statusText(model: CatalogModel, status: ModelStatus, step: Int?): String = when (status) {
     ModelStatus.Unavailable -> tr("Not available yet: the file details are not filled in", "아직 받을 수 없어요: 파일 정보가 없어요")
     is ModelStatus.NotDownloaded ->
         if (status.partPercent > 0) tr("Paused at ${status.partPercent}%", "${status.partPercent}%에서 멈춤") else tr("Not downloaded", "내려받지 않음")

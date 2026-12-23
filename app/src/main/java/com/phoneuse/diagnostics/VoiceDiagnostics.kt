@@ -113,7 +113,7 @@ class VoiceDiagnostics(
      * to the final text. Call on the main thread (the recognizers want it).
      */
     suspend fun listen(stt: SpeechToText, languageTag: String = "ru-RU"): RecognitionResult {
-        val expected = DiagnosticInputs.SPOKEN_PHRASE
+        val expected = DiagnosticInputs.ASKED_PHRASE
         val done = CompletableDeferred<Pair<String?, VoiceError?>>()
         val started = clock()
         var spoke: Long? = null

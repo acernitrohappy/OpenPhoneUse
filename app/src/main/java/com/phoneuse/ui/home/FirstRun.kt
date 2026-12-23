@@ -4,8 +4,11 @@ import android.content.Context
 import com.phoneuse.i18n.tr
 import com.phoneuse.voice.SpeechPolicy
 
-/** GOLOS K36: the steps of the first-run setup, in order. */
-enum class SetupStep { LANGUAGE, MODEL, VOICE, ACCESSIBILITY, NOTIFICATIONS, MICROPHONE, CHECK }
+/**
+ * GOLOS K36: the steps of the first-run setup, in order. GOLOS K92: first whether the owner sees the screen (the app then
+ * speaks), then what every command needs (the service, the voice, the microphone); the neural network is last and optional.
+ */
+enum class SetupStep { SIGHT, LANGUAGE, ACCESSIBILITY, VOICE, MICROPHONE, NOTIFICATIONS, CHECK, MODEL }
 
 /** What the setup checks on the phone, read again whenever the owner comes back from a system screen. */
 data class SetupFacts(
@@ -16,6 +19,10 @@ data class SetupFacts(
     /** A Russian (or other) voice model listens without the internet (Vosk, T-one). */
     val voiceLocal: Boolean = false,
     val accessibility: Boolean = false,
+    /** GOLOS K92: the service is on in the phone's settings but does not answer: it has to be turned off and on again. */
+    val accessibilityStuck: Boolean = false,
+    /** GOLOS K92: a downloaded voice reads aloud (not the phone's own one). */
+    val readsLocally: Boolean = false,
     /** Battery: "Unrestricted" (not optimized), so a long task is not cut off. */
     val battery: Boolean = false,
     /** Showing notifications (POST_NOTIFICATIONS): the result of a task, Stop while it works in another app. */
@@ -28,6 +35,8 @@ data class SetupFacts(
     val microphone: Boolean = false,
     /** What the check step heard, or null before it heard anything. */
     val heard: String? = null,
+    /** False until the phone was looked at once: nothing is said about steps before that. */
+    val read: Boolean = false,
 )
 
 /** The pure part of the setup: which steps are done, what is still missing, the words that depend on the phone. */
@@ -35,7 +44,7 @@ object FirstRun {
     val steps: List<SetupStep> = SetupStep.entries
 
     fun done(step: SetupStep, f: SetupFacts): Boolean = when (step) {
-        SetupStep.LANGUAGE -> true
+        SetupStep.SIGHT, SetupStep.LANGUAGE -> true
         SetupStep.MODEL -> f.modelInstalled && f.brainIsPhone
         SetupStep.VOICE -> f.voiceLocal
         SetupStep.ACCESSIBILITY -> f.accessibility
@@ -51,6 +60,25 @@ object FirstRun {
 
     fun notificationsStep(f: SetupFacts): NotificationsStatus = NotificationsStatus(showing = f.notifications, reading = f.notificationReading)
 
+    /** The service's status line: on, off, or on and silent (GOLOS K92, UX-03). */
+    fun serviceLine(f: SetupFacts): String = when {
+        f.accessibilityStuck -> tr("the service is on but does not answer: turn it off and on again", "서비스가 켜져 있지만 응답하지 않아요: 껐다가 다시 켜 주세요")
+        f.accessibility -> tr("the service is on", "서비스가 켜져 있어요")
+        else -> tr("the service is off", "서비스가 꺼져 있어요")
+    }
+
+    fun listeningLine(voiceLocal: Boolean): String =
+        if (voiceLocal) tr("Lucirion Voice understands speech on the phone", "Lucirion Voice가 휴대폰에서 말을 알아들어요") else tr("no speech recognition yet", "아직 음성 인식이 없어요")
+
+    fun microphoneLine(allowed: Boolean): String =
+        if (allowed) tr("the microphone is allowed", "마이크가 허용됐어요") else tr("the microphone is not allowed", "마이크가 허용되지 않았어요")
+
+    fun modelLine(f: SetupFacts): String = when {
+        f.modelInstalled && f.brainIsPhone -> tr("the model is on the phone and Lucirion Voice thinks with it", "모델이 휴대폰에 있고 Lucirion Voice가 그것으로 생각해요")
+        f.modelInstalled -> tr("the model is on the phone, but Lucirion Voice thinks elsewhere", "모델은 휴대폰에 있지만 Lucirion Voice가 다른 곳에서 생각해요")
+        else -> tr("no model on the phone yet", "아직 휴대폰에 모델이 없어요")
+    }
+
     /** The status line of showing notifications ("Готово: показ уведомлений разрешён"). */
     fun showingLine(showing: Boolean): String =
         if (showing) tr("showing notifications is allowed", "알림 표시가 허용됐어요") else tr("showing notifications is off", "알림 표시가 꺼져 있어요")
@@ -63,9 +91,12 @@ object FirstRun {
             tr("reading messenger notifications is off: Lucirion Voice can't tell who wrote to you", "메신저 알림 읽기가 꺼져 있어요: 누가 메시지를 보냈는지 Lucirion Voice가 알려 줄 수 없어요")
         }
 
-    /** The steps a task by voice cannot do without; the check step lists them and goes back to them. */
+    /**
+     * The steps a task by voice cannot do without; the check step lists them and goes back to them. Not the neural
+     * network (GOLOS K92): simple commands, the check's «Открой настройки» among them, work without it.
+     */
     fun missingForTasks(f: SetupFacts): List<SetupStep> =
-        listOf(SetupStep.MODEL, SetupStep.ACCESSIBILITY, SetupStep.MICROPHONE).filterNot { done(it, f) }
+        listOf(SetupStep.ACCESSIBILITY, SetupStep.MICROPHONE).filterNot { done(it, f) }
 
     /** The home screen offers the setup again after it was skipped, while a task cannot work yet. */
     fun reminderOnHome(state: SetupState, f: SetupFacts): Boolean = state == SetupState.SKIPPED && missingForTasks(f).isNotEmpty()
@@ -79,8 +110,9 @@ object FirstRun {
     }
 
     fun title(step: SetupStep): String = when (step) {
+        SetupStep.SIGHT -> tr("Can you see the screen?", "화면이 보이세요?")
         SetupStep.LANGUAGE -> tr("Language", "언어")
-        SetupStep.MODEL -> tr("Model: the brain on the phone", "모델: 휴대폰 속 두뇌")
+        SetupStep.MODEL -> tr("Neural network (optional)", "신경망 (선택)")
         SetupStep.VOICE -> tr("Voice", "음성")
         SetupStep.ACCESSIBILITY -> tr("The accessibility service", "접근성 서비스")
         SetupStep.NOTIFICATIONS -> tr("Notifications", "알림")
@@ -88,7 +120,7 @@ object FirstRun {
         SetupStep.CHECK -> tr("Check", "확인")
     }
 
-    /** "Step 3 of 7". */
+    /** "Step 3 of 8". */
     fun counter(step: SetupStep): String {
         val n = step.ordinal + 1
         val total = steps.size

@@ -227,7 +227,8 @@ class SettingsStore internal constructor(
 
     /**
      * Settings "Only local voice": speech is recognised and read only by the downloaded on-phone models
-     * (voice/VoiceEngines), never by the system's recognizer or voice, which on many phones send audio to a server.
+     * (voice/VoiceEngines), never by the system's recognizer or a network voice, which on many phones send audio or text to a
+     * server; until a voice is downloaded the phone's own voices that need no network read (GOLOS K92).
      * Without a local model there is then no voice input, and the app says to download one. Off by default.
      */
     /** Settings "Only local voice": on until the user turns it off (K20, audit finding 5). */

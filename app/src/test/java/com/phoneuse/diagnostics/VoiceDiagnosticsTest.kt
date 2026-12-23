@@ -147,7 +147,7 @@ class VoiceDiagnosticsTest {
 
     @Test fun thePhraseTheUserSaysIsRecognisedOrTimesOut() = runBlocking {
         val v = VoiceDiagnostics(DiagnosticLimits(listenMs = 200))
-        val ok = v.listen(FakeStt(listOf("Голос, поставь будильник на семь утра")))
+        val ok = v.listen(FakeStt(listOf("Люцирион, поставь будильник на семь утра")))
         assertEquals(CheckStatus.OK, ok.status)
         assertEquals(1.0, ok.wordsMatched!!, 0.0)
         assertNotNull(ok.recognizeMs)

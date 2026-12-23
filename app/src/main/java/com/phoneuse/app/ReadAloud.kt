@@ -15,8 +15,9 @@ import java.util.Locale
 /**
  * "소리 내어 읽기": replies read aloud, one at a time (a new one replaces the last). [VoiceEngines] picks the voice
  * for each language: the downloaded on-phone voice ([SherpaTextToSpeech]) when it speaks that language, else the
- * system text-to-speech ([SystemTextToSpeech]). While Settings "Only local voice" is on the system voice is never
- * started: without a local voice for the language nothing is read and [canSpeak] is false. Engines start on first use.
+ * system text-to-speech ([SystemTextToSpeech]). While Settings "Only local voice" is on and no local voice is
+ * downloaded, the system one reads only with a voice that works on the device, never a network one (GOLOS K92); without
+ * such a voice nothing is read and [canSpeak] is false. Engines start on first use.
  */
 object ReadAloud {
     private val _speaking = MutableStateFlow(false)
@@ -62,6 +63,7 @@ object ReadAloud {
         com.phoneuse.voice.headset.HandsFree.install(app)
         ReadAloudVoices(
             system = { SystemTextToSpeech(app, _speaking) },
+            offline = { SystemTextToSpeech(app, _speaking, offlineOnly = true) },
             local = { model, fallback, onBroken -> SherpaTextToSpeech(model, _speaking, fallback = fallback, onBroken = onBroken) },
         ).also { voices = it }
     }
@@ -80,11 +82,13 @@ object ReadAloud {
 /**
  * The voices behind [ReadAloud]: the system one and the local one, each made once by its factory and kept. Which
  * one reads is [VoiceEngines.speaking]'s choice; with none (Settings "Only local voice" on and no local voice for
- * the language) nothing reads and [system] is never called, and a local voice made then gets no system fallback.
+ * the language) [system] is never called and [offline] reads: the system's text-to-speech held to the voices that work
+ * on the device (GOLOS K92, UX-01; null: nothing reads). A local voice made then gets no system fallback.
  * Pure apart from the factories, so it is tested on the JVM with fakes.
  */
 internal class ReadAloudVoices(
     private val system: () -> TextToSpeechEngine,
+    private val offline: (() -> TextToSpeechEngine)? = null,
     private val local: (
         model: TtsModel,
         fallback: (() -> TextToSpeechEngine)?,
@@ -92,6 +96,7 @@ internal class ReadAloudVoices(
     ) -> TextToSpeechEngine,
 ) {
     private var systemVoice: TextToSpeechEngine? = null
+    private var offlineVoice: TextToSpeechEngine? = null
 
     /** The local voice, the choice it was made for, and whether "Only local voice" was on then. */
     private var localVoice: Triple<VoiceEngines.Choice, Boolean, TextToSpeechEngine>? = null
@@ -109,6 +114,7 @@ internal class ReadAloudVoices(
     @Synchronized
     fun stop() {
         systemVoice?.stop()
+        offlineVoice?.stop()
         localVoice?.third?.stop()
     }
 
@@ -116,7 +122,8 @@ internal class ReadAloudVoices(
     @Synchronized
     fun engineFor(engines: VoiceEngines, locale: Locale, silenceOthers: Boolean = true): TextToSpeechEngine? {
         val engine = when (val choice = engines.speaking(locale.toLanguageTag())) {
-            null -> null
+            // Only local voice, and none downloaded (or it does not load).
+            null -> offlineEngine()
             VoiceEngines.Choice.System -> engines.create<TextToSpeechEngine>(choice, local = { error("not a local choice") }, system = ::systemEngine)
             is VoiceEngines.Choice.Local -> {
                 val onlyLocal = engines.onlyLocal
@@ -131,15 +138,19 @@ internal class ReadAloudVoices(
                         localVoice?.third?.stop()
                         localVoice = Triple(choice, onlyLocal, made)
                     }
-                }
+                } ?: if (onlyLocal) offlineEngine() else null
             }
         }
         if (silenceOthers) {
             systemVoice?.takeIf { it !== engine }?.stop()
+            offlineVoice?.takeIf { it !== engine }?.stop()
             localVoice?.third?.takeIf { it !== engine }?.stop()
         }
         return engine
     }
+
+    @Synchronized
+    private fun offlineEngine(): TextToSpeechEngine? = offlineVoice ?: offline?.invoke()?.also { offlineVoice = it }
 
     @Synchronized
     private fun systemEngine(): TextToSpeechEngine = systemVoice ?: system().also { systemVoice = it }

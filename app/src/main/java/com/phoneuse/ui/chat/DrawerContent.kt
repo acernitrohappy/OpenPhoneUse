@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -87,7 +88,7 @@ fun DrawerContent(
             val pill = RoundedCornerShape(20.dp)
             Row(
                 Modifier
-                    .height(40.dp)
+                    .heightIn(min = 48.dp)
                     .clip(pill)
                     .background(c.surface)
                     .border(1.dp, c.line, pill)
@@ -195,7 +196,7 @@ private fun ConversationRow(conv: Conversation, selected: Boolean, time: String,
     Row(
         Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) c.bubble else Color.Transparent)
             .combinedClickable(
@@ -215,7 +216,7 @@ private fun ConversationRow(conv: Conversation, selected: Boolean, time: String,
             fontSize = 14.5.sp,
             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             color = c.text,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.width(8.dp))

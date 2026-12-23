@@ -24,9 +24,10 @@ class RoutineBuilderTest {
                 "아침 브리핑", "퇴근길 음악", "회사 도착 시 무음", "충전 시작하면 내일 일정 정리",
                 "이어폰 연결하면 플레이리스트", "택배 문자 오면 정리", "일정 1시간 전 출발 알림", "밤 11시 알림 요약",
             ),
-            RoutineTemplates.all.map { it.title },
+            // GOLOS K92: the place ones are not offered (RoutineTemplates.all), their drafts still hold.
+            RoutineTemplates.every.map { it.title },
         )
-        for (t in RoutineTemplates.all) {
+        for (t in RoutineTemplates.every) {
             val parsed = t.draft.toRoutine()
             if (t.draft.trigger == TriggerKind.PLACE) {
                 assertEquals(RoutineParse.Error("장소를 골라 주세요"), parsed)

@@ -5,8 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import android.widget.Toast
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.Refusals
 import com.phoneuse.app.Source
 import com.phoneuse.chat.MessageRole
 import com.phoneuse.i18n.tr
@@ -102,10 +102,8 @@ class NotifyActionReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun toast(context: Context, text: String) {
-        val app = context.applicationContext
-        android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(app, text, Toast.LENGTH_SHORT).show() }
-    }
+    /** K92 (UX-10): shown and said, not only a pop-up message that is gone in two seconds. */
+    private fun toast(context: Context, text: String) = Refusals.tell(context, text)
 
     companion object {
         private const val TAG = "NotifyActions"

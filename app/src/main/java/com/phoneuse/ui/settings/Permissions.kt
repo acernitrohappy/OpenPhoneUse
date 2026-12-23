@@ -12,9 +12,10 @@ import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
-import android.widget.Toast
 import com.phoneuse.phone.PhoneUseNotificationListener
-import com.phoneuse.service.PhoneUseAccessibilityService
+import com.phoneuse.service.AccessState
+import com.phoneuse.service.ServiceText
+import com.phoneuse.service.ServiceWatch
 
 enum class PermissionKey { ACCESSIBILITY, ALL_FILES, NOTIFICATIONS, NOTIFICATION_ACCESS, ASSISTANT, BATTERY }
 
@@ -33,10 +34,7 @@ object Permissions {
     fun check(context: Context): List<PermissionStatus> = PermissionKey.entries.map { status(context, it) }
 
     fun status(context: Context, key: PermissionKey): PermissionStatus = when (key) {
-        PermissionKey.ACCESSIBILITY -> PermissionStatus(
-            key, tr("Accessibility service", "접근성 서비스"), tr("Reads the screen and taps for you", "화면을 읽고 대신 눌러요"), accessibilityOn(context),
-            tr("If Lucirion Voice is greyed out in the list: Settings › Apps › Lucirion Voice › top-right ⋮ › Allow restricted settings, then turn it on again.", "목록에서 Lucirion Voice가 회색으로 막혀 있으면: 설정 › 애플리케이션 › Lucirion Voice › 오른쪽 위 ⋮ › ‘제한된 설정 허용’ 후 다시 켜 주세요."),
-        )
+        PermissionKey.ACCESSIBILITY -> accessibility(ServiceWatch.state(context))
         PermissionKey.ALL_FILES -> PermissionStatus(
             key, tr("All files access", "모든 파일 접근"), tr("Tidies your Downloads and Photos folders", "다운로드·사진 폴더를 정리해요"), Environment.isExternalStorageManager(), null,
         )
@@ -59,12 +57,19 @@ object Permissions {
         )
     }
 
-    private fun accessibilityOn(context: Context): Boolean {
-        if (PhoneUseAccessibilityService.connected.value) return true
-        val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val me = ComponentName(context, PhoneUseAccessibilityService::class.java)
-        return enabled.split(':').any { ComponentName.unflattenFromString(it) == me }
-    }
+    /**
+     * GOLOS K92 (UX-03): on, off, or on in the phone's settings and silent ([AccessState.NOT_ANSWERING]). The third used
+     * to count as "allowed", so the screen showed a tick while nothing could be pressed.
+     */
+    fun accessibility(state: AccessState): PermissionStatus = PermissionStatus(
+        PermissionKey.ACCESSIBILITY, tr("Accessibility service", "접근성 서비스"), tr("Reads the screen and taps for you", "화면을 읽고 대신 눌러요"),
+        granted = !state.broken,
+        hint = if (state == AccessState.NOT_ANSWERING) {
+            ServiceText.NOT_ANSWERING
+        } else {
+            tr("If Lucirion Voice is greyed out in the list: Settings › Apps › Lucirion Voice › top-right ⋮ › Allow restricted settings, then turn it on again.", "목록에서 Lucirion Voice가 회색으로 막혀 있으면: 설정 › 애플리케이션 › Lucirion Voice › 오른쪽 위 ⋮ › ‘제한된 설정 허용’ 후 다시 켜 주세요.")
+        },
+    )
 
     private fun assistantHeld(context: Context): Boolean {
         val rm = context.getSystemService(RoleManager::class.java) ?: return false
@@ -124,6 +129,6 @@ object Permissions {
                 continue
             }
         }
-        Toast.makeText(context, tr("Couldn't open the settings screen", "설정 화면을 열 수 없어요"), Toast.LENGTH_SHORT).show()
+        com.phoneuse.app.Refusals.tell(context, tr("Couldn't open the settings screen", "설정 화면을 열 수 없어요"))
     }
 }

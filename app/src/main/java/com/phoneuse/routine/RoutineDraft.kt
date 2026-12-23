@@ -136,12 +136,19 @@ data class RoutineDraft(
 /** A starting point on the routine screen; place templates still need the place picked. */
 data class RoutineTemplate(val title: String, val description: String, val draft: RoutineDraft)
 
-/** The eight templates of the routine screen. */
+/** The templates of the routine screen. */
 object RoutineTemplates {
+    /**
+     * Those that work in this build: place routines need the background location this app does not ask for
+     * (RoutineGeofences.available is false), so their templates are not offered (GOLOS K92, UX-12).
+     */
+    val all: List<RoutineTemplate> get() = every.filter { it.draft.trigger != TriggerKind.PLACE }
+
     /** Parcel notifications are written by local couriers, so the word follows the device region, not the app language. */
     fun parcelKeyword(): String = if (Region.country == "KR") "택배" else "deliver"
 
-    val all: List<RoutineTemplate> get() = listOf(
+    /** All eight, the place ones included. */
+    internal val every: List<RoutineTemplate> get() = listOf(
         RoutineTemplate(
             tr("Morning briefing", "아침 브리핑"), tr("Daily 07:30 · weather, today's schedule, important overnight notifications", "매일 07:30 · 날씨, 오늘 일정, 밤사이 중요한 알림"),
             RoutineDraft(

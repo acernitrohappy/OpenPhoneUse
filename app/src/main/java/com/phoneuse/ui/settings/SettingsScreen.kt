@@ -105,6 +105,7 @@ import com.phoneuse.ui.theme.PuSwitch
 import com.phoneuse.ui.theme.Segmented
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.home.Brain
+import com.phoneuse.ui.home.NoVoiceYet
 import com.phoneuse.voice.RecognitionModeStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -256,6 +257,7 @@ fun SettingsScreen(
     val quickCommands by settings.quickCommands.collectAsState(true) // GOLOS K43
     val mapsOnline by settings.mapsOnline.collectAsState(SettingsStore.MAPS_ONLINE_DEFAULT)
     var cloudDialog by remember { mutableStateOf(false) }
+    var noVoice by remember { mutableStateOf<String?>(null) } // GOLOS K92: «Без экрана» was turned on without a voice
 
     if (permissionsOpen) {
         BackHandler { permissionsOpen = false }
@@ -349,8 +351,6 @@ fun SettingsScreen(
                 SubRow(tr("Download a model", "모델 다운로드"), tr("Gemma 4 for this phone, from Hugging Face", "이 휴대폰에 맞는 Gemma 4, Hugging Face에서"), onClick = { modelManagerOpen = true })
                 // GOLOS K37: the owner's computer as the model (pc/README.md); the phone's model when it is away.
                 SubRow(com.phoneuse.app.PcBrain.LABEL, tr("Lucirion Voice PC on your Wi-Fi: a faster brain", "집 Wi-Fi의 Lucirion Voice PC: 더 빠른 두뇌"), onClick = { pcBrainOpen = true })
-                // GOLOS K31: the agent prompt (compact for local models by default).
-                ValueRow(tr("Instruction", "지시문"), label(INSTRUCTION_LABELS, instructionMode), onClick = { choice = Choice.INSTRUCTION })
                 SwitchRow(tr("Web search", "웹 검색"), tr("Looks things up on the web when needed and shows sources", "필요하면 웹에서 찾아보고 출처를 보여줘요"), webSearch) { v -> scope.launch { settings.setWebSearch(v) } }
                 // GOLOS K43: simple requests are done by the code at once, without the model and the network.
                 SwitchRow(
@@ -378,7 +378,12 @@ fun SettingsScreen(
                         "화면을 보지 않고 쓰기: 모든 답을 짧게, 이모지 없이 읽어 주고, 동작 뒤에는 새 화면을 짧게 설명해요. «화면에 뭐가 있어», «전부 읽어», «… 눌러», «세 번째 열어», «뒤로»라고 말하세요",
                     ),
                     eyesFree,
-                ) { v -> scope.launch { settings.setEyesFree(v) } }
+                ) { v ->
+                    scope.launch {
+                        settings.setEyesFree(v)
+                        if (v) noVoice = noVoiceWarning(context)
+                    }
+                }
                 // On by default and apart from "Read answers aloud": the user may not see the screen.
                 SwitchRow(
                     tr("Voice confirmation", "음성으로 확인"),
@@ -389,8 +394,8 @@ fun SettingsScreen(
                 SwitchRow(
                     tr("Only local voice", "휴대폰 음성만 사용"),
                     tr(
-                        "Speech is recognised and read only by the voice models downloaded to this phone, never by the system's voice services. Without a voice model, voice input is off until you download one",
-                        "이 휴대폰에 내려받은 음성 모델로만 말을 알아듣고 읽어요. 시스템 음성 서비스는 쓰지 않아요. 음성 모델이 없으면 내려받을 때까지 음성 입력을 쓸 수 없어요",
+                        "Speech is recognised only on this phone, by a downloaded model. Answers are read by a downloaded voice; until there is one, by the phone's own voice, and only if it works without the internet",
+                        "말은 내려받은 모델로 이 휴대폰에서만 알아들어요. 답은 내려받은 음성이 읽고, 아직 없으면 인터넷 없이 되는 휴대폰의 음성만 읽어요",
                     ),
                     localVoiceOnly,
                 ) { v -> scope.launch { settings.setLocalVoiceOnly(v) } }
@@ -501,16 +506,8 @@ fun SettingsScreen(
             Section(tr("Check and log", "확인과 기록"))
             Group {
                 // GOLOS K36: the first-run setup again, step by step.
-                SubRow(tr("Setup wizard", "설정 마법사"), tr("Model, voice, accessibility service, permissions, a spoken check", "모델, 음성, 접근성 서비스, 권한, 음성 확인"), onClick = onOpenSetup, first = true)
-                DiagnosticsEntry() // GOLOS K23: "Check model and voice"
+                SubRow(tr("Setup wizard", "설정 마법사"), tr("Accessibility service, voice, microphone, notifications, a spoken check", "접근성 서비스, 음성, 마이크, 알림, 음성 확인"), onClick = onOpenSetup, first = true)
                 SelfCheckEntry() // GOLOS K49: "Self-check"
-                SpeedEntry() // GOLOS K62: "Speed"
-                SubRow(tr("Usage", "사용량"), tr("Requests and tokens of the cloud providers", "클라우드 제공자의 요청과 토큰"), onClick = onOpenUsage)
-            }
-
-            Section(tr("Connections", "연결"))
-            Group {
-                SubRow(tr("Connectors", "커넥터"), connectorsSummary.ifEmpty { tr("Google, Notion, MCP servers", "Google, Notion, MCP 서버") }, onClick = onOpenConnectors, first = true)
             }
 
             Section(tr("Notifications and routines", "알림과 루틴"))
@@ -527,6 +524,16 @@ fun SettingsScreen(
                 ValueRow(tr("App language", "앱 언어"), label(AppLanguageChoice.OPTIONS, appLanguage), onClick = { choice = Choice.LANGUAGE })
                 ValueRow(tr("Text size", "글자 크기"), label(FONT_LABELS, fontSize), onClick = { choice = Choice.FONT })
                 ValueRow(tr("On the unfolded screen", "펼친 화면에서"), label(UNFOLDED_LABELS, unfolded), onClick = { choice = Choice.UNFOLDED })
+            }
+
+            // GOLOS K92 (UX-13): what only a specialist needs, together at the end: the owner's settings are above.
+            Section(tr("For a specialist", "전문가용"))
+            Group {
+                ValueRow(tr("Instruction", "지시문"), label(INSTRUCTION_LABELS, instructionMode), onClick = { choice = Choice.INSTRUCTION }, first = true)
+                DiagnosticsEntry() // GOLOS K23: "Check model and voice"
+                SpeedEntry() // GOLOS K62: "Speed"
+                SubRow(tr("Usage", "사용량"), tr("Requests and tokens of the cloud providers", "클라우드 제공자의 요청과 토큰"), onClick = onOpenUsage)
+                SubRow(tr("Connectors", "커넥터"), connectorsSummary.ifEmpty { tr("Google, Notion, MCP servers", "Google, Notion, MCP 서버") }, onClick = onOpenConnectors)
             }
 
             Section(tr("About", "정보"))
@@ -655,6 +662,25 @@ fun SettingsScreen(
             ) { v -> scope.launch { settings.setScreenContent(v) } }
         }
     }
+    noVoice?.let { warning ->
+        LaunchedEffect(warning) { com.phoneuse.app.AppVoice.speak(context, warning) }
+        AlertDialog(
+            onDismissRequest = { noVoice = null },
+            containerColor = c.surface,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text(NoVoiceYet.TITLE, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.text) },
+            text = { Text(warning, fontSize = 16.sp, lineHeight = 23.sp, color = c.text2) },
+            confirmButton = {
+                TextButton(onClick = {
+                    noVoice = null
+                    modelManagerOpen = true
+                }) { Text(NoVoiceYet.DOWNLOAD, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            },
+            dismissButton = {
+                TextButton(onClick = { noVoice = null }) { Text(com.phoneuse.voice.VoiceModelsNotice.LATER, color = c.text, fontSize = 15.sp) }
+            },
+        )
+    }
     shorten?.let { (days, count) ->
         AlertDialog(
             onDismissRequest = { shorten = null },
@@ -735,6 +761,13 @@ fun SettingsScreen(
     }
 }
 
+/** What to say when «Без экрана» is turned on while no voice is downloaded; null when one is. */
+private suspend fun noVoiceWarning(context: android.content.Context): String? {
+    val tag = com.phoneuse.i18n.Lang.tag
+    val local = com.phoneuse.voice.VoiceEngines.of(context).forSpeaking(tag) is com.phoneuse.voice.VoiceEngines.Choice.Local
+    return NoVoiceYet.warning(local, !local && com.phoneuse.app.ReadAloud.canSpeak(context, java.util.Locale.forLanguageTag(tag)))
+}
+
 /** What the settings screen shows and changes about memory and personalization. */
 data class MemorySettings(
     val enabled: Boolean = true,
@@ -765,7 +798,7 @@ private fun SubRow(title: String, sub: String, onClick: () -> Unit, first: Boole
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, color = c.text)
-            Text(sub, fontSize = 12.5.sp, color = c.textSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, fontSize = 12.5.sp, color = c.textSub, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         Text("›", fontSize = 13.5.sp, color = c.textSub)

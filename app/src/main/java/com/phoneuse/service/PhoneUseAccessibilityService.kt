@@ -73,6 +73,7 @@ class PhoneUseAccessibilityService : AccessibilityService() {
             "connect.windows" to { refreshIgnoredWindows() },
         )
         connections.incrementAndGet()
+        Guard.run("connect.watch") { ServiceWatch.connected(this) }
         // GOLOS K86: a note of the demonstration (a banking app is not recorded) is shown and read by TalkBack.
         com.phoneuse.agent.skills.PathDemo.onNote = { note ->
             android.os.Handler(mainLooper).post { Guard.run("path demo note") { android.widget.Toast.makeText(this, note, android.widget.Toast.LENGTH_LONG).show() } }
@@ -108,7 +109,10 @@ class PhoneUseAccessibilityService : AccessibilityService() {
      */
     fun reportConnectionLost() {
         Log.w(TAG, "accessibility connection lost; the service has to be switched on again")
-        if (instance === this) _connected.value = false
+        if (instance === this) {
+            _connected.value = false
+            Guard.run("lost.watch") { ServiceWatch.disconnected(this) }
+        }
     }
 
     /** Main thread, for every event: kept light, and an error in it is recorded, never thrown (GOLOS K28). */
@@ -193,6 +197,8 @@ class PhoneUseAccessibilityService : AccessibilityService() {
         if (instance === this) {
             instance = null
             _connected.value = false
+            // GOLOS K92: a restart comes back by itself; a loss that stays is told to the user (ServiceWatch).
+            Guard.run("clear.watch") { ServiceWatch.disconnected(this) }
         }
     }
 

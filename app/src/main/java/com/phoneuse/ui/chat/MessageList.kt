@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -247,11 +248,10 @@ private fun AssistantMessage(
     // An older card of a kind shown again later: its prompt would be read against the newer card.
     val olderCardAction: (com.phoneuse.cards.CardAction) -> Unit = { action ->
         if (action is com.phoneuse.cards.CardAction.Prompt) {
-            Toast.makeText(
+            com.phoneuse.app.Refusals.tell(
                 context,
                 tr("A newer card of this kind is below. Use that one, or say which one you mean", "아래에 더 새 카드가 있어요. 그 카드를 쓰거나 어느 것인지 말해 주세요"),
-                Toast.LENGTH_SHORT,
-            ).show()
+            )
         } else {
             onCardAction(action)
         }
@@ -306,15 +306,15 @@ private fun UsedMemoryChips(used: List<MemoryRef>, onOpen: () -> Unit) {
         for (m in used.take(MAX_MEMORY_CHIPS)) {
             Box(
                 Modifier
-                    .height(26.dp)
+                    .heightIn(min = 48.dp)
                     .widthIn(max = 220.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(pu.memorySoft)
                     .clickable(role = Role.Button, onClickLabel = tr("Open memory", "메모리 열기"), onClick = onOpen)
-                    .padding(horizontal = 9.dp),
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(m.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = pu.memory, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(m.text, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = pu.memory, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         if (used.size > MAX_MEMORY_CHIPS) Text("+${used.size - MAX_MEMORY_CHIPS}", style = MonoStyle, fontSize = 12.5.sp, color = pu.textSub)
@@ -351,7 +351,7 @@ private fun RememberedLine(memory: MemoryRef, kept: Boolean, onUndo: () -> Unit)
         if (kept) {
             Box(
                 Modifier
-                    .heightIn(min = 32.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(role = Role.Button, onClickLabel = tr("Undo this memory", "이 기억 취소"), onClick = onUndo)
                     .padding(horizontal = 10.dp),
@@ -391,7 +391,7 @@ private fun ForgottenLine(memory: ForgottenMemory, restored: Boolean, onRestore:
         if (!restored) {
             Box(
                 Modifier
-                    .heightIn(min = 32.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(role = Role.Button, onClickLabel = tr("Restore this memory", "이 기억 되돌리기"), onClick = onRestore)
                     .padding(horizontal = 10.dp),
@@ -428,10 +428,12 @@ private fun SourcesLine(sources: List<SourceLink>, onCardAction: (CardAction) ->
                 Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .clickable(role = Role.Button, onClickLabel = tr("Open source", "출처 열기")) { onCardAction(CardAction.OpenUrl(s.url)) }
-                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                    .heightIn(min = 48.dp)
+                    .wrapContentHeight(Alignment.CenterVertically)
+                    .padding(vertical = 4.dp, horizontal = 6.dp),
                 fontSize = 12.5.sp,
                 color = pu.textSub,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -469,9 +471,9 @@ private fun StepsPanel(steps: List<StepLog>) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(40.dp)
-                .clickable(onClickLabel = if (open) tr("Collapse steps", "단계 접기") else tr("Expand steps", "단계 펼치기")) { open = !open }
-                .padding(horizontal = 14.dp),
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = if (open) tr("Collapse steps", "단계 접기") else tr("Expand steps", "단계 펼치기")) { open = !open }
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(PuIcons.Check, null, tint = pu.success, modifier = Modifier.size(16.dp))
@@ -482,7 +484,7 @@ private fun StepsPanel(steps: List<StepLog>) {
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Medium,
                 color = pu.text,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Icon(if (open) PuIcons.ChevronUp else PuIcons.ChevronDown, null, tint = pu.textSub, modifier = Modifier.size(16.dp))
@@ -533,9 +535,9 @@ private fun LiveStepsRow(steps: List<StepLog>) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(40.dp)
-                .clickable(onClickLabel = if (open) tr("Collapse steps", "단계 접기") else tr("Expand steps", "단계 펼치기")) { open = !open }
-                .padding(horizontal = 14.dp),
+                .heightIn(min = 48.dp)
+                .clickable(role = Role.Button, onClickLabel = if (open) tr("Collapse steps", "단계 접기") else tr("Expand steps", "단계 펼치기")) { open = !open }
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AgentDot()
@@ -545,7 +547,7 @@ private fun LiveStepsRow(steps: List<StepLog>) {
                 modifier = Modifier.weight(1f),
                 fontSize = 13.5.sp,
                 color = pu.liveText,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.width(8.dp))

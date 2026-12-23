@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -77,6 +77,8 @@ import com.phoneuse.ui.chat.ConfirmDetails
 import com.phoneuse.ui.chat.OptionButtons
 import com.phoneuse.ui.chat.confirmCopy
 import com.phoneuse.ui.chat.look
+import com.phoneuse.ui.home.AnnouncerNode
+import com.phoneuse.ui.home.HomeText
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.ButtonPair
 import com.phoneuse.ui.theme.IconBtn
@@ -242,6 +244,7 @@ fun DockContent(
                 ),
             verticalArrangement = Arrangement.spacedBy(if (card == null) 10.dp else 12.dp),
         ) {
+            AnnouncerNode() // K92: the task's questions, for a screen reader
             val input: @Composable (String, Boolean) -> Unit = { placeholder, stopInPill ->
                 InputPill(
                     draft = draft,
@@ -298,23 +301,25 @@ private fun StatusHeader(phase: AgentPhase, onStop: () -> Unit) {
                 AgentPhase.WAITING_USER -> tr("Waiting for your answer", "답을 기다리는 중")
                 AgentPhase.IDLE -> tr("Wrapping up", "정리 중")
             },
-            Modifier.weight(1f),
+            // GOLOS K92 (UX-06): TalkBack says what the task does now, over the other app.
+            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             fontSize = 14.5.sp,
             fontWeight = FontWeight.Medium,
             color = c.text,
         )
         Row(
             Modifier
-                .height(36.dp)
+                .heightIn(min = STOP_MIN_DP.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(c.dangerSoft)
                 .clickable(role = Role.Button, onClick = onStop)
-                .padding(start = 12.dp, end = 14.dp),
+                .semantics { contentDescription = HomeText.STOP_LABEL }
+                .padding(start = 18.dp, end = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(c.danger))
             Spacer(Modifier.width(6.dp))
-            Text(tr("Stop", "중단"), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = c.danger)
+            Text(tr("Stop", "중단"), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.danger)
         }
     }
 }
@@ -396,17 +401,17 @@ private fun InputPill(
         if (stopInPill && text.isBlank()) {
             Box(
                 Modifier
-                    .size(40.dp)
+                    .size(STOP_MIN_DP.dp)
                     .clip(CircleShape)
                     .background(c.dangerSoft)
                     .clickable(role = Role.Button, onClick = onStop)
-                    .semantics { contentDescription = tr("Stop", "중단") },
+                    .semantics { contentDescription = HomeText.STOP_LABEL },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(11.dp).clip(RoundedCornerShape(2.dp)).background(c.danger))
             }
         } else {
-            SendCircle(onSend, enabled = text.isNotBlank(), size = 40.dp)
+            SendCircle(onSend, enabled = text.isNotBlank())
         }
     }
 }

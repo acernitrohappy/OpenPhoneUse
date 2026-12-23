@@ -179,7 +179,14 @@ class MainActivity : ComponentActivity() {
             PhoneUseTheme(dark, fontSize.scale, golosText = true) {
                 // Card state by card, above every layout: a card keeps its selection when it moves between
                 // the chat, the unfolded result pane and flex mode.
-                AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
+                Box(Modifier.fillMaxSize()) {
+                    AppRoot(theme, resumeTick, openRequest, nudgeRequest, { nudgeRequest = null }, screenRequest, { screenRequest = null }, promptRequest, { promptRequest = null }) { openRequest = null }
+                    // GOLOS K92: why something did not start, and a screen reader's lines, over every screen.
+                    com.phoneuse.ui.home.NoticeHost(
+                        Modifier.align(Alignment.TopCenter).widthIn(max = 640.dp)
+                            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+                    )
+                }
             }
         }
     }
@@ -561,6 +568,13 @@ private fun AppRoot(
     LaunchedEffect(resumeTick) {
         val local = withContext(Dispatchers.Default) { com.phoneuse.voice.VoiceEngines.of(context).canListenLocally() }
         voiceModelsNotice = com.phoneuse.voice.VoiceModelsNotice.show(settings.localVoiceOnly.first(), local, settings.voiceModelsNoticeShown.first())
+    }
+    // GOLOS K92: a dialog over the mic is said too (TalkBack reads it by itself).
+    val voiceOfferShown = voiceModelsNotice && !understandNotice && !inSetup
+    LaunchedEffect(voiceOfferShown) {
+        if (voiceOfferShown && com.phoneuse.app.AppVoice.wanted()) {
+            com.phoneuse.app.AppVoice.speak(context, com.phoneuse.voice.VoiceModelsNotice.SPOKEN)
+        }
     }
     if (voiceModelsNotice && !understandNotice && !inSetup) {
         val answered = { download: Boolean ->

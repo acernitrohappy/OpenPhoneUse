@@ -33,6 +33,8 @@ class PhoneUseApp : Application() {
         }
         AppGraph.init(this)
         Guard.run("app.restoreLanguage") { restoreLanguage() }
+        // GOLOS K92: a phone that turned the accessibility service off together with the process is noticed at the next start.
+        Guard.run("app.serviceWatch") { com.phoneuse.service.ServiceWatch.processStarted(this) }
         Guard.run("app.understandSweep") { com.phoneuse.understand.UnderstandScheduler.ensureSweep(this) }
     }
 

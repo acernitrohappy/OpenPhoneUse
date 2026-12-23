@@ -60,9 +60,9 @@ class K44WizardListenerTest {
         val ready = SetupFacts(modelInstalled = true, brainIsPhone = true, accessibility = true, microphone = true)
         assertEquals(emptyList<SetupStep>(), FirstRun.missingForTasks(ready))
         Lang.choose(AppLanguage.RUSSIAN)
-        assertEquals(7, FirstRun.steps.size)
-        assertEquals("Шаг 5 из 7", FirstRun.counter(SetupStep.NOTIFICATIONS))
-        assertEquals("Шаг 7 из 7", FirstRun.counter(SetupStep.CHECK))
+        assertEquals(8, FirstRun.steps.size)
+        assertEquals("Шаг 6 из 8", FirstRun.counter(SetupStep.NOTIFICATIONS))
+        assertEquals("Шаг 7 из 8", FirstRun.counter(SetupStep.CHECK))
     }
 
     @Test fun notificationAccessOpensGolosOwnSwitchFirst() {
