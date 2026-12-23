@@ -42,12 +42,15 @@ object TextToolCalls {
         val (calls, rest) = Gemma4ToolCalls.extract(Gemma4ToolCalls.splitThinking(text).first, byName.keys)
         if (calls.isEmpty()) return null
         // K89 (S10): the call must be the whole reply; one inside words may be a quoted message («Иван пишет: [tap …]»).
-        if (CallMarkers.scrub(rest).replace(WRAPPING, "").isNotBlank()) return null
+        if (!onlyWrapping(rest)) return null
         val checked = calls.map { c -> byName[c.name]?.let { validate(c.name, c.argumentsJson, it) } ?: return null }
         val n = seq.incrementAndGet()
         val out = checked.mapIndexed { i, (name, args) -> InputItem.FunctionCall("text_call_${n}_$i", name, args) }
         return out to null
     }
+
+    /** K89 (S10): whether [rest], what is left of a reply without its calls, has no words of its own. */
+    internal fun onlyWrapping(rest: String): Boolean = CallMarkers.scrub(rest).replace(WRAPPING, "").isBlank()
 
     /** What may stand around a call that is the whole reply: fences with their language, tags, stray punctuation. */
     private val WRAPPING = Regex("""```[ \t]*[A-Za-z_]*|</?(?:tool_calls?|function_calls?|tools?)>|[\s`;,.]+""")
