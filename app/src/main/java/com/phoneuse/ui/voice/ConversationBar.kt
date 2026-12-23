@@ -53,7 +53,8 @@ fun ConversationBar(modifier: Modifier = Modifier, onEnd: () -> Unit = { Convers
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 ConversationText.status(ui.phase, ui.listening),
-                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                // K92: not while the microphone is open: it would hear TalkBack.
+                Modifier.weight(1f).then(if (ui.listening) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite }),
                 fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = c.text,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )

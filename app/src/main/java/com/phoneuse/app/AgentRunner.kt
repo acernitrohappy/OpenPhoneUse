@@ -3,11 +3,8 @@ package com.phoneuse.app
 import com.phoneuse.i18n.tr
 import android.content.Context
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import android.widget.Toast
 import com.phoneuse.agent.AgentEvent
 import com.phoneuse.agent.AgentLoop
 import com.phoneuse.agent.TaskReply
@@ -160,7 +157,6 @@ class AgentRunner(
         SupervisorJob() + Dispatchers.Default +
             CoroutineExceptionHandler { _, e -> Log.e(TAG, "uncaught runner error: ${e.javaClass.simpleName}") },
     )
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val runSlot = RunSlot()
 
     /** GOLOS K47: when the current task started, as its mark for the crash journal says ([com.phoneuse.crash.AppExits]). */
@@ -315,7 +311,7 @@ class AgentRunner(
         quiet: Boolean = source == Source.ROUTINE,
     ): Boolean {
         if (source == Source.ASSIST && PhoneUseAccessibilityService.instance?.overlay == null) {
-            if (!quiet) toast(if (running.value) tr("Already running", "이미 실행 중이에요") else NO_SERVICE)
+            if (!quiet) refuse(if (running.value) tr("Already running", "이미 실행 중이에요") else noService(), Source.ASSIST)
             return false
         }
         val files = source.allowed(attachments)
@@ -334,7 +330,7 @@ class AgentRunner(
                 .also { job = it }
         }
         if (launched == null) {
-            if (!quiet) toast(tr("Already running", "이미 실행 중이에요"))
+            if (!quiet) refuse(tr("Already running", "이미 실행 중이에요"), source)
             return false
         }
         // A new run silences a reply still being read aloud (not a refused one, e.g. a routine firing while busy).
@@ -435,7 +431,7 @@ class AgentRunner(
     ) {
         st.runJob = currentCoroutineContext()[Job]
         // Read once: getters in this very large method trip a D8 register bug (VerifyError on device).
-        val msg = RunMessages()
+        val msg = RunMessages(noService = noService())
 
         // Shows the overlay; from then on, losing the accessibility service cancels the run as a failure.
         suspend fun engage(): Boolean {
@@ -502,7 +498,7 @@ class AgentRunner(
             if (backend is PcBackend) ModelSwitch.ranOnComputer(chats, id) // K81: its history never goes to a cloud
             if (source == Source.ASSIST && !engage()) {
                 st.reply = TaskReply.failure(msg.noService)
-                toast(msg.noService)
+                refuse(msg.noService, source)
                 return
             }
             // GOLOS K57: «кто мне написал сегодня», «что в вотсапе»: from the message journal, no model and no screen. Names and
@@ -619,7 +615,11 @@ class AgentRunner(
             // watching a routine: its voice needs the screen on or headphones, and it gives up after a while. A spoken
             // "yes" counts only on an unlocked phone and never for a payment, security step, deletion or call (K20).
             val runGate = RunGates.build(
-                RoutingUserGate(overlay.gate, chatGate) { overlay.active },
+                // K92: the task's own questions are said too, not only shown.
+                SpokenQuestionGate(
+                    RoutingUserGate(overlay.gate, chatGate) { overlay.active },
+                    AndroidQuestionVoice(context, settings, source, listening::someoneCanHear, listening::locked),
+                ),
                 source,
                 voice = AndroidConfirmVoice(context),
                 voiceSetting = { settings.voiceConfirm.first() },
@@ -948,7 +948,14 @@ class AgentRunner(
         if (hybrid && !Network.any(context)) return own
         // GOLOS K80: a computer that does not answer in ~3 s hands the task to the phone's own model, never to a cloud.
         val phoneModel = if (own != null && PrivacyPolicy.isLocal(own.mode)) null else settings.backendFor(AuthMode.LOCAL, planAuth, LocalModelSource.of(context))
-        return PcBrain.forRun(settings, http, own, HybridBrain.PC_WAIT_MS, phoneModel) { st.notice = PcBrain.join(st.notice, it) }
+        var away = false
+        val chosen = PcBrain.forRun(settings, http, own, HybridBrain.PC_WAIT_MS, phoneModel) {
+            st.notice = PcBrain.join(st.notice, it)
+            if (it == PcBrain.UNREACHABLE) away = true
+        }
+        // K92 (UX-04): who does not see the line under the answer hears it; not when the phone has no model to do it with.
+        if (away && chosen != null) AppVoice.say(context, PcBrain.UNREACHABLE)
+        return chosen
     }
 
     /** K42: the place of a run that reached a model goes on its result, and a cloud run is counted (Settings › Privacy). */
@@ -1234,8 +1241,9 @@ class AgentRunner(
      */
     suspend fun brainProblem(): BrainProblem? {
         val configured = resolveBackend() != null
-        val facts = brainFacts(configured, null)
-        if (configured || !facts.pcChosen || !facts.cloudAllowed) return BrainReadiness.problem(facts)
+        // K92 (UX-04): with GOLOS PC off a task goes to the phone's own model (pcOrOwn), whatever brain is chosen.
+        val facts = brainFacts(configured, null).copy(phoneModel = settings.backendFor(AuthMode.LOCAL, planAuth, LocalModelSource.of(context)) != null)
+        if (configured || !facts.pcChosen || !facts.cloudAllowed || facts.phoneModel) return BrainReadiness.problem(facts)
         val pairing = PcBrain.load(settings)
         val reachable = pairing != null && try {
             com.phoneuse.pc.PcLink(http).reachable(pairing)
@@ -1280,9 +1288,12 @@ class AgentRunner(
         }
     }
 
-    private fun toast(message: String) {
-        mainHandler.post { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
-    }
+    /** K92 (UX-10): why nothing started, shown and said; a request from the voice sheet is always answered aloud. */
+    private fun refuse(message: String, source: Source) = Refusals.tell(context, message, byVoice = source == Source.ASSIST)
+
+    /** Why the phone cannot be operated: the service is off, or on and silent (K92, UX-03). */
+    private fun noService(): String =
+        if (com.phoneuse.service.ServiceWatch.state(context) == com.phoneuse.service.AccessState.NOT_ANSWERING) com.phoneuse.service.ServiceText.NOT_ANSWERING else NO_SERVICE
 
     private fun routineTitle(routine: RoutineRun?): String? = routine?.let { tr("Routine · ${it.title}", "루틴 · ${it.title}") }
 

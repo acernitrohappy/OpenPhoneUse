@@ -1,7 +1,6 @@
 package com.phoneuse.assist
 
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -98,7 +97,7 @@ class AssistVoiceActivity : ComponentActivity() {
             val result = AssistSession.sender.submit(text, conversation) {}
             // No sheet to keep open here: say why and keep the words visible.
             if (result is SubmitResult.Blocked) {
-                Toast.makeText(applicationContext, "${result.reason}: $text", Toast.LENGTH_LONG).show()
+                com.phoneuse.app.Refusals.tell(applicationContext, "${result.reason}: $text", byVoice = true)
             }
         }
     }

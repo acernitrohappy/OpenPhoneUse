@@ -59,6 +59,11 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- GOLOS K92: Android 11+ shows the phone's speech engine only to an app that names it here (not a permission);
+             without it the app cannot speak until its own voice is downloaded. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <!-- Map apps that take a route from a card (MapsIntents). -->
         <package android:name="com.nhn.android.nmap" />
         <package android:name="net.daum.android.map" />

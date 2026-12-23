@@ -12,7 +12,7 @@ object DiagnosticText {
     val start: String get() = tr("Start the check", "점검 시작")
     val again: String get() = tr("Check again", "다시 점검")
     val share: String get() = tr("Share the report", "보고서 공유")
-    val say: String get() = tr("Say: «Голос, поставь будильник на семь утра»", "말하기: «Голос, поставь будильник на семь утра»")
+    val say: String get() = tr("Say: «Люцирион, поставь будильник на семь утра»", "말하기: «Люцирион, поставь будильник на семь утра»")
     val intro: String get() = tr(
         "The app loads the local model on the GPU and on the CPU, measures how fast it reads and writes, lets it choose " +
             "a tool for five test commands (nothing is done), and checks speech recognition and the voice. It takes " +

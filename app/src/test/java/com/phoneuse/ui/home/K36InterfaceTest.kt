@@ -185,13 +185,14 @@ class K36InterfaceTest {
 
     // 4. First-run setup
 
-    @Test fun theSetupHasTheSevenStepsInTheOwnersOrder() {
+    @Test fun theSetupHasTheEightStepsInTheOrderOfK92() {
         assertEquals(
-            listOf(SetupStep.LANGUAGE, SetupStep.MODEL, SetupStep.VOICE, SetupStep.ACCESSIBILITY, SetupStep.NOTIFICATIONS, SetupStep.MICROPHONE, SetupStep.CHECK),
+            // GOLOS K92: sight first, the service and the voice early, the neural network last and optional.
+            listOf(SetupStep.SIGHT, SetupStep.LANGUAGE, SetupStep.ACCESSIBILITY, SetupStep.VOICE, SetupStep.MICROPHONE, SetupStep.NOTIFICATIONS, SetupStep.CHECK, SetupStep.MODEL),
             FirstRun.steps,
         )
         Lang.choose(AppLanguage.RUSSIAN)
-        assertEquals("Шаг 4 из 7", FirstRun.counter(SetupStep.ACCESSIBILITY))
+        assertEquals("Шаг 3 из 8", FirstRun.counter(SetupStep.ACCESSIBILITY))
         assertEquals("Настроим Lucirion Voice", FirstRunText.TITLE)
         assertEquals("Пропустить", FirstRunText.SKIP)
         assertEquals("Открыть нужный экран", FirstRunText.OPEN_SCREEN)
@@ -203,7 +204,7 @@ class K36InterfaceTest {
     @Test fun eachStepChecksItself() {
         val none = SetupFacts()
         assertTrue(FirstRun.done(SetupStep.LANGUAGE, none))
-        for (step in FirstRun.steps - SetupStep.LANGUAGE) assertFalse(step.name, FirstRun.done(step, none))
+        for (step in FirstRun.steps - SetupStep.LANGUAGE - SetupStep.SIGHT) assertFalse(step.name, FirstRun.done(step, none))
         // A model on the phone counts only while GOLOS thinks with it.
         assertFalse(FirstRun.done(SetupStep.MODEL, none.copy(modelInstalled = true)))
         assertTrue(FirstRun.done(SetupStep.MODEL, none.copy(modelInstalled = true, brainIsPhone = true)))
@@ -219,8 +220,9 @@ class K36InterfaceTest {
     }
 
     @Test fun whatATaskNeedsAndWhenTheHomeScreenRemindsOfIt() {
-        assertEquals(listOf(SetupStep.MODEL, SetupStep.ACCESSIBILITY, SetupStep.MICROPHONE), FirstRun.missingForTasks(SetupFacts()))
-        val ready = SetupFacts(modelInstalled = true, brainIsPhone = true, accessibility = true, microphone = true)
+        // GOLOS K92: not the model: the quick commands do simple tasks without it.
+        assertEquals(listOf(SetupStep.ACCESSIBILITY, SetupStep.MICROPHONE), FirstRun.missingForTasks(SetupFacts()))
+        val ready = SetupFacts(accessibility = true, microphone = true)
         assertEquals(emptyList<SetupStep>(), FirstRun.missingForTasks(ready))
         assertTrue(FirstRun.reminderOnHome(SetupState.SKIPPED, SetupFacts()))
         assertFalse(FirstRun.reminderOnHome(SetupState.SKIPPED, ready))

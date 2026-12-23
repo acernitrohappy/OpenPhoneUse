@@ -89,6 +89,16 @@ fun VoiceWave(level: Float, color: Color, modifier: Modifier = Modifier, bars: I
 }
 
 /**
+ * GOLOS K92 (UX-08): whether a screen reader may announce the words of a voice input now. Never while the microphone is
+ * open or opening: it would hear them, and they would talk over the user. The tick says that it listens; the final
+ * words and errors are announced.
+ */
+internal fun announcedWhileVoice(phase: VoicePhase): Boolean = phase == VoicePhase.PROCESSING || phase == VoicePhase.ERROR
+
+private fun Modifier.announced(phase: VoicePhase): Modifier =
+    if (announcedWhileVoice(phase)) semantics { liveRegion = LiveRegionMode.Polite } else this
+
+/**
  * The composer while listening: × cancel, the live waveform over what has been heard so far (or the inline
  * error), and a round done button (✓; a spinner while the final text comes; 🎤 to try again after an error).
  */
@@ -120,7 +130,7 @@ fun VoiceBar(state: VoiceState, onCancel: () -> Unit, onDone: () -> Unit, onRetr
                 if (state.partial.isNotEmpty()) {
                     Text(
                         state.partial,
-                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        Modifier.announced(state.phase),
                         fontSize = 16.sp,
                         lineHeight = 22.sp,
                         color = c.text,
@@ -253,7 +263,7 @@ fun VoiceCaption(state: VoiceState, idleTitle: String, idleHint: String, modifie
                 Text(
                     // GOLOS K73: until the microphone is really open, "one moment", so the first word is not said too early.
                     state.partial.ifEmpty { if (state.phase == VoicePhase.STARTING) tr("One moment…", "잠시만요…") else tr("Listening…", "듣고 있어요…") },
-                    Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                    Modifier.fillMaxWidth().announced(state.phase),
                     fontSize = 15.sp,
                     lineHeight = 21.sp,
                     fontWeight = if (state.partial.isEmpty()) FontWeight.SemiBold else FontWeight.Normal,

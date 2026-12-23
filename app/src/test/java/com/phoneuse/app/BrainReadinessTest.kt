@@ -138,9 +138,13 @@ class BrainReadinessTest {
         assertEquals(t.MIC_HINT, t.micHint(false))
         assertEquals(t.MIC, t.micName(false))
         // No examples of tasks while it cannot do them; the heading stays (the e2e flows find the home screen by it).
-        assertEquals("Lucirion Voice пока не может выполнять поручения. Сначала сделайте то, что написано выше", t.micHint(true))
-        assertEquals("Скажите, что сделать. Lucirion Voice пока не может выполнять поручения", t.micName(true))
+        assertEquals("Сначала сделайте то, что написано выше", t.micHint(true))
+        assertEquals("Скажите, что сделать. Сначала сделайте то, что написано выше", t.micName(true))
         assertFalse(t.micHint(true).contains("Например"))
+        // GOLOS K92: that is only where nothing works (cloud chosen, not allowed). Without a neural network the simple
+        // commands work, the home screen says so and keeps its examples, which are simple commands.
+        val home = File(listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }, "com/phoneuse/ui/home/GolosHome.kt").readText()
+        assertTrue(home.contains("val nothingWorks = brainProblem != null && !(quickCommands && brainProblem.simpleWork)"))
     }
 
     // The chat's button: kept with the reply.
@@ -167,7 +171,9 @@ class BrainReadinessTest {
         assertTrue(runner.contains("BrainReadiness.whyNot("))
         assertTrue(runner.contains("brainFix = e.brainFix"))
         val home = File(dir, "com/phoneuse/ui/home/GolosHome.kt").readText()
-        val banner = home.indexOf("BrainBanner(brainProblem, onBrainFix)")
+        // GOLOS K92: above the mic while nothing works; else under it, as an offer.
+        val banner = home.indexOf("if (brainProblem != null && nothingWorks) BrainBanner(")
         assertTrue(banner in 0 until home.indexOf("BigMic(voice, label = micTitle)"))
+        assertTrue(home.indexOf("if (brainProblem != null && !nothingWorks) BrainBanner(") > home.indexOf("BigMic(voice, label = micTitle)"))
     }
 }

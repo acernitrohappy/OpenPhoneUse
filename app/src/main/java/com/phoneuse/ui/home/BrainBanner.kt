@@ -40,11 +40,12 @@ object BrainFixRequests {
 }
 
 /**
- * GOLOS K39: above the mic while the brain is not ready: the same reason a task would get, and its button. The text
+ * GOLOS K39: above the mic while the brain is not ready, with its button. GOLOS K92: without a neural network it says that
+ * the simple commands work ([quickWorks]) and what the network would add; a complex task still gets the reason. The text
  * is a polite live region, so TalkBack reads a change (a download's percent moves in [BrainProblem.text]).
  */
 @Composable
-fun BrainBanner(problem: BrainProblem, onFix: (BrainFix) -> Unit, modifier: Modifier = Modifier) {
+fun BrainBanner(problem: BrainProblem, onFix: (BrainFix) -> Unit, modifier: Modifier = Modifier, quickWorks: Boolean = true) {
     val c = pu
     val shape = RoundedCornerShape(16.dp)
     Column(
@@ -57,7 +58,7 @@ fun BrainBanner(problem: BrainProblem, onFix: (BrainFix) -> Unit, modifier: Modi
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            problem.text,
+            problem.banner(quickWorks),
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             fontSize = 17.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = c.accentText,
         )

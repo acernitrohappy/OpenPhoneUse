@@ -17,7 +17,8 @@ import java.io.File
  *
  * [localOnly] is Settings "Only local voice" (GOLOS K12, on by default since K20): while it is on, [listening] and
  * [speaking] never give a system engine that may send audio away; without a usable local model they give null, and
- * the caller says [needsModelMessage] instead. The one system engine allowed then is Android's on-device recognizer
+ * the caller says [needsModelMessage] instead (for speaking: app/ReadAloud then takes the phone's own voice, held to those
+ * that work without a network, [OfflineSystemVoice], GOLOS K92). The one system engine allowed then is Android's on-device recognizer
  * ([onDeviceRecognizer], SpeechRecognizer.createOnDeviceSpeechRecognizer, API 31+), which by its contract never
  * leaves the phone; the caller then makes that one ([VoiceEngine.OnDevice]), never a named service.
  *

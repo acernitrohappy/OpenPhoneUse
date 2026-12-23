@@ -2,7 +2,7 @@
 # The theme follows the system's (run_snimki.sh switches the emulator between light and dark); no data is entered,
 # nothing is downloaded or sent. Each takeScreenshot is a PNG in the working directory (run_snimki.sh collects them).
 appId: com.golosai.app
-name: "K36 снимки - мастер (7 шагов), главный экран, настройки, облако"
+name: "K36 снимки - мастер (8 шагов), главный экран, настройки, облако"
 ---
 - launchApp:
     appId: com.golosai.app
@@ -11,57 +11,65 @@ name: "K36 снимки - мастер (7 шагов), главный экран
 - extendedWaitUntil:
     visible: "Настроим Lucirion Voice"
     timeout: 30000
+# GOLOS K92: the first screen asks whether the owner sees the screen; its two buttons are the whole screen, no "Дальше".
 - extendedWaitUntil:
-    visible: "Шаг 1 из 7"
+    visible: "Шаг 1 из 8"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
-- takeScreenshot: master-1-yazyk
+- takeScreenshot: master-1-vidite-ekran
+- tapOn: "Вижу экран"
+- extendedWaitUntil:
+    visible: "Шаг 2 из 8"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: master-2-yazyk
 - tapOn: "Дальше"
 - extendedWaitUntil:
-    visible: "Шаг 2 из 7"
+    visible: "Шаг 3 из 8"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
-- takeScreenshot: master-2-model
-- tapOn: "Дальше"
-- extendedWaitUntil:
-    visible: "Шаг 3 из 7"
-    timeout: 15000
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: master-3-golos
-- tapOn: "Дальше"
-- extendedWaitUntil:
-    visible: "Шаг 4 из 7"
-    timeout: 15000
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: master-4-specvozmozhnosti
+- takeScreenshot: master-3-specvozmozhnosti
 # The long step: its lower half (restricted settings and battery) too.
 - scroll
-- takeScreenshot: master-4-specvozmozhnosti-niz
+- takeScreenshot: master-3-specvozmozhnosti-niz
 - tapOn: "Дальше"
 - extendedWaitUntil:
-    visible: "Шаг 5 из 7"
+    visible: "Шаг 4 из 8"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
-- takeScreenshot: master-5-uvedomleniya
+- takeScreenshot: master-4-golos
 - tapOn: "Дальше"
 - extendedWaitUntil:
-    visible: "Шаг 6 из 7"
+    visible: "Шаг 5 из 8"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
-- takeScreenshot: master-6-mikrofon
+- takeScreenshot: master-5-mikrofon
 - tapOn: "Дальше"
 - extendedWaitUntil:
-    visible: "Шаг 7 из 7"
+    visible: "Шаг 6 из 8"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: master-6-uvedomleniya
+- tapOn: "Дальше"
+- extendedWaitUntil:
+    visible: "Шаг 7 из 8"
     timeout: 15000
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: master-7-proverka
+- tapOn: "Дальше"
+- extendedWaitUntil:
+    visible: "Шаг 8 из 8"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: master-8-nejroset
 
 # Close the setup; the voice models offer comes once, "Позже".
 - tapOn: "Пропустить"
@@ -100,7 +108,9 @@ name: "K36 снимки - мастер (7 шагов), главный экран
     element: "Мозг \\(где думает Lucirion Voice\\)"
     direction: UP
     timeout: 30000
-- tapOn: "Настройки облака"
+# Since 0.5 the phone is the brain on a clean install, so the card has no "Настройки облака" button (it is drawn only
+# for the brains "Облако" and "Авто"): the cloud page opens from the card's own choice "Облако".
+- tapOn: "Облако"
 - extendedWaitUntil:
     visible: "Облако работает только с вашего разрешения.*"
     timeout: 10000

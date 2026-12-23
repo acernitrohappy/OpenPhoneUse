@@ -304,7 +304,7 @@ private fun SmallButton(text: String, primary: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Box(
         Modifier
-            .height(38.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(if (primary) c.primary else c.surface)
             .then(if (primary) Modifier else Modifier.border(1.dp, c.inputBorder, shape))
@@ -328,7 +328,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, placeholder: 
     Box(
         Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(c.surface)
             .border(1.dp, c.line, shape)
@@ -354,7 +354,7 @@ private fun Tab(label: String, count: Int?, on: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(17.dp)
     Row(
         Modifier
-            .height(34.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(if (on) c.primary else c.surface)
             .border(1.dp, if (on) c.primary else c.inputBorder, shape)
@@ -431,7 +431,7 @@ private fun TinyButton(text: String, primary: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(9.dp)
     Box(
         Modifier
-            .height(32.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(if (primary) c.primary else c.surface)
             .then(if (primary) Modifier else Modifier.border(1.dp, c.inputBorder, shape))

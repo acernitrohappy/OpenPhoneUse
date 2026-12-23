@@ -207,7 +207,7 @@ fun PuButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     fontSize: Int = 15,
-    maxLines: Int = 1,
+    maxLines: Int = 2,
 ) {
     val shape = RoundedCornerShape(radius)
     val (bg, fg) = when (kind) {
@@ -223,7 +223,7 @@ fun PuButton(
             .background(if (enabled) bg else bg.copy(alpha = 0.4f))
             .then(if (kind == ButtonKind.OUTLINE) Modifier.border(1.dp, pu.inputBorder, shape) else Modifier)
             .clickable(enabled = enabled && !loading, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {

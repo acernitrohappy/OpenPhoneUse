@@ -3,6 +3,9 @@ package com.phoneuse.overlay
 import com.phoneuse.i18n.tr
 import com.phoneuse.risk.RiskCategory
 
+/** «Стоп» over another app: the one button that must be hit at once. */
+internal const val STOP_MIN_DP = 56
+
 enum class AgentPhase { IDLE, THINKING, ACTING, WAITING_USER }
 
 /** [id] identifies one request; taps carry it so a stale card cannot answer a newer request. */

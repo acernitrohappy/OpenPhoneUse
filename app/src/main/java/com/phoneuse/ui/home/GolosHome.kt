@@ -96,6 +96,8 @@ fun GolosHome(
     /** GOLOS K39: why a task could not start now (null: it could); a banner above the mic says it. */
     brainProblem: com.phoneuse.app.BrainProblem? = null,
     onBrainFix: (com.phoneuse.app.BrainFix) -> Unit = {},
+    /** GOLOS K92: Settings "Quick commands without the neural network": they run whatever the brain. */
+    quickCommands: Boolean = true,
 ) {
     val c = pu
     val zone = remember { ZoneId.systemDefault() }
@@ -126,10 +128,15 @@ fun GolosHome(
         ) {
             Text(homeDateLine(now, zone), Modifier.padding(horizontal = 4.dp), style = MonoStyle, fontSize = 13.sp, color = c.textSub)
 
-            if (setupLeft) SetupReminder(onSetup)
-            if (brainProblem != null) BrainBanner(brainProblem, onBrainFix)
-            val micHint = HomeText.micHint(brainProblem != null)
-            val micTitle = HomeText.micName(brainProblem != null)
+            // GOLOS K92: the service first: without it nothing is pressed, whatever the setup's state. Its own banner says
+            // what to do, so the setup is not offered beside it; the mic stays near the middle of the screen.
+            val access = rememberAccessState()
+            if (setupLeft && !access.broken) SetupReminder(onSetup)
+            ServiceBanner(access)
+            val nothingWorks = brainProblem != null && !(quickCommands && brainProblem.simpleWork)
+            val micHint = HomeText.micHint(nothingWorks)
+            val micTitle = HomeText.micName(nothingWorks)
+            if (brainProblem != null && nothingWorks) BrainBanner(brainProblem, onBrainFix, quickWorks = quickCommands)
 
             Column(
                 Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -149,6 +156,9 @@ fun GolosHome(
                     VoiceCaption(voice.state, HomeText.MIC, micHint, Modifier.fillMaxWidth(), align = TextAlign.Center)
                 }
             }
+
+            // Simple commands work: what a neural network would add is an offer, under the mic.
+            if (brainProblem != null && !nothingWorks) BrainBanner(brainProblem, onBrainFix, quickWorks = quickCommands)
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionTitle(HomeText.RECENT)

@@ -1,7 +1,6 @@
 package com.phoneuse.ui.chat
 
 import com.phoneuse.i18n.tr
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -60,6 +59,7 @@ import com.phoneuse.chat.MessageRole
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 import com.phoneuse.app.ChatCard
+import com.phoneuse.app.Refusals
 import com.phoneuse.chat.Attachment
 import com.phoneuse.files.AttachmentStore
 import com.phoneuse.phone.NotificationStore
@@ -179,9 +179,9 @@ fun ChatScreen(
                 attachOpen = false
             }
             pending.isNotEmpty() && (running || card != null) ->
-                Toast.makeText(context, tr("You can send photos and files when the current task finishes", "사진과 파일은 지금 작업이 끝나면 보낼 수 있어요"), Toast.LENGTH_SHORT).show()
-            runningHere -> Toast.makeText(context, tr("Your instruction is still here. Try Send again when the task finishes.", "지시가 입력창에 남아 있어요. 작업이 끝나면 다시 보내 주세요."), Toast.LENGTH_SHORT).show()
-            running -> Toast.makeText(context, tr("You can send when the task in the other chat finishes", "다른 대화의 작업이 끝나면 보낼 수 있어요"), Toast.LENGTH_SHORT).show()
+                Refusals.tell(context, tr("You can send photos and files when the current task finishes", "사진과 파일은 지금 작업이 끝나면 보낼 수 있어요"))
+            runningHere -> Refusals.tell(context, tr("Your instruction is still here. Try Send again when the task finishes.", "지시가 입력창에 남아 있어요. 작업이 끝나면 다시 보내 주세요."))
+            running -> Refusals.tell(context, tr("You can send when the task in the other chat finishes", "다른 대화의 작업이 끝나면 보낼 수 있어요"))
         }
     }
 
@@ -213,13 +213,14 @@ fun ChatScreen(
                 }
                 val proactive = remember { ProactiveSystem.get(context) }
                 val nudgeLog by proactive.log.entries.collectAsState()
+                val quickCommands by com.phoneuse.app.AppGraph.settings.quickCommands.collectAsState(true)
                 // GOLOS K36: GOLOS's own home: the voice first, the latest tasks, then "Today".
                 GolosHome(
                     recent = conversations,
                     onVoiceTask = { text ->
                         if (!vm.send(text)) {
                             onInput(TextFieldValue(text, TextRange(text.length)))
-                            Toast.makeText(context, tr("You can send when the task in the other chat finishes", "다른 대화의 작업이 끝나면 보낼 수 있어요"), Toast.LENGTH_SHORT).show()
+                            Refusals.tell(context, tr("You can send when the task in the other chat finishes", "다른 대화의 작업이 끝나면 보낼 수 있어요"), byVoice = true)
                         }
                     },
                     onOpen = { vm.select(it) },
@@ -234,7 +235,7 @@ fun ChatScreen(
                         // The event by its time only (its title may come from someone else's invitation).
                         onEvent = { item ->
                             if (!vm.startCardPrompt(tr("Show my ${item.time} event today as a card", "오늘 ${item.time} 일정 카드로 보여줘"))) {
-                                Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+                                Refusals.tell(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"))
                             }
                         },
                     ),
@@ -245,6 +246,7 @@ fun ChatScreen(
                     onSetup = onOpenSetup,
                     brainProblem = brainProblem,
                     onBrainFix = { com.phoneuse.ui.home.BrainFixRequests.request(it) },
+                    quickCommands = quickCommands,
                 )
             } else {
                 MessageList(
@@ -259,7 +261,7 @@ fun ChatScreen(
                     paneCardKey = if (layout == ChatPaneLayout.BESIDE_RESULT) FoldLayoutPolicy.resultCard(messages)?.key else null,
                     // A card button that needs the agent sends its text as the next message here.
                     onCardPrompt = { text ->
-                        if (!vm.sendCardPrompt(text)) Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+                        if (!vm.sendCardPrompt(text)) Refusals.tell(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"))
                     },
                 )
             }
@@ -297,7 +299,7 @@ fun ChatScreen(
                     left.texts,
                     onSend = {
                         if (!vm.sendUndelivered()) {
-                            Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+                            Refusals.tell(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"))
                         }
                     },
                     onClose = { vm.dismissUndelivered() },
@@ -440,6 +442,7 @@ private fun OtherRunBanner(asking: Boolean, onShow: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(shape)
+            .heightIn(min = 48.dp)
             .background(c.liveBg)
             .clickable(role = Role.Button, onClick = onShow)
             .padding(horizontal = 14.dp, vertical = 10.dp),
