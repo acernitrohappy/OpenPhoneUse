@@ -15,7 +15,7 @@ name: GOLOS agent e2e
 
 on:
   push:
-    branches: ['golos/k22-*', 'golos/k34-*', 'golos/k35-*', 'golos/k36-*', 'golos/k38-*', 'golos/k39-*', 'golos/k40-*', 'golos/k42-*', 'golos/k43-*']
+    branches: ['golos/k22-*', 'golos/k34-*', 'golos/k35-*', 'golos/k36-*', 'golos/k38-*', 'golos/k39-*', 'golos/k40-*', 'golos/k42-*', 'golos/k43-*', 'golos/k88-*']
     # A report alone changes nothing under test.
     paths-ignore: ['golos/otchety/**']
   workflow_dispatch:

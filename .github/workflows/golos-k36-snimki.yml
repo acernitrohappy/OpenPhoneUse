@@ -8,7 +8,7 @@ name: GOLOS K36 screenshots
 
 on:
   push:
-    branches: ['golos/k36-*']
+    branches: ['golos/k36-*', 'golos/k88-*']
     paths-ignore: ['golos/otchety/**']
   workflow_dispatch:
 
