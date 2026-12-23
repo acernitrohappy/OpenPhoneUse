@@ -136,15 +136,16 @@ object SkillPhrases {
 
     private fun placeOf(word: String): String? {
         val w = word.lowercase().replace('ё', 'е')
-        return PLACES.filter { (stem, _) -> w.startsWith(stem) && w.length - stem.length <= 6 }.maxByOrNull { it.first.length }?.second
+        return PLACES.filter { (stem, _) -> w.startsWith(stem) && w.length - stem.length <= 6 && (stem != "банк" || w == stem) }.maxByOrNull { it.first.length }?.second
     }
 
     /** Whether [said] is a person or somebody's thing, never a place. */
     private fun somebody(said: String): Boolean {
         val w = said.lowercase().replace('ё', 'е').split(' ')
-        return w.any { it in OWNED || KinNames.alternates(it).isNotEmpty() }
+        return w.any { it in OWNED || PEOPLE.any { p -> it.startsWith(p) } || KinNames.alternates(it).isNotEmpty() }
     }
 
+    private val PEOPLE = listOf("друг", "друз", "подруг", "сосед", "ребен", "внук", "внуч", "муж", "жен", "человек", "люд")
     private val OWNED = setOf(
         "мой", "моя", "мое", "мои", "мою", "моего", "твой", "твоя", "наш", "наши", "его", "ее", "их", "телефон", "ключи", "очки", "дети", "детей", "ребенок",
         "люди", "человек", "друзья", "друг", "подруга", "сосед", "соседи", "соседка", "кот", "кошка", "собака", "кто-то", "кто-нибудь",

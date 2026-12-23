@@ -308,11 +308,13 @@ internal object QuickParser {
         remind(raw)?.let { return it }
         val t = verbFirst(glued(strip(norm(Spoken.core(raw)))))
         if (t.isEmpty()) return null
+        // «стоп» is a correction's word too: alone it only stops, before any model.
+        stop(t)?.let { return it }
         // «заряжается или нет»: a question's end, not a refusal.
         status(t.replace(OR_NOT, ""))?.let { return it }
         if (CORRECTION.containsMatchIn(t) || NEGATION.containsMatchIn(t) || FORBIDDEN.containsMatchIn(t)) return null
         if (MULTI.containsMatchIn(t)) return null
-        return stop(t) ?: help(t) ?: time(t) ?: date(t) ?: about(t) ?: state(t) ?: settingsPage(t) ?: flashlight(t) ?: volume(t) ?: media(t) ?: nextAlarm(t) ?:
+        return help(t) ?: time(t) ?: date(t) ?: about(t) ?: state(t) ?: settingsPage(t) ?: flashlight(t) ?: volume(t) ?: media(t) ?: nextAlarm(t) ?:
             timer(t) ?: alarm(t) ?: read(t) ?: calls(t) ?: call(t) ?: open(t) ?: maybe(t)
     }
 
@@ -450,7 +452,7 @@ internal object QuickParser {
     }
 
     private const val TRACK = "(?:музык[а-я]*|песн[а-я]*|трек[а-я]*|композици[а-я]*|видео|ролик[а-я]*|плеер|радио|аудиокниг[а-я]*|книг[ау]|подкаст[а-я]*|мелоди[юя]|the\\s+music|music|song)"
-    private val PAUSE = re("^(?:(?:поставь\\s+|нажми\\s+)?(?:$TRACK\\s+)?(?:на\\s+)?паузу?|(?:останови|приостанови|выключи|отключи|прекрати|заглуши|stop|pause)\\s+(?:эту\\s+|это\\s+)?$TRACK|pause)$")
+    private val PAUSE = re("^(?:(?:поставь\\s+|нажми\\s+)?(?:$TRACK\\s+)?(?:на\\s+)?пауз[ау]|(?:останови|приостанови|выключи|отключи|прекрати|заглуши|stop|pause)\\s+(?:эту\\s+|это\\s+)?$TRACK|pause)$")
     private val PLAY_ON = re(
         "^(?:(?:продолжи|продолжай|возобнови)\\s+(?:(?:играть|слушать|проигрывать|воспроизведение)\\s*)?(?:$TRACK)?|сними\\s+с\\s+паузы|убери\\s+паузу|" +
             "(?:включи|играй)\\s+(?:$TRACK\\s+)?дальше|resume)$",
@@ -477,7 +479,7 @@ internal object QuickParser {
     }
 
     private val WHICH_ALARM = re(
-        "^(?:(?:на\\s+)?(?:сколько|какое\\s+время|который\\s+час)|во\\s+сколько|какой|какие|когда)\\s+(?:у\\s+меня\\s+)?(?:сейчас\\s+|завтра\\s+|есть\\s+)?" +
+        "^(?:на\\s+(?:сколько|какое\\s+время|который\\s+час)|во\\s+сколько|какой|какие|когда)\\s+(?:у\\s+меня\\s+)?(?:сейчас\\s+|завтра\\s+|есть\\s+)?" +
             "(?:стоит\\s+|стоят\\s+|заведен\\s+|поставлен\\s+|установлен\\s+|прозвенит\\s+|зазвонит\\s+|включен\\s+)?(?:ближайший\\s+|следующий\\s+)?будильник[а-я]*" +
             "(?:\\s+(?:стоит|стоят|заведен|заведены|поставлен|установлен|прозвенит|зазвонит|включен|включены|завтра|у\\s+меня))*$|" +
             "^(?:ближайший|следующий|мой|мои)\\s+будильник[а-я]*$|^во\\s+сколько\\s+(?:мне\\s+)?(?:завтра\\s+)?(?:вставать|просыпаться)(?:\\s+завтра)?$",
@@ -500,8 +502,14 @@ internal object QuickParser {
 
     private val REMIND = re("^напомни(?:те)?\\s+(?:мне\\s+)?(?:пожалуйста\\s+)?(.+)$")
     private val TIME_WORD = re(
-        "^(?:завтра|сегодня|утром|вечером|днем|ночью|утра|вечера|дня|ночи|через|в|во|без|с|половин[а-я]*|четверт[а-я]*|пол[а-я]+|полчас[а-я]*|час(?:а|ов|ик)?|минут[а-я]*|мин|секунд[а-я]*|" +
+        "^(?:завтра|сегодня|утром|вечером|днем|ночью|утра|вечера|дня|ночи|через|в|во|без|с|половин[а-я]*|четверт[а-я]*|пол[а-я]*|полчас[а-я]*|час(?:а|ов|ик)?|минут[а-я]*|мин|секунд[а-я]*|" +
             "$ORD|\\d{1,2}(?::\\d{2})?)$",
+    )
+
+    /** Another day or time inside the text («и в десять», «в субботу», «через неделю»): which one is meant is not sure. */
+    private val OTHER_TIME = re(
+        "^(?:и|или)$E|$B(?:сегодня|завтра|послезавтра|вчера|кажд[а-я]*|через|утром|вечером|днем|ночью|понедельник[а-я]*|вторник[а-я]*|сред[уы]|четверг[а-я]*|пятниц[уы]|" +
+            "суббот[уы]|воскресень[ея]|недел[а-я]*|месяц[а-я]*|дн(?:я|ей)|числа)$E|$B(?:в|на|к)\\s+\\d",
     )
 
     /**
@@ -519,12 +527,14 @@ internal object QuickParser {
         val time = words.map { w -> TIME_WORD.matches(numbers(w.lowercase().replace('ё', 'е').trimEnd(','))) }
         val head = time.takeWhile { it }.size
         val tail = time.takeLastWhile { it }.size
+        // «напомни завтра … в девять»: the day first, the time last.
+        val split = words.first().lowercase().trimEnd(',') == "завтра" && head == 1 && tail > 0 && tail < words.size - 1
         for ((from, to) in listOf(0 to head, words.size - tail to words.size)) {
-            if (from == to || to - from == words.size) continue
-            val text = (words.subList(0, from) + words.subList(to, words.size)).joinToString(" ").trim(',', ' ').removePrefix("что ").removePrefix("о том что ").trim()
+            if (from == to || to - from == words.size || split && from == 0) continue
+            val text = (words.subList(if (split) 1 else 0, from) + words.subList(to, words.size)).joinToString(" ").trim(',', ' ').removePrefix("что ").removePrefix("о том что ").trim()
             // Another time left in the text («в девять … в десять»): not sure which.
-            if (text.isEmpty() || re("$B(?:завтра|послезавтра|кажд[а-я]*|через)$E").containsMatchIn(text.lowercase())) continue
-            val at = clock(numbers(words.subList(from, to).joinToString(" ").lowercase().replace('ё', 'е').replace(",", " "))) ?: continue
+            if (text.isEmpty() || OTHER_TIME.containsMatchIn(numbers(text.lowercase()))) continue
+            val at = clock((if (split) "завтра " else "") + numbers(words.subList(from, to).joinToString(" ").lowercase().replace('ё', 'е').replace(",", " "))) ?: continue
             return QuickIntent.Remind(at, text)
         }
         return null
@@ -532,7 +542,7 @@ internal object QuickParser {
 
     private val GET_UP = re("^(?:мне\\s+)?(?:надо|нужно|пора\\s+будет)\\s+(?:будет\\s+)?(?:завтра\\s+)?(?:встать|проснуться|вставать|просыпаться)\\s+(.+)$")
     private val NEED_APP = re("^(?:мне\\s+)?(?:нужен|нужна|нужно|нужны)\\s+([а-яa-z]+(?:\\s+[а-яa-z]+)?)$")
-    private val WEB_THING = re("^(?:найди|поищи|найти)\\s+(?:мне\\s+)?((?:рецепт|информаци|расписани|значени|слова\\s+песни|новост|биографи|что\\s+такое|курс\\s+(?:доллара|евро|валют)|погод)[а-я]*(?:\\s+.+)?)$")
+    private val WEB_THING = re("^(?:найди|поищи|найти)\\s+(?:мне\\s+)?((?:(?:рецепт|информаци|расписани|значени)(?=[а-я]*\\s)|слова\\s+песни|новост|биографи|что\\s+такое|курс\\s+(?:доллара|евро|валют)|погод)[а-я]*(?:\\s+.+)?)$")
 
     /** What the user most likely wants, but did not order: asked first ([QuickIntent.Maybe]). */
     fun maybe(t: String): QuickIntent? {
@@ -542,7 +552,7 @@ internal object QuickParser {
             return QuickIntent.Maybe("поставь будильник на %d:%02d".format(a.hour, a.minute))
         }
         NEED_APP.matchEntire(t)?.let { m -> if (m.groupValues[1] != "телефон" && AppNames.listed(m.groupValues[1])) return QuickIntent.Maybe("открой ${m.groupValues[1]}") }
-        WEB_THING.matchEntire(t)?.let { m -> return QuickIntent.Maybe("загугли ${m.groupValues[1]}") }
+        WEB_THING.matchEntire(t)?.takeIf { !re("$B(?:телефон|файл|замет|сообщени|чат|переписк|галере|контакт|календар)[а-я]*").containsMatchIn(t) }?.let { m -> return QuickIntent.Maybe("загугли ${m.groupValues[1]}") }
         return null
     }
 
@@ -727,6 +737,7 @@ internal object QuickParser {
         for ((w, n) in TENS) s = s.replace(re("$B$w$E"), n.toString())
         for ((w, n) in UNITS) s = s.replace(re("$B$w$E"), n.toString())
         for ((w, n) in ENGLISH.entries.sortedByDescending { it.key.length }) s = s.replace(re("$B$w$E"), n.toString())
+        s = s.replace(re("${B}сто\\s+(\\d{1,2})$E")) { m -> (100 + m.groupValues[1].toInt()).toString() }.replace(re("${B}сто$E"), "100")
         // «семь ноль пять» → «7 05», «ноль ноль» → «00» (K93).
         return s.replace(re("$B(\\d{1,2})[\\s-]+0[\\s-]*(\\d)$E"), "$1 0$2")
     }
@@ -797,6 +808,8 @@ internal object QuickParser {
             if (!one && m != null && tokens.getOrNull(i + 2)?.let(::unit) == null) {
                 total += m * u; any = true; last = 0; i += 2; continue
             }
+            // «сто минут», «несколько минут»: a plural with no number read is a length not understood, never one minute.
+            if (!one && w.length > 1 && !w.startsWith("секунду")) return null
             // «час», «минуту»: one of it, but never a bare «s» or «ч».
             if (w.length > 1 && (w.startsWith("час") || w.startsWith("минут") || w.startsWith("секунд") || w.startsWith("hour") || w.startsWith("minute"))) {
                 total += u; any = true; last = u
@@ -849,8 +862,8 @@ internal object QuickParser {
      * emergency number opens only the dialler on Android ([QuickPath] says to press its button).
      */
     private val RESCUE = re(
-        "^(?:(?:$DIAL|вызови(?:те)?|вызвать|вызывай|нужна|нужны|нужен|мне\\s+нужна|мне\\s+нужны|срочно)\\s+)*(?:в\\s+|мне\\s+)?" +
-            "(?:скор(?:ую|ая)(?:\\s+помощь)?|полици[юя]|пожарн(?:ых|ые|ую|ая)(?:\\s+охрану)?|спасател(?:ей|и|ям)|мчс|службу\\s+спасения)$",
+        "^(?:(?:$DIAL|(?:соедини|свяжи)\\s+(?:меня\\s+)?с|вызови(?:те)?|вызвать|вызывай|нужна|нужны|нужен|мне\\s+нужна|мне\\s+нужны|срочно)\\s+)*(?:в\\s+|мне\\s+)?" +
+            "(?:скор(?:ую|ая)(?:\\s+помощь)?|скорой(?:\\s+помощью)?|полици(?:ю|я|ей)|пожарн(?:ых|ые|ую|ая|ым|ыми)(?:\\s+охрану)?|спасател(?:ей|и|ям)|мчс|службу\\s+спасения)$",
     )
     const val RESCUE_NUMBER = "112"
 
@@ -1326,6 +1339,8 @@ internal object QuickParser {
         val name = m.groupValues[1].trim().removeSuffix(" быстро").removeSuffix(" скорее")
         // «вруби» is said of a sound too: only a name the lists know.
         if (t.startsWith("вруби") && !AppNames.listed(name)) return null
+        // «открой контакты мамы»: somebody's part of it, not the app.
+        if (name.split(' ').drop(1).any { com.phoneuse.agent.skills.KinNames.alternates(it).isNotEmpty() }) return null
         if (name in WHOLE) return QuickIntent.OpenApp(name)
         if (name.isEmpty() || name.split(' ').size > 3) return null
         if (name in SETTINGS) return QuickIntent.OpenApp(name, settings = true)

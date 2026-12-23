@@ -78,7 +78,7 @@ object JournalQuick {
         if (t.isEmpty() || t.length > MAX_LENGTH) return null
         if (NOTICES.matches(t)) return Ask(Kind.NOTICES)
         FROM.firstNotNullOfOrNull { it.matchEntire(t) }?.groupValues?.get(1)?.trim()?.let { who ->
-            return if (NOT_NAMES.containsMatchIn(who)) null else Ask(Kind.FROM, who = who)
+            return if (NOT_NAMES.containsMatchIn(who) || who.split(' ').any(Spoken::past)) null else Ask(Kind.FROM, who = who)
         }
         val kind = when {
             COUNT.matches(t) -> Kind.COUNT

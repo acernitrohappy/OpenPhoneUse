@@ -25,14 +25,14 @@ object LastAnswer {
     }
 
     private val AGAIN = Regex(
-        "^(?:повтори(?:те)?|скажи)(?:\\s+(?:мне|еще\\s+раз|снова|это|все|последнее|свой\\s+ответ|ответ|громче|что\\s+(?:ты\\s+)?(?:сейчас\\s+)?(?:сказал[а]?|говорил[а]?|ответил[а]?)))*$|" +
+        "^(?:скажи\\s+(?:это\\s+)?(?:еще\\s+раз|снова|громче\\s+еще\\s+раз))$|^повтори(?:те)?(?:\\s+(?:мне|еще\\s+раз|снова|это|все|последнее|свой\\s+ответ|ответ|громче|что\\s+(?:ты\\s+)?(?:сейчас\\s+)?(?:сказал[а]?|говорил[а]?|ответил[а]?)))*$|" +
             "^(?:что|чего|как)\\s+(?:ты\\s+)?(?:сейчас\\s+)?(?:сказал[а]?|говоришь)$|^(?:еще\\s+раз|не\\s+расслышал[а]?(?:\\s+повтори)?|(?:say|repeat)\\s+(?:that|it)(?:\\s+again)?|repeat)$",
     )
 
     /** Whether [text] asks to say the last answer again. */
     fun asked(text: String): Boolean {
         val t = Spoken.core(text).lowercase().replace('ё', 'е').replace(Regex("[«»\"“”„!?.,…]"), " ").replace(Regex("\\s+"), " ").trim()
-        return t != "скажи" && AGAIN.matches(t)
+        return AGAIN.matches(t)
     }
 
     private fun nothing() = tr("I have not said anything yet.", "아직 말한 것이 없어요.")
