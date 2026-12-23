@@ -5,7 +5,8 @@ name: "Экран - настройки, облако"
 ---
 - runFlow: ../common/start.yaml
 - runFlow: ../common/open-settings.yaml
-- tapOn: "Настройки облака"
+# The card's choice "Облако" opens the page (the button "Настройки облака" is there only for the brains Облако and Авто).
+- tapOn: "Облако"
 - extendedWaitUntil:
     visible: "Облако работает только с вашего разрешения.*"
     timeout: 10000

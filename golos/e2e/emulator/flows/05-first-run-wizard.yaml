@@ -1,9 +1,9 @@
 # GOLOS e2e (K36) 05: the first-run setup (EMULATOR ONLY: clearState wipes the app's data). A clean start opens it; every step names itself, checks itself and has
-# "Открыть нужный экран" (nothing is opened here: the flows never leave the app); Next goes through all seven steps
-# in the owner's order; Finish closes it, and Settings › Проверка и журнал › Мастер первого запуска opens it again.
+# "Открыть нужный экран" (nothing is opened here: the flows never leave the app); Next goes through all eight steps
+# in the order of K92 (sight first, the neural network last); Finish closes it, and Settings › Проверка и журнал › Мастер первого запуска opens it again.
 # Maestro grants the runtime permissions, so the notification and microphone steps show "Готово".
 appId: com.golosai.app
-name: "05 Мастер первого запуска - семь шагов с проверкой, повторный вход из настроек"
+name: "05 Мастер первого запуска - восемь шагов с проверкой, повторный вход из настроек"
 ---
 - launchApp:
     appId: com.golosai.app
@@ -16,64 +16,78 @@ name: "05 Мастер первого запуска - семь шагов с п
 - assertNotVisible: "Голос остаётся на телефоне"
 - assertVisible: "Пропустить"
 
-- assertVisible: "Шаг 1 из 7"
+# GOLOS K92: first whether the owner sees the screen: two buttons, the upper and the lower half.
+- assertVisible: "Шаг 1 из 8"
+- assertVisible: "Вы видите экран\\?"
+- assertVisible: "Плохо вижу или не вижу"
+- assertNotVisible: "Дальше"
+- tapOn: "Вижу экран"
+
+- extendedWaitUntil:
+    visible: "Шаг 2 из 8"
+    timeout: 10000
 - assertVisible: "Язык"
 - assertVisible: "Русский"
 - assertVisible: "Готово: язык экранов: .*"
 - tapOn: "Дальше"
 
 - extendedWaitUntil:
-    visible: "Шаг 2 из 7"
-    timeout: 10000
-- assertVisible: "Модель — мозг на телефоне"
-- assertVisible: "Память вашего телефона: .*"
-- assertVisible: "Не готово: на телефоне пока нет модели"
-- assertVisible: "Открыть нужный экран"
-- tapOn: "Дальше"
-
-- extendedWaitUntil:
-    visible: "Шаг 3 из 7"
-    timeout: 10000
-- assertVisible: "Голос"
-- assertVisible: "Не готово: голосовой модели пока нет"
-- tapOn: "Дальше"
-
-- extendedWaitUntil:
-    visible: "Шаг 4 из 7"
+    visible: "Шаг 3 из 8"
     timeout: 10000
 - assertVisible: "Служба спец. возможностей"
 - assertVisible: "Не готово: служба выключена"
+- assertVisible: "Открыть нужный экран"
 - assertVisible: ".*«Разрешить ограниченные настройки».*"
 - tapOn: "Дальше"
 
 - extendedWaitUntil:
-    visible: "Шаг 5 из 7"
+    visible: "Шаг 4 из 8"
     timeout: 10000
-- assertVisible: "Уведомления"
+- assertVisible: "Голос"
+- assertVisible: "Не готово: распознавание речи ещё не скачано"
+# Downloads at once, without the model manager; not pressed here.
+- assertVisible: "Скачать распознавание речи \\(24 (MB|МБ)\\)"
 - tapOn: "Дальше"
 
 - extendedWaitUntil:
-    visible: "Шаг 6 из 7"
+    visible: "Шаг 5 из 8"
     timeout: 10000
 - assertVisible: "Микрофон"
 - assertVisible: "Готово: микрофон разрешён"
 - tapOn: "Дальше"
 
 - extendedWaitUntil:
-    visible: "Шаг 7 из 7"
+    visible: "Шаг 6 из 8"
+    timeout: 10000
+- assertVisible: "Уведомления"
+- tapOn: "Дальше"
+
+- extendedWaitUntil:
+    visible: "Шаг 7 из 8"
     timeout: 10000
 - assertVisible: "Проверка"
 - assertVisible: "Скажите: «Открой настройки».*"
-# Without a model and the service the check says what is missing and leads back to it.
+# Without the service the check says what is missing; the neural network is not in that list (K92).
 - assertVisible: "Ещё не настроено, без этого задача не получится:"
+- assertNotVisible: "Нейросеть.*›"
 - tapOn: "Назад"
 - extendedWaitUntil:
-    visible: "Шаг 6 из 7"
+    visible: "Шаг 6 из 8"
     timeout: 10000
 - tapOn: "Дальше"
 - extendedWaitUntil:
-    visible: "Шаг 7 из 7"
+    visible: "Шаг 7 из 8"
     timeout: 10000
+- tapOn: "Дальше"
+
+# The last step, optional.
+- extendedWaitUntil:
+    visible: "Шаг 8 из 8"
+    timeout: 10000
+- assertVisible: "Нейросеть \\(необязательно\\)"
+- assertVisible: "Простые команды уже работают.*"
+- assertVisible: "Память вашего телефона: .*"
+- assertVisible: "Не готово: на телефоне пока нет модели"
 - scrollUntilVisible:
     element: "Готово"
     direction: DOWN
@@ -101,7 +115,7 @@ name: "05 Мастер первого запуска - семь шагов с п
 - extendedWaitUntil:
     visible: "Настроим Lucirion Voice"
     timeout: 10000
-- assertVisible: "Шаг 1 из 7"
+- assertVisible: "Шаг 1 из 8"
 - tapOn: "Пропустить"
 - extendedWaitUntil:
     visible: "Скажите, что сделать"

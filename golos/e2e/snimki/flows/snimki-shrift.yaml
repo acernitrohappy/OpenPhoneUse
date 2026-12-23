@@ -10,20 +10,20 @@ name: "K36 снимки - крупный системный шрифт"
     visible: "Настроим Lucirion Voice"
     timeout: 30000
 - takeScreenshot: shrift130-master-1
-- tapOn: "Дальше"
-- tapOn: "Дальше"
+- tapOn: "Вижу экран"
 - tapOn: "Дальше"
 - extendedWaitUntil:
-    visible: "Шаг 4 из 7"
+    visible: "Шаг 3 из 8"
     timeout: 15000
-- takeScreenshot: shrift130-master-4
+- takeScreenshot: shrift130-master-3
 - tapOn: "Пропустить"
 - extendedWaitUntil:
     visible: "Голос остаётся на телефоне"
     timeout: 15000
 - tapOn: "Позже"
+# The composer, always on the screen; the mic may be lower at this size (the service banner is above it).
 - extendedWaitUntil:
-    visible: "Скажите, что сделать"
+    visible: "Спросите что угодно"
     timeout: 15000
 - takeScreenshot: shrift130-glavnyy
 - runFlow: ../../emulator/common/open-settings.yaml

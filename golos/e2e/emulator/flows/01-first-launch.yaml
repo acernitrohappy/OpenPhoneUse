@@ -9,7 +9,7 @@ name: "01 Первый запуск - русский интерфейс, пре�
 - runFlow: ../common/start-clean.yaml
 # The one-time offer (voice/VoiceModelsNotice.kt): what it says and both answers.
 - assertVisible: "Голос остаётся на телефоне"
-- assertVisible: "Речь распознают и озвучивают только голосовые модели на этом телефоне.*"
+- assertVisible: "Речь распознаётся только на этом телефоне.*"
 - assertVisible: "Скачать голосовые модели"
 - assertVisible: "Позже"
 - takeScreenshot: 01-voice-models-offer
@@ -21,13 +21,14 @@ name: "01 Первый запуск - русский интерфейс, пре�
 - takeScreenshot: 01-home
 # Home screen in Russian (K36): the mic, the latest tasks, the composer, the buttons' descriptions (tools/i18n/ru.json).
 - assertVisible: "Скажите, что сделать"
-- assertVisible: "Последние задачи"
-- assertVisible: "Задач пока нет.*"
 - assertVisible: "Спросите что угодно"
 - assertVisible: "Разговоры"
 - assertVisible: "Новый чат"
-# The top bar's chip says where GOLOS thinks; the cloud is off on a clean install, so no provider is offered.
-- assertVisible: "Модель: Облако выключено.*"
+# The top bar's chip says where GOLOS thinks: the phone on a clean install (since 0.5), no provider is offered.
+- assertVisible: "Модель: На телефоне.*"
+# GOLOS K92: the accessibility service is off on the emulator: the banner says so whatever the setup's state.
+- assertVisible: "Служба спец. возможностей выключена.*"
+- assertVisible: "Открыть настройки спец. возможностей"
 # OpenPhoneUse's quick-action cards are gone.
 - assertNotVisible: "Попробовать сейчас"
 - assertNotVisible: "Найти рядом"
@@ -35,6 +36,17 @@ name: "01 Первый запуск - русский интерфейс, пре�
 - assertNotVisible: "Ask me anything"
 - assertNotVisible: "무엇이든 말해 주세요"
 - assertNotVisible: "Say what to do"
+# Under the mic, below the banners: no neural network yet, simple commands work (K92); then the latest tasks.
+- scrollUntilVisible:
+    element: "Простые команды уже работают.*"
+    direction: DOWN
+    timeout: 15000
+- assertNotVisible: ".*не может выполнять поручения.*"
+- scrollUntilVisible:
+    element: "Задач пока нет.*"
+    direction: DOWN
+    timeout: 15000
+- assertVisible: "Последние задачи"
 # The conversation list is in Russian too, titled "Lucirion Voice", and empty on a clean start.
 - tapOn: "Разговоры"
 - extendedWaitUntil:
