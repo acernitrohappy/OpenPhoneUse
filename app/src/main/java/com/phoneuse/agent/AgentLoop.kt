@@ -493,12 +493,28 @@ class AgentLoop(
         // read (nothing third-party yet). Only the message itself: an instruction sent mid-run is never a quick command.
         // K54: «открой X и …»: the code opens X (as the quick «открой X»), the model does the rest, starting in X.
         var opened: QuickPath.Opened? = null
+        // K90: a saved path run by a close phrase (or by «да» to its question) broke on the way: the note for the model.
+        var brokenPath: String? = null
         // K71: a phrase the fuzzy layer understood, done by the same quick ways (the screen, the skills, the quick commands).
         suspend fun FlowCollector<AgentEvent>.quickOf(text: String): AgentEvent.Finished? {
             eyesFree?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(text) } }?.let { eyesFreeDone = true; return it }
-            skills?.let { book -> with(com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null)) { perform(text) } }?.let { return it }
+            skills?.let { book ->
+                val path = com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null)
+                with(path) { perform(text) }?.let { return it }
+                path.handoff?.let { brokenPath = it; return null }
+            }
             val i = QuickIntent.parse(text) ?: return null
             return with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(i) }
+        }
+        // K86: the model goes on from where a saved path broke.
+        fun goOn(handoff: String) {
+            if (TRACE_ON) TRACE.info("quick=path broke, handed to the model")
+            deviceUsed = true
+            pathJournal = null
+            executor.lastScreen?.let { current = it }
+            // The message may be a bare «да»: the tools are chosen by the path's words too.
+            if (compactPrompt) offerCompact(CompactPrompt.select(handoff, compactNames))
+            addOutput(InputItem.UserText(handoff), null)
         }
         if (quickCommands && images.isEmpty()) {
             // K71: «да» / «нет» to the fuzzy layer's question just asked («Найти в YouTube «кофе»? Да или нет»).
@@ -510,14 +526,17 @@ class AgentLoop(
                     return
                 }
                 is com.phoneuse.agent.intent.FuzzyAsk.Answer.Yes -> {
-                    quick = true
                     if (TRACE_ON) TRACE.info("quick=fuzzy yes")
-                    emit(quickOf(a.phrase) ?: AgentEvent.Finished("", false, TaskStatus.FAILED, com.phoneuse.agent.intent.FuzzyIntent.NOT_QUICK))
-                    return
+                    val done = quickOf(a.phrase)
+                    if (done != null || brokenPath == null) {
+                        quick = true
+                        emit(done ?: AgentEvent.Finished("", false, TaskStatus.FAILED, com.phoneuse.agent.intent.FuzzyIntent.NOT_QUICK))
+                        return
+                    }
                 }
             }
             // K65: «что на экране», «прочитай всё», «нажми …», «открой третий», «назад»: the screen by voice, no model.
-            val seen = eyesFree?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(message) } }
+            val seen = eyesFree?.takeIf { brokenPath == null }?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(message) } }
             if (seen != null) {
                 quick = true
                 eyesFreeDone = true
@@ -526,7 +545,7 @@ class AgentLoop(
             }
             // K59: a skill's words («найди в ютубе …», «навык …», «запомни как навык …») are done by the skill engine.
             // K86: and the owner's saved paths, by their phrase; one that broke on the way goes on with the model.
-            val skillPath = skills?.let { book -> com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null) }
+            val skillPath = skills?.takeIf { brokenPath == null }?.let { book -> com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null) }
             val skilled = skillPath?.let { p -> with(p) { perform(message) } }
             if (skilled != null) {
                 quick = true
@@ -534,14 +553,8 @@ class AgentLoop(
                 emit(skilled)
                 return
             }
-            val handoff = skillPath?.handoff
-            if (handoff != null) {
-                if (TRACE_ON) TRACE.info("quick=path broke, handed to the model")
-                deviceUsed = true
-                pathJournal = null
-                executor.lastScreen?.let { current = it }
-                addOutput(InputItem.UserText(handoff), null)
-            }
+            val handoff = brokenPath ?: skillPath?.handoff
+            if (handoff != null) goOn(handoff)
             val intent = if (handoff == null) QuickIntent.parse(message) else null
             if (intent != null) {
                 val done = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(intent) }
@@ -600,11 +613,19 @@ class AgentLoop(
                     emit(done)
                     return
                 }
+                brokenPath?.let { goOn(it) }
             }
         }
         // K86: no model is set up and the quick ways did not do it: the honest reason, never the stand-in's call.
+        // K90: what stopped it may be another thing than the model (no such app, a bank): then that is said.
         noModel?.let { why ->
-            emit(AgentEvent.Failed(why()))
+            val honest = if (quickCommands && images.isEmpty()) {
+                with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { withoutModel(message, opened) }
+            } else {
+                null
+            }
+            if (honest != null) quick = true
+            emit(honest ?: AgentEvent.Failed(why()))
             return
         }
         if (observeFirst && opened == null) {

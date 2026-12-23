@@ -55,6 +55,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- K90: the home screens, which are not part of a recorded path. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <!-- Speech recognizers for in-app voice input (VoiceRecognizer names Google's explicitly). -->
         <intent>
             <action android:name="android.speech.RecognitionService" />

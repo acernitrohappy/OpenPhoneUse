@@ -55,7 +55,8 @@ internal class RunPlan(
         val screen = out.output.indexOf("# Screen").takeIf { it >= 0 }?.let { "\n\n" + out.output.substring(it) }.orEmpty()
         val doneList = out.done.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
         if (out.ok) {
-            book?.lastPlan = plan
+            // K90: a PIN pad's keys are never kept, not even of the model's own plan.
+            book?.lastPlan = plan.takeUnless { PathBuild.hasPins(it.steps) }
             book?.lastFromPath = false
             return Result("OK: plan done, all ${out.total} steps passed:\n$doneList\nCheck the result on the screen below, then finish.$screen", out.screen, true)
         }

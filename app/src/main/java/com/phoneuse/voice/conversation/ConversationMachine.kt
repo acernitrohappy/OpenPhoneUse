@@ -1,5 +1,8 @@
 package com.phoneuse.voice.conversation
 
+import com.phoneuse.agent.skills.PathDemo
+import com.phoneuse.agent.skills.PathPhrases
+
 /** Where a voice conversation is. */
 enum class ConversationPhase {
     /** No conversation. */
@@ -88,7 +91,11 @@ sealed interface ConversationAction {
  * (no echo of its own voice is taken for the user's words). Pure: times come in as [now] (ms), the driver carries the
  * actions out.
  */
-class ConversationMachine(val silenceMs: Long = DEFAULT_SILENCE_MS) {
+class ConversationMachine(
+    val silenceMs: Long = DEFAULT_SILENCE_MS,
+    /** K90: a path is being recorded: «готово», «стоп», «хватит», «всё» end the recording first, not the conversation. */
+    private val recordingPath: () -> Boolean = { PathDemo.open },
+) {
     private enum class Next { NONE, SEND_NOW, SEND_AFTER_ANSWER }
 
     var phase: ConversationPhase = ConversationPhase.OFF
@@ -183,7 +190,7 @@ class ConversationMachine(val silenceMs: Long = DEFAULT_SILENCE_MS) {
         if (words.isEmpty()) return heardNothing(now)
         micOpen = false
         return when (phase) {
-            ConversationPhase.LISTENING -> if (ConversationWords.endsConversation(words)) {
+            ConversationPhase.LISTENING -> if (ConversationWords.endsConversation(words) && !endsRecording(words)) {
                 end(ConversationEnd.STOP_WORD, mic = false, bye = true)
             } else {
                 phase = ConversationPhase.THINKING
@@ -205,6 +212,9 @@ class ConversationMachine(val silenceMs: Long = DEFAULT_SILENCE_MS) {
             ConversationPhase.SPEAKING, ConversationPhase.OFF -> emptyList()
         }
     }
+
+    private fun endsRecording(words: String): Boolean =
+        recordingPath() && PathPhrases.parse(words, recording = true) == PathPhrases.Ask.Finish
 
     /** Listening ended with nothing heard (silence, not understood). */
     fun heardNothing(now: Long): List<ConversationAction> {

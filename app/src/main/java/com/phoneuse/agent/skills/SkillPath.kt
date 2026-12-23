@@ -30,13 +30,16 @@ internal class SkillPath(
     /** K70: the pause between two likes or reactions (tests pass a recorder). */
     private val pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
     /** K86: a model can take a task whose saved path broke (false: none is set up). */
-    modelReady: Boolean = true,
+    private val modelReady: Boolean = true,
 ) {
     /** K86: the owner's paths («смотри и запомни», «запомни как …», a saved path by its phrase). */
     private val paths = SavedPaths(executor, evidence, book, lookWaitMs, modelReady)
 
     /** K86: a saved path broke on the way and a model is there: the note for it (null: none did). */
-    val handoff: String? get() = paths.handoff
+    val handoff: String? get() = paths.handoff ?: unopened
+
+    /** K90 (E1): a settings page the skill did not find or open, for the model. */
+    private var unopened: String? = null
 
     suspend fun FlowCollector<AgentEvent>.perform(message: String): AgentEvent.Finished? {
         // K86: the owner's own paths first: their words, and a path by its own phrase.
@@ -56,7 +59,7 @@ internal class SkillPath(
             SkillPhrases.Ask.List -> done(list())
             is SkillPhrases.Ask.Delete -> delete(ask.title)
             is SkillPhrases.Ask.Run -> runNamed(ask.title)
-            is SkillPhrases.Ask.Settings -> run(SkillBook.Builtin.settings, mapOf("section" to ask.section), tr("Opened in settings: «${ask.section}».", "설정에서 열었어요: «${ask.section}»."))
+            is SkillPhrases.Ask.Settings -> run(SkillBook.Builtin.settings, mapOf("section" to ask.section), tr("Opened in settings: «${ask.section}».", "설정에서 열었어요: «${ask.section}»."), toModel = true)
             is SkillPhrases.Ask.WhatsAppChat -> whatsApp(ask)
             is SkillPhrases.Ask.AppSearch -> search(ask)
             else -> null
@@ -167,13 +170,19 @@ internal class SkillPath(
 
     // ---- running -------------------------------------------------------------------------------------------------------
 
-    private suspend fun FlowCollector<AgentEvent>.run(skill: Skill, params: Map<String, String>, success: String): AgentEvent.Finished? {
+    private suspend fun FlowCollector<AgentEvent>.run(skill: Skill, params: Map<String, String>, success: String, toModel: Boolean = false): AgentEvent.Finished? {
         val watch = if (skill.id == SkillBook.Builtin.TELEGRAM_SELF) MessengerGuard.Watch(MessengerGuard.Task.self()) else null
         val engine = SkillEngine(executor, evidence, watch, lookWaitMs)
         val out = with(engine) { run(skill, params) }
         if (out.ok) return AgentEvent.Finished(success, stayInApp = true, status = TaskStatus.COMPLETED)
         // Nothing ran (the app is not here, or several fit): the request goes its usual way.
         if (out.nothingRan) return null
+        // K90 (E1): the page may be under another name or in another place: the model looks on from here, if there is one.
+        if (toModel && modelReady && (out.why == SkillEngine.Why.NOT_FOUND || out.why == SkillEngine.Why.EXPECT)) {
+            unopened = "The app searched the phone's Settings for «${params["section"].orEmpty()}» and did not open it (step ${out.failedAt} of ${out.total}: ${out.detail}). " +
+                "Nothing was changed. Go on with the task from the current screen with single steps; if there is no such item, finish with success=false and say so."
+            return null
+        }
         return failed(stopNote(if (skill.builtin) SkillBook.Builtin.shown(skill.id) else skill.title, out))
     }
 

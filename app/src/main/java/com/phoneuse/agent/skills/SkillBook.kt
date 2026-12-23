@@ -100,7 +100,7 @@ class SkillBook(private val store: SkillStore? = null) {
          * search's, else by its suggestion or the search button ([SkillStep.Type.search]).
          */
         private val searchType: SkillStep.Type
-            get() = SkillStep.Type(Selector(role = Selector.Role.FIELD), "{query}", submit = true, expect = Expect(app = listOf("{app_package}")), search = true)
+            get() = SkillStep.Type(Selector(role = Selector.Role.FIELD), "{query}", submit = true, expect = Expect(app = listOf("{app_package}"), results = true), search = true)
 
         /** A video in YouTube's results: its row's description names the length and the views («… 10 минут … просмотров»). */
         private val VIDEO_ROW = Selector(
@@ -133,7 +133,7 @@ class SkillBook(private val store: SkillStore? = null) {
                     optional = true,
                 ),
                 SkillStep.Type(Selector(role = Selector.Role.FIELD), "{section}"),
-                SkillStep.Tap(Selector(any = listOf("{section}"), role = Selector.Role.ROW), expect = Expect(app = listOf("settings"))),
+                SkillStep.Tap(Selector(any = listOf("{section}"), role = Selector.Role.ROW), expect = Expect(app = listOf("settings"), opened = true)),
             ),
             listOf("section"), builtin = true, id = SETTINGS,
         )
@@ -153,7 +153,7 @@ class SkillBook(private val store: SkillStore? = null) {
                 SkillStep.Type(Selector(role = Selector.Role.FIELD), "{name}"),
                 SkillStep.Tap(
                     Selector(any = listOf("{name}", "{name2}", "{name3}"), role = Selector.Role.ROW),
-                    expect = Expect(app = listOf("com.whatsapp"), has = Selector(any = COMPOSER, id = listOf("entry"), role = Selector.Role.FIELD)),
+                    expect = Expect(app = listOf("com.whatsapp"), has = Selector(any = COMPOSER, id = listOf("entry"), role = Selector.Role.FIELD), opened = true, titled = true),
                 ),
             ),
             listOf("name", "name2", "name3"), builtin = true, id = WHATSAPP_CHAT,
