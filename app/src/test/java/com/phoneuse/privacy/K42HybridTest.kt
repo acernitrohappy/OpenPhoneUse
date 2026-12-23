@@ -311,9 +311,9 @@ class K42HybridTest {
             setOf("com/phoneuse/app/ModelBackend.kt", "com/phoneuse/app/HybridCloud.kt", "com/phoneuse/app/AgentRunner.kt"),
             text.filterValues { "backendFor(" in it }.keys,
         )
-        // K80: the runner's only call is the phone's own model, taken when the trusted computer does not answer.
+        // K80: the phone's own model, taken when the trusted computer does not answer; K92: whether there is one, for the banner.
         val runnerCalls = Regex("""backendFor\(([^,)]*)""").findAll(text.getValue("com/phoneuse/app/AgentRunner.kt")).map { it.groupValues[1].trim() }.toList()
-        assertEquals(listOf("AuthMode.LOCAL"), runnerCalls)
+        assertEquals(listOf("AuthMode.LOCAL", "AuthMode.LOCAL"), runnerCalls)
         // Background work (understand, brief, suggestions, weather) never reaches it: it has automaticBackend only.
         assertTrue(text.filter { (k, v) -> k != "com/phoneuse/app/AgentRunner.kt" && "automaticBackend()" in v }.values.none { "HybridCloud" in it })
     }
