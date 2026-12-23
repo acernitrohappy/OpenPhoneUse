@@ -273,7 +273,12 @@ def test_screens(phone, report):
     root = phone.scroll_to(nudges)
     root = phone.tap(root, nudges, "Помощь заранее")
     root = phone.scroll_to("Искать места в интернете")
-    phone.save("nudges", root)
+    # K88: as above, one more swipe: the switch of the last row can be cut by the bottom of the list.
+    w, h = screen_size(root)
+    phone.adb.swipe_up(w, h)
+    time.sleep(0.8)
+    more = phone.look()
+    phone.save("nudges", more if more is not None and has(more, "Искать места в интернете") else root)
 
     manager = "Gemma 4 под этот телефон, с Hugging Face"
     root = settings()
