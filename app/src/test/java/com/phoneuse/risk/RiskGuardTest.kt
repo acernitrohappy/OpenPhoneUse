@@ -78,11 +78,12 @@ class RiskGuardTest {
 
     // ---- narrowed triggers: harmless buttons no longer ask ------------------------------------
 
-    @Test fun shareAndReplyAreNotSend() {
+    @Test fun shareIsNotSendAndReplyAsksSinceK89() {
         assertNull(RiskGuard.classify("공유", null))
         assertNull(RiskGuard.classify("Share", null))
         assertNull(RiskGuard.classify("답장", null))
-        assertNull(RiskGuard.classify("Reply", null))
+        // K89 (S2): "Reply" on a button may send at once; weak, but it asks.
+        assertEquals(RiskCategory.SEND, RiskGuard.classify("Reply", null))
     }
 
     @Test fun sendWordsStillSend() {

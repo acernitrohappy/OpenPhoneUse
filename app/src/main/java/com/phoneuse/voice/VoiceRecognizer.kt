@@ -29,6 +29,8 @@ class VoiceRecognizer(
     private val onInterrupted: (String) -> Unit,
     private val onAudioActivity: () -> Unit,
     private val engines: VoiceEngines = VoiceEngines.of(context),
+    /** GOLOS K89 (S6): instead of [onText] when no final result came and only the words shown so far are left; null: [onText]. */
+    private val onUnfinished: ((String) -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow(VoiceState())
     val state: StateFlow<VoiceState> = _state.asStateFlow()
@@ -189,7 +191,7 @@ class VoiceRecognizer(
         } else {
             emit(VoiceEvent.Final(results))
             com.phoneuse.speed.SpeedMarks.heard(speechEndedAt) // K62: recognition time of the task that follows
-            onText(text)
+            if (onUnfinished != null && results.all { it.isBlank() }) onUnfinished.invoke(text) else onText(text)
         }
     }
 

@@ -79,7 +79,8 @@ class CoordinateRiskTest {
         val web = node(
             listOf(2), Bounds(0, 200, 1080, 2100), className = "android.webkit.WebView",
             children = listOf(
-                node(listOf(2, 0), Bounds(100, 1000, 500, 1100), text = "다음", clickable = true),
+                // K89 (S2): not «다음» ("Next"): beside a total that one asks now.
+                node(listOf(2, 0), Bounds(100, 1000, 500, 1100), text = "상품 정보", clickable = true),
                 node(listOf(2, 1), Bounds(600, 1000, 980, 1100), clickable = true),
                 node(listOf(2, 2), Bounds(100, 1150, 980, 1250), text = "총 32,000원 결제"),
             ),

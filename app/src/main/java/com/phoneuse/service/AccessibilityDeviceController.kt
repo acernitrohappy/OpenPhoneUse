@@ -603,7 +603,7 @@ class AccessibilityDeviceController(
         if (OpenUriPolicy.refusal(uri, s.packageName) != null) return false
         val intent = try {
             when {
-                uri.startsWith("intent:") -> Intent.parseUri(uri, Intent.URI_INTENT_SCHEME).apply {
+                uri.startsWith("intent:", ignoreCase = true) -> Intent.parseUri(uri, Intent.URI_INTENT_SCHEME).apply {
                     selector = null
                     clipData = null
                 }
@@ -614,6 +614,8 @@ class AccessibilityDeviceController(
             return false
         }
         // Checked again on the parsed intent, whatever spelling the URI used.
+        // K89 (S1): only the actions of the short list, never a named component of any app.
+        if (!com.phoneuse.agent.IntentUri.actionAllowed(intent.action) || intent.component != null) return false
         if (intent.component?.packageName == s.packageName || intent.`package` == s.packageName) return false
         if (intent.data?.authority?.startsWith(s.packageName) == true) return false
         intent.flags = OpenUriPolicy.launchFlags(intent.action)

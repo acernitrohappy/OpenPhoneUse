@@ -32,24 +32,31 @@ object UriRisk {
     /** A USSD or MMI code: a number with `*` or `#`. */
     fun isServiceCode(number: String): Boolean = '*' in number || '#' in number
 
+    /** What the model gets for an `intent:` address that is not a plain link (K89, S1; the tool protocol is English). */
+    const val INTENT_REFUSAL =
+        "this intent: address is not opened: only links to view, dial, write a message or open a settings page are. " +
+            "Nothing was opened. Do not try another spelling; to call, use the call tool or the dialer's button (the user " +
+            "confirms it on a card)."
+
     /** Why [uri] is never opened, or null. */
     fun refusal(uri: String): String? {
-        val raw = uri.trim()
-        val lower = raw.lowercase()
+        // K89 (S1): an intent: address may only view, dial, write or open Settings; never call, delete, install …
+        if (IntentUri.isIntent(uri) && IntentUri.refused(uri)) return INTENT_REFUSAL
+        val lower = target(uri).lowercase()
         val dialled = when {
             lower.startsWith("tel:") || lower.startsWith("voicemail:") -> lower.substringAfter(':')
-            lower.startsWith("intent:") && TEL_SCHEME.containsMatchIn(lower) -> lower.removePrefix("intent:").substringBefore("#intent;")
             else -> return null
         }
         val encoded = "%23" in dialled || "%2a" in dialled
         return if (isServiceCode(dialled) || encoded || isServiceCode(decode(dialled))) SERVICE_CODE_REFUSAL else null
     }
 
-    private val TEL_SCHEME = Regex("""#intent;.*\bscheme=tel\b""")
+    /** The address [uri] really opens: an `intent:` one's data with its scheme (K89), else [uri] itself. */
+    private fun target(uri: String): String = IntentUri.data(uri) ?: uri.trim()
 
     /** The number of a `tel:` link, decoded, without its parameters; null for any other address. */
     fun telNumber(uri: String): String? {
-        val raw = uri.trim()
+        val raw = target(uri)
         if (!raw.lowercase().startsWith("tel:")) return null
         return decode(raw.substringAfter(':').substringBefore(';').substringBefore('?')).trim().ifEmpty { null }
     }

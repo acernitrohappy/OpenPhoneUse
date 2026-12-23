@@ -97,7 +97,7 @@ class K84TextCallsTest {
         assertEquals("scroll" to obj("""{"direction":"up"}"""), one("""[scroll {"direction": "up"}]"""))
         assertEquals("scroll" to obj("""{"direction":"up"}"""), one("""[scroll: direction=up]"""))
         assertEquals("scroll" to obj("""{"direction":"up"}"""), one("""scroll(direction="up")"""))
-        assertEquals("scroll" to obj("""{"direction":"up"}"""), one("""Листаю вверх: {"name":"scroll","arguments":{"direction":"up"}}"""))
+        assertEquals("scroll" to obj("""{"direction":"up"}"""), one("""{"name":"scroll","arguments":{"direction":"up"}}"""))
         assertEquals("scroll" to obj("""{"direction":"up"}"""), one("<tool_call>\n{\"name\": \"scroll\", \"arguments\": {\"direction\": \"up\"}}\n</tool_call>"))
         assertEquals("get_screen" to obj("{}"), one("[get_screen]"))
         // A value of the wrong form is fixed when it is one: «"6"» for an integer, «UP» for the enum's «up».
@@ -106,10 +106,9 @@ class K84TextCallsTest {
         // The phone's own model gets the same reader (LocalModelClient → Gemma4ToolCalls).
         val (local, _) = com.phoneuse.model.local.Gemma4ToolCalls.extract("[scroll direction: up]", setOf("scroll"))
         assertEquals("scroll", local.single().name)
-        // The words around the call stay for the log.
-        val (calls, rest) = TextToolCalls.recover("Прокручу вверх. [scroll direction: up]", specs)!!
-        assertEquals(1, calls.size)
-        assertEquals("Прокручу вверх.", rest)
+        // K89 (S10): with words around it the call may be a quoted message: the model is asked to write it alone.
+        assertNull(TextToolCalls.recover("Прокручу вверх. [scroll direction: up]", specs))
+        assertNull(TextToolCalls.recover("""Листаю вверх: {"name":"scroll","arguments":{"direction":"up"}}""", specs))
     }
 
     @Test fun unknownNamesAndBadArgumentsStayWords() {

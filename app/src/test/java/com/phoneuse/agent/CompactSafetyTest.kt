@@ -113,7 +113,7 @@ class CompactSafetyTest {
     @Test fun aPasswordFieldIsRefusedWithEitherPrompt() = runTest {
         for (style in PromptStyle.entries) {
             val r = run(style, login, listOf(turn("type_text", """{"index":1,"text":"secret"}"""), turn("finish", """{"summary":"x","success":false}""")))
-            assertTrue(style.name, r.model.outputs().any { it == "ERROR: password field — use hand_to_user" })
+            assertTrue(style.name, r.model.outputs().any { it.startsWith("ERROR: password field — nothing was typed") })
             assertTrue(style.name, touches(r.dev).isEmpty())
         }
     }

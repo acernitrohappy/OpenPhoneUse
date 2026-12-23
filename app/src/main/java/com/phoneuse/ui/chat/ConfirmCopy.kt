@@ -1,6 +1,7 @@
 package com.phoneuse.ui.chat
 
 import com.phoneuse.agent.FileModule
+import com.phoneuse.agent.ScreenSend
 import com.phoneuse.i18n.tr
 import com.phoneuse.phone.AlarmTool
 import com.phoneuse.phone.CallTool
@@ -52,6 +53,17 @@ fun confirmCopy(category: RiskCategory, summary: String): ConfirmCopy {
         )
     }
     if (category == RiskCategory.SEND) {
+        // K89: a tap on a messenger's own send button; who, the app, the whole text.
+        ScreenSend.parse(summary)?.let { (who, app, body) ->
+            return ConfirmCopy(
+                kicker = tr("Confirm send", "전송 확인"),
+                question = tr("Send this message in $app?", "${app}에서 이 메시지를 보낼까요?"),
+                details = listOf(tr("To: $who", "받는 사람: $who"), body),
+                monoDetails = false,
+                note = null,
+                allowLabel = tr("Send", "보내기"),
+            )
+        }
         // K38: a reply through a messenger's notification; who, the app, then the whole text as it will go out.
         MessengerReply.parse(summary)?.let { (who, app, body) ->
             return ConfirmCopy(
@@ -168,6 +180,10 @@ fun confirmSubject(category: RiskCategory, summary: String): ConfirmSubject {
         }
         category == RiskCategory.SEND && mark == MessengerReply.MARK -> {
             val (who, app, body) = MessengerReply.parse(summary)!!
+            ConfirmSubject(ConfirmSubject.Kind.SMS, recipient = listOf(who, app).filter { it.isNotEmpty() }.joinToString(", "), text = body)
+        }
+        category == RiskCategory.SEND && mark == ScreenSend.MARK -> {
+            val (who, app, body) = ScreenSend.parse(summary)!!
             ConfirmSubject(ConfirmSubject.Kind.SMS, recipient = listOf(who, app).filter { it.isNotEmpty() }.joinToString(", "), text = body)
         }
         (category == RiskCategory.SEND || category == RiskCategory.CALL) && mark == CALL_MARK -> {

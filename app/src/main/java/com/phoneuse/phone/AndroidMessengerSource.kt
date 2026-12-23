@@ -26,7 +26,7 @@ interface MessengerSource {
 }
 
 sealed interface ReplyOutcome {
-    /** The app took the reply from its notification's reply action. */
+    /** The app took the reply from its notification's reply action; whether it then sent it, Android does not say (K89). */
     data object Sent : ReplyOutcome
 
     /** The notification has no reply action that takes free text: only the app itself can answer. */

@@ -194,9 +194,12 @@ class ToolExecutorTest {
 
     @Test fun passwordFieldRefused() = runTest {
         val pw = ScreenSnapshot("com.app", 1080, 2400, listOf(button("PW", 100, password = true, editable = true)))
-        val (dev, _, ex) = setup(pw)
+        val (dev, gate, ex) = setup(pw)
         val r = ex.execute(call("type_text", """{"index":1,"text":"secret"}"""), screenOf(pw))
-        assertEquals("ERROR: password field — use hand_to_user", r.output)
+        // K89 (S4): the user is asked at once, by the executor.
+        assertTrue(r.output, r.output.startsWith("ERROR: password field — nothing was typed"))
+        assertFalse(r.output, "secret" in r.output)
+        assertEquals(1, gate.handoffs.size)
         assertTrue(dev.calls.none { it.startsWith("setText") })
     }
 
@@ -1422,9 +1425,10 @@ class ToolExecutorTest {
                 clickable = true, editable = true,
             )
             val s = ScreenSnapshot("com.shop", 1080, 2400, listOf(field, button("다음", 400)))
-            val (dev, _, ex) = setup(s)
+            val (dev, gate, ex) = setup(s)
             val r = ex.execute(call("type_text", """{"index":1,"text":"1234"}"""), screenOf(s))
-            assertTrue("$label: ${r.output}", r.output.startsWith("ERROR") && "hand_to_user" in r.output)
+            assertTrue("$label: ${r.output}", r.output.startsWith("ERROR") && "1234" !in r.output)
+            assertEquals(label, 1, gate.handoffs.size)
             assertTrue(dev.calls.none { it.startsWith("setText") })
         }
         // A draft that mentions a card number does not make a message box sensitive.

@@ -36,7 +36,7 @@ class RiskJudgeTest {
         assertEquals(RiskCategory.MONEY, RiskCombine.combine(strongMoney, ai(RiskCategory.SEND)))
     }
 
-    // K20 (audit finding 2): a judgment without risk is no opinion; only an explicit "none" clears, and only a weak SEND.
+    // K20 (audit finding 2): a judgment without risk is no opinion; since K89 not even an explicit "none" clears a SEND.
     private fun none() = RiskJudge.Judgment(null, null, none = true)
 
     @Test fun weakKeywordStandsWithoutAnExplicitNone() {
@@ -48,8 +48,8 @@ class RiskJudgeTest {
         assertEquals(RiskCategory.SECURITY, RiskCombine.combine(RiskMatch(RiskCategory.SEND, false), ai(RiskCategory.SECURITY)))
     }
 
-    @Test fun explicitNoneClearsOnlyAWeakSend() {
-        assertNull(RiskCombine.combine(RiskMatch(RiskCategory.SEND, false), none()))
+    @Test fun anExplicitNoneClearsNothing() {
+        assertEquals(RiskCategory.SEND, RiskCombine.combine(RiskMatch(RiskCategory.SEND, false), none()))
         // Never a weak MONEY, SECURITY or DELETE, and never a strong match or a call.
         assertEquals(RiskCategory.MONEY, RiskCombine.combine(weakMoney, none()))
         assertEquals(RiskCategory.SECURITY, RiskCombine.combine(RiskMatch(RiskCategory.SECURITY, false), none()))
@@ -206,11 +206,11 @@ class RiskJudgeTest {
         assertTrue(r.dev.calls.none { it.startsWith("tap") })
     }
 
-    @Test fun weakSendWithAnExplicitNoneTapsWithoutACard() = runTest {
+    @Test fun aWeakSendWithAnExplicitNoneStillAsks() = runTest {
         val s = snap(node("등록", 100))
         val r = rig(s)
         assertTrue(r.ex.execute(call("tap", """{"index":1,"risk":"none"}"""), screenOf(s)).output.startsWith("OK"))
-        assertTrue(r.gate.confirms.isEmpty())
+        assertEquals(RiskCategory.SEND, r.gate.confirms.single().first)
     }
 
     @Test fun declaredMoneyOnAnUnknownLanguageButtonAddsACardWithItsEffect() = runTest {

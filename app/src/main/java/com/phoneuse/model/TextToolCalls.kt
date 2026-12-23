@@ -20,7 +20,7 @@ import kotlinx.serialization.json.longOrNull
  *
  * - [recover]: the calls in a reply's words, every shape [Gemma4ToolCalls] reads (Gemma's syntax, a fenced block, JSON,
  *   Python style, K84's square brackets), for the tools the run has only, each checked against its tool's schema
- *   ([validate]): an unknown argument, a missing required one or a value of the wrong type leaves the words as words.
+ *   ([validate]), and only when nothing but calls is in the reply (K89): an unknown argument, a missing required one or a value of the wrong type leaves the words as words.
  * - [looksLikeCall]: words that still hold a call of an offered tool that could not be read («[tap index: шестой]»):
  *   never an answer for the user (the loop asks the model once more, as K56 does for a broken call).
  * - [scrub]: such fragments out of what the user sees.
@@ -32,7 +32,8 @@ object TextToolCalls {
     private val json = Json { ignoreUnknownKeys = true }
 
     /**
-     * The calls in [text] and the words left, or null when there is none to run. [specs]: the tools this run may call
+     * The calls [text] consists of (the second value is always null since K89), or null when there is none to run or
+     * other words stand around them. [specs]: the tools this run may call
      * (their full schemas). Every call must pass [validate]; when one does not, nothing is taken (the words stay whole).
      */
     fun recover(text: String?, specs: List<ToolSpec>): Pair<List<InputItem.FunctionCall>, String?>? {
@@ -40,11 +41,16 @@ object TextToolCalls {
         val byName = specs.associateBy { it.name }
         val (calls, rest) = Gemma4ToolCalls.extract(Gemma4ToolCalls.splitThinking(text).first, byName.keys)
         if (calls.isEmpty()) return null
+        // K89 (S10): the call must be the whole reply; one inside words may be a quoted message («Иван пишет: [tap …]»).
+        if (CallMarkers.scrub(rest).replace(WRAPPING, "").isNotBlank()) return null
         val checked = calls.map { c -> byName[c.name]?.let { validate(c.name, c.argumentsJson, it) } ?: return null }
         val n = seq.incrementAndGet()
         val out = checked.mapIndexed { i, (name, args) -> InputItem.FunctionCall("text_call_${n}_$i", name, args) }
-        return out to rest.trim().ifEmpty { null }
+        return out to null
     }
+
+    /** What may stand around a call that is the whole reply: fences with their language, tags, stray punctuation. */
+    private val WRAPPING = Regex("""```[ \t]*[A-Za-z_]*|</?(?:tool_calls?|function_calls?|tools?)>|[\s`;,.]+""")
 
     /** Call ids of recovered calls: unique within the process, as the interface's own are. */
     private val seq = java.util.concurrent.atomic.AtomicLong()

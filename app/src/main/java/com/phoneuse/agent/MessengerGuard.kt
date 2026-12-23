@@ -369,7 +369,7 @@ object MessengerGuard {
         /** After a tool ran: whether the chat is now open, whether a notification reply went out. */
         fun seen(tool: String, output: String, screen: CompressedScreen?) {
             if (chatOpen(task, screen)) chatOpened = true
-            if (tool == MessengerModule.REPLY && output.startsWith("OK: SENT")) replied = true
+            if (tool == MessengerModule.REPLY && output.startsWith(MessengerModule.HANDED)) replied = true
         }
 
         /** A claim of success the run cannot back: the chat was never open and nothing went by notification. */
