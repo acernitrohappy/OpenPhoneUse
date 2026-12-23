@@ -55,9 +55,9 @@ data class ScreenSend(val who: String?, val app: String, val text: String?) {
             "другие параметры", "закрыть", "close", "позвонить", "call", "видеозвонок", "video call", "аудиозвонок", "voice call",
         )
 
-        /** The text waiting in the message field of [screen] (never a field's hint), or null. */
+        /** The text waiting in the message field of [screen] (never a field's hint, never a password or a code), or null. */
         fun draft(screen: CompressedScreen): String? = screen.elements.values
-            .filter { n -> n.editable && !n.password && !n.text.isNullOrBlank() && n.text != n.hint }
+            .filter { n -> n.editable && !n.password && !n.text.isNullOrBlank() && n.text != n.hint && !SecretField.names(n, screen) }
             .maxByOrNull { it.bounds.bottom }?.text?.trim()
 
         /** How many elements of [screen], text fields aside, show [text] (whole words, case and punctuation aside). */

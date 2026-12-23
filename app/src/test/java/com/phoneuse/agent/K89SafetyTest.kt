@@ -271,6 +271,14 @@ class K89SafetyTest {
         }
     }
 
+    @Test fun s4ACardNeverShowsACodeThatStandsInAField() = runTest {
+        for (pkg in listOf("com.site", "org.telegram.messenger")) {
+            val r = run(snap(pkg, header, node(1, 1000, text = "482913", hint = "Код из СМС", edit = true, click = true), node(2, 1300, text = "Отправить", click = true)), "tap", """{"index":3}""")
+            assertEquals(pkg, listOf(RiskCategory.SEND), r.cards)
+            assertFalse(pkg, "482913" in r.gate.confirms.single().second)
+        }
+    }
+
     @Test fun s4OrdinaryFieldsAreStillTyped() = runTest {
         for (hint in listOf(
             "Имя", "Промокод", "Промо-код", "Код города", "Почтовый код", "Код товара", "Код домофона", "Zip code", "Promo code", "Country code", "Комментарий к заказу",
