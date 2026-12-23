@@ -168,8 +168,15 @@ class VoiceRecognizer(
     private fun taken(loss: MicLoss) {
         val heard = _state.value.partial
         val told = onTaken
-        cancel()
-        if (told != null) told(loss, heard) else fail(VoiceError.NO_MATCH)
+        if (told != null) {
+            cancel()
+            told(loss, heard)
+            return
+        }
+        session++
+        main.removeCallbacksAndMessages(null)
+        current?.cancel()
+        emit(VoiceEvent.Failed(VoiceError.NO_MATCH))
     }
 
     /** Shows [error] inline without running the recognizer (permission denied, no dialog either). */
