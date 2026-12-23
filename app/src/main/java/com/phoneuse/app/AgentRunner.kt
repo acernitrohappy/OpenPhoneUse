@@ -363,6 +363,11 @@ class AgentRunner(
 
     fun steer(text: String): Boolean {
         if (finishing || job?.isActive != true) return false
+        // K93: «стоп», «замолчи» to a running task end it; they are never an instruction for the model.
+        if (com.phoneuse.voice.conversation.ConversationWords.stopsNow(text)) {
+            stop()
+            return true
+        }
         val queue = steering ?: return false
         if (!queue.post(text)) return false
         steps?.let { publishStep(it, tr("Me: $text", "나: $text")) }
@@ -504,7 +509,7 @@ class AgentRunner(
             // GOLOS K57: «кто мне написал сегодня», «что в вотсапе»: from the message journal, no model and no screen. Names and
             // texts of others are in the reply: the conversation reads as third-party and stays on the phone (ModelSwitch).
             if (quickOn && !com.phoneuse.voice.headset.LockedHandsFree.isActive) {
-                val journalAnswer = com.phoneuse.digest.JournalQuickRun.reply(context, text)
+                val journalAnswer = com.phoneuse.digest.JournalQuickRun.reply(context, text) ?: com.phoneuse.agent.LastAnswer.reply(text) // K93: «повтори»
                 if (journalAnswer != null) {
                     finishing = true
                     chats.markThirdPartySeen(id)
@@ -1138,6 +1143,7 @@ class AgentRunner(
         // Finish any open dictation before bringing another activity forward or reading the reply aloud.
         val last = e.overlay.release(if (e.cancelled || shouldReturn) 0 else RESULT_LINGER_MS, runJob)
         if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
+            com.phoneuse.agent.LastAnswer.said(answer) // K93
             guarded("read aloud") {
                 // K65: «Без экрана» turns reading aloud on with it; the words are cleaned for the ear (no marks, emoji, links).
                 val eyesMode = settings.eyesFree.first()

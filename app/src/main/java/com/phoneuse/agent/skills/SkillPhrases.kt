@@ -1,5 +1,7 @@
 package com.phoneuse.agent.skills
 
+import com.phoneuse.agent.intent.Spoken
+
 /**
  * GOLOS K59: what the user's own message asks of the skills, read by rule (no model): keep the last plan as a skill,
  * list or delete skills, run one by name, or one of the built-in paths in its usual words. Only clear forms are taken;
@@ -116,6 +118,62 @@ object SkillPhrases {
         Regex("^where(?:'s|\\s+is)\\s+the\\s+nearest\\s+(.+)$", O),
     )
 
+    /**
+     * GOLOS K93: the kinds of places a map finds. «Где рядом …», «… рядом» are said of people and things too («где рядом мой
+     * телефон», «где рядом дети»): without «ближайший» only these go to the map.
+     */
+    private val PLACES = listOf(
+        "аптек" to "аптека", "магазин" to "магазин", "супермаркет" to "супермаркет", "банкомат" to "банкомат", "банк" to "банк", "остановк" to "остановка",
+        "кафе" to "кафе", "ресторан" to "ресторан", "столов" to "столовая", "пекарн" to "пекарня", "булочн" to "булочная", "заправк" to "заправка", "азс" to "АЗС",
+        "больниц" to "больница", "поликлиник" to "поликлиника", "клиник" to "клиника", "травмпункт" to "травмпункт", "стоматолог" to "стоматология",
+        "ветеринар" to "ветеринар", "почт" to "почта", "метро" to "метро", "вокзал" to "вокзал", "станци" to "станция", "парк" to "парк", "сквер" to "сквер",
+        "туалет" to "туалет", "гостиниц" to "гостиница", "отел" to "отель", "хостел" to "хостел", "школ" to "школа", "церк" to "церковь", "храм" to "храм",
+        "рынок" to "рынок", "рынк" to "рынок", "парикмахерск" to "парикмахерская", "салон" to "салон", "оптик" to "оптика", "библиотек" to "библиотека",
+        "музе" to "музей", "театр" to "театр", "кинотеатр" to "кинотеатр", "бассейн" to "бассейн", "стоянк" to "стоянка", "парковк" to "парковка",
+        "автосервис" to "автосервис", "шиномонтаж" to "шиномонтаж", "мойк" to "мойка", "полици" to "полиция", "пиццери" to "пиццерия", "нотариус" to "нотариус",
+        "кофейн" to "кофейня", "химчистк" to "химчистка", "собес" to "собес", "мфц" to "МФЦ", "зоомагазин" to "зоомагазин", "продуктов" to "продуктовый магазин",
+    )
+
+    private fun placeOf(word: String): String? {
+        val w = word.lowercase().replace('ё', 'е')
+        return PLACES.filter { (stem, _) -> w.startsWith(stem) && w.length - stem.length <= 6 && (stem != "банк" || w == stem) }.maxByOrNull { it.first.length }?.second
+    }
+
+    /** Whether [said] is a person or somebody's thing, never a place. */
+    private fun somebody(said: String): Boolean {
+        val w = said.lowercase().replace('ё', 'е').split(' ')
+        return w.any { it in OWNED || PEOPLE.any { p -> it.startsWith(p) } || KinNames.alternates(it).isNotEmpty() }
+    }
+
+    private val PEOPLE = listOf("друг", "друз", "подруг", "сосед", "ребен", "внук", "внуч", "муж", "жен", "человек", "люд")
+    private val OWNED = setOf(
+        "мой", "моя", "мое", "мои", "мою", "моего", "твой", "твоя", "наш", "наши", "его", "ее", "их", "телефон", "ключи", "очки", "дети", "детей", "ребенок",
+        "люди", "человек", "друзья", "друг", "подруга", "сосед", "соседи", "соседка", "кот", "кошка", "собака", "кто-то", "кто-нибудь",
+    )
+
+    /** K93: «аптека рядом», «есть рядом аптека», «где здесь магазин», «как дойти до аптеки»: only the places above. */
+    private val NEAR_PLACE = listOf(
+        Regex("^(?:(?:есть|какая|какой|какие)\\s+(?:ли\\s+)?)?$NEAR\\s+(?:есть\\s+)?(?:какая-нибудь\\s+|какой-нибудь\\s+)?(\\S+)$", O),
+        Regex("^(?:(?:есть|какая|какой|какие)\\s+(?:ли\\s+)?)?(?:ближайш[а-я]*\\s+)?(?:какая-нибудь\\s+|какой-нибудь\\s+)?(\\S+)\\s+(?:(?:тут|здесь|есть)\\s+)*$NEAR$", O),
+        Regex("^ближайш[а-я]*\\s+(\\S+)$", O),
+        Regex("^где\\s+(?:(?:здесь|тут|есть)\\s+)+(\\S+)$", O),
+        Regex("^(?:как|покажи\\s+как)\\s+(?:мне\\s+)?(?:дойти|пройти|добраться|доехать|проехать)\\s+до\\s+(?:ближайш[а-я]*\\s+)?(\\S+)$", O),
+        Regex("^как\\s+(?:мне\\s+)?(?:пройти|попасть)\\s+в\\s+(?:ближайш[а-я]*\\s+)?(\\S+)$", O),
+    )
+
+    /** K93: «включи на ютубе джаз», «поставь в ютубе новости», «хочу послушать на ютубе джаз»: the search, then the first video. */
+    private val PLAY_IN = Regex(
+        "^(?:(?:включи|поставь|вруби|воспроизведи|проиграй|запусти)|(?:хочу|хотел[а]?\\s+бы|дай|давай)\\s+(?:послушать|посмотреть|послушаем|посмотрим))\\s+(?:мне\\s+)?" +
+            "(?:в|на)\\s+(ютуб[а-я]*|ютьюб[а-я]*|ютюб[а-я]*|youtube)\\s+(.+)$",
+        O,
+    )
+
+    /** «погугли пожалуйста рецепт»: a polite word between the verb and what is searched is a pause, not the query. */
+    private val POLITE_AFTER_VERB = Regex("^(\\S+(?:\\s+мне)?)\\s*,?\\s+(?:пожалуйста|плиз)\\s*,?\\s+(?=\\S)", O)
+
+    /** «ответь Маше да хорошо»: no «что» between the name and the text: only a family word or a name written with a capital. */
+    private val REPLY_BARE = Regex("^ответь(?:те)?\\s+(\\S+)\\s+(\\S.*)$", O)
+
     private val REPLY = listOf(
         Regex("^ответь(?:те)?\\s+([^,:]{1,40}?)\\s*(?:,\\s*что\\s+|\\s+что\\s+|\\s*:\\s*|,\\s*)(.+)$", O),
         Regex("^reply\\s+to\\s+([^,:]{1,40}?)\\s*(?:,\\s*that\\s+|\\s+that\\s+|\\s*:\\s*|,\\s*)(.+)$", O),
@@ -181,7 +239,7 @@ object SkillPhrases {
         message.trim().replace(Regex("[«»\"“”„]"), "").replace(Regex("\\s+"), " ").trimEnd('.', '!', '?', ' ')
 
     fun parse(message: String): Ask? {
-        val t = clean(message)
+        val t = clean(Spoken.search(message))
         if (t.isEmpty() || t.length > 200) return null
         SAVE.firstNotNullOfOrNull { it.find(t) }?.let { return Ask.Save(title(it.groupValues[1]) ?: return null) }
         if (LIST.any { it.matches(t) }) return Ask.List
@@ -192,21 +250,36 @@ object SkillPhrases {
 
     /** Only the built-in paths' words («открой чат с …», «найди в …»): the part the quick commands may go before. */
     fun builtin(message: String): Ask? {
-        val t = clean(message)
-        if (t.isEmpty() || t.length > 200) return null
+        // K93: the address and the fillers before the request; a reply's text and a search's words stay as said.
+        val whole = clean(Spoken.lead(message))
+        if (whole.isEmpty() || whole.length > 200) return null
         // K67: a reply keeps its text as said (commas and all), so it is read before anything else.
-        REPLY.firstNotNullOfOrNull { it.find(t) }?.let { m ->
+        val bare = REPLY_BARE.find(whole)?.takeIf { m ->
+            val who = m.groupValues[1]
+            who.last().isLetter() && (KinNames.alternates(who).isNotEmpty() || who.first().isUpperCase()) &&
+                m.groupValues[2].let { '|' !in it && REPLY.none { r -> r.containsMatchIn(whole) } }
+        }
+        (REPLY.firstNotNullOfOrNull { it.find(whole) } ?: bare)?.let { m ->
             // «ответь на SMS от …», «ответь в чате …»: not a person's name; the model's.
             val who = m.groupValues[1].trim().takeIf { it.isNotEmpty() && it.split(' ').size <= 3 && it.split(' ').first().lowercase() !in NOT_WHO } ?: return null
             val text = m.groupValues[2].trim().takeIf { it.length in 1..500 } ?: return null
             return Ask.Reply(who, text.replaceFirstChar { it.uppercase() })
         }
+        val t = POLITE_AFTER_VERB.replace(clean(Spoken.search(message)), "$1 ")
+        // K93: «кошек, нет, собак»: which of them to search is asked ([com.phoneuse.agent.QuickIntent.SayAgain]).
+        if (com.phoneuse.agent.QuickParser.corrected(t)) return null
         if (READ_DOC.any { it.matches(t) }) return Ask.ReadDocument
         if (READ_MORE.any { it.matches(t) }) return Ask.ReadMore
-        NEARBY.firstNotNullOfOrNull { it.find(t) }?.groupValues?.get(1)?.trim()
+        val near = clean(Spoken.core(message))
+        NEAR_PLACE.firstNotNullOfOrNull { r -> r.find(near)?.groupValues?.get(1)?.let(::placeOf) }?.let { return Ask.Nearby(it, it) }
+        NEARBY.firstNotNullOfOrNull { it.find(near) }?.groupValues?.get(1)?.trim()
+            ?.takeIf { said ->
+                !somebody(said) && (said.first().lowercaseChar() !in 'а'..'я' || near.contains("ближайш", ignoreCase = true) || said.split(' ').any { placeOf(it) != null })
+            }
             ?.takeIf { it.isNotEmpty() && it.split(' ').size <= 3 && it.lowercase() !in NOT_PLACES && !it.lowercase().startsWith("в ") }
             ?.let { said -> return Ask.Nearby(place(said), said) }
         WEB.firstNotNullOfOrNull { it.find(t) }?.let { m -> return m.groupValues[1].trim().takeIf { it.isNotEmpty() }?.let { Ask.WebSearch(it) } }
+        PLAY_IN.find(t)?.let { m -> return Ask.AppSearch(listOf(m.groupValues[1]) + m.groupValues[2].split(' ').filter { it.isNotEmpty() }, play = true) }
         // «… и включи»: the search part is read as usual, then marked to play.
         PLAY.find(t)?.let { m ->
             val search = builtin(m.groupValues[1]) as? Ask.AppSearch ?: return null
@@ -266,8 +339,11 @@ object SkillPhrases {
             val base = w.dropLast(2)
             return when {
                 l.endsWith("ом") || l.endsWith("ём") -> listOf(base)
+                l.endsWith("еем") || l.endsWith("ием") -> listOf(base + "й")
                 l.endsWith("ем") -> listOf(base + "ь", base)
                 l.endsWith("ой") -> listOf(base + "а", base + "я")
+                // «Машей», «Сашей»: after a hissing sound only «а» («Машя» is no name).
+                l.endsWith("ей") && base.last().lowercaseChar() in "шжчщц" -> listOf(base + "а", base + "ь")
                 l.endsWith("ей") -> listOf(base + "я", base + "а", base + "ь")
                 l.endsWith("ою") -> listOf(base + "а")
                 l.endsWith("ею") -> listOf(base + "я")

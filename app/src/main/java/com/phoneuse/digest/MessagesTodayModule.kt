@@ -114,6 +114,13 @@ object JournalQuickRun {
     suspend fun reply(context: Context, text: String, now: ZonedDateTime = ZonedDateTime.now()): String? {
         val ask = JournalQuick.parse(text) ?: return null
         return try {
+            if (ask.kind == JournalQuick.Kind.NOTICES) {
+                // GOLOS K93: the notification store the listener already keeps (no new access).
+                val app = context.applicationContext
+                val source = com.phoneuse.phone.AndroidNotificationSource(app, com.phoneuse.phone.NotificationStore.get(app))
+                val on = source.accessEnabled()
+                return NoticesQuick.speak(if (on) source.recent(24) else emptyList(), now, on)
+            }
             JournalQuick.answer(ask, AndroidJournalSource(context.applicationContext), now)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

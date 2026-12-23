@@ -89,6 +89,7 @@ object HalfPhrase {
         val w = all.subList(0, end)
         if (w.isEmpty()) return null
         val last = w.last()
+        clockless(w)?.let { return Cut(raw, w.joinToString(" ").takeLast(60), it) }
         if (w.size >= 2 && last in DANGLING) return Cut(raw, tail(w, 1), tr("please say the rest.", "나머지를 말해 주세요."))
         val verb = verbOf(last) ?: return null
         // The last part of the request: after the last «и/потом», without its fillers.
@@ -100,6 +101,20 @@ object HalfPhrase {
         // «открой» alone at the start of a one-word phrase is asked too; «и открой» after an app is as well.
         return Cut(raw, tail(w, if (from > 0) 2 else 1), verb.question(), verb.hint())
     }
+
+    /** GOLOS K93: «поставь будильник», «заведи таймер» with no time: the question for it. */
+    private fun clockless(w: List<String>): String? {
+        val said = w.filter { it !in FILLERS && it != "новый" && it != "меня" }
+        if (said.size !in 1..2 || said.size == 2 && said[0] !in SET_CLOCK) return null
+        return when (said.last()) {
+            "будильник" -> if (said.size == 2) tr("for what time?", "몇 시로 할까요?") else null
+            "таймер" -> if (said.size == 2) tr("for how long?", "얼마 동안 할까요?") else null
+            "разбуди", "разбудите" -> tr("at what time?", "몇 시에 할까요?")
+            else -> null
+        }
+    }
+
+    private val SET_CLOCK = setOf("поставь", "поставьте", "ставь", "заведи", "заведите", "установи", "включи", "запусти", "сделай", "добавь")
 
     /** The words the user sees in the question: «…и поставь» (the last [n] words; «…» when there were more). */
     private fun tail(w: List<String>, n: Int): String {
@@ -132,6 +147,8 @@ object HalfPhrase {
         val aw = words(a)
         if (aw.isEmpty()) return head
         val hw = words(head)
+        // «поставь будильник» + «семь утра» → «поставь будильник на семь утра».
+        if (clockless(hw) != null) return if (aw.first() in setOf("на", "в", "к", "через")) "$head $a" else "$head на $a"
         // A whole request of its own: it starts with an opening verb and names more than the missing part.
         if (aw.size >= 3 && verbOf(aw.first()) == Verb.OPEN) return a
         // The answer repeats the dangling verb or word: the phrase without it, then the answer.

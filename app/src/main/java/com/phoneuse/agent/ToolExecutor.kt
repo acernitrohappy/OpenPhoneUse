@@ -179,14 +179,17 @@ class ToolExecutor(
     fun userAskedAlarm(): Boolean {
         if (!trustUserAuthorized || helperCall || fixedSend != null || runThirdParty) return false
         val words = NOT_AN_ALARM.fold(userWords.toString()) { left, phrase -> phrase.replace(left, " ") }
-        return ALARM_WORDS_CJK.any { it in words } || ALARM_WORDS_EN.containsMatchIn(words) || ALARM_WORDS_RU.containsMatchIn(words)
+        // K93: Russian words only as an order («поставь», «разбуди»): a story or a question about an alarm gets the card.
+        return ALARM_WORDS_CJK.any { it in words } || ALARM_WORDS_EN.containsMatchIn(words) ||
+            ALARM_WORDS_RU.containsMatchIn(words) && com.phoneuse.agent.intent.ClockWords.asked(words)
     }
 
     /** Whether the user's own words in this run ask to start a timer; as [userAskedAlarm]. */
     fun userAskedTimer(): Boolean {
         if (!trustUserAuthorized || helperCall || fixedSend != null || runThirdParty) return false
         val words = NOT_A_TIMER.fold(userWords.toString()) { left, phrase -> phrase.replace(left, " ") }
-        return TIMER_WORDS_CJK.any { it in words } || TIMER_WORDS_EN.containsMatchIn(words) || TIMER_WORDS_RU.containsMatchIn(words)
+        return TIMER_WORDS_CJK.any { it in words } || TIMER_WORDS_EN.containsMatchIn(words) ||
+            TIMER_WORDS_RU.containsMatchIn(words) && com.phoneuse.agent.intent.ClockWords.asked(words)
     }
 
     /**

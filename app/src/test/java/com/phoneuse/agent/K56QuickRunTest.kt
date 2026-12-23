@@ -134,8 +134,19 @@ class K56QuickRunTest {
         assertEquals(TaskStatus.PARTIAL, done.status)
     }
 
+    /** K93: «включи вайфай» only opens the page and says that the switch is the user's: nothing is tapped, no model. */
+    @Test fun switchingOnOpensThePageAndSwitchesNothing() = runTest {
+        val model = K56Model(emptyList())
+        val dev = device()
+        val done = loop(model, dev).run(emptyList(), "Включи вай-фай", observeFirst = false).toList().last() as AgentEvent.Finished
+        assertTrue(model.inputs.isEmpty())
+        assertTrue(dev.calls.any { it.startsWith("openUri(") && "WIFI_SETTINGS" in it })
+        assertTrue(dev.calls.toString(), dev.calls.none { it.startsWith("tap(") })
+        assertTrue(done.summary, done.status != TaskStatus.COMPLETED || "Сам не переключаю" in done.summary)
+    }
+
     @Test fun switchingOnStaysWithTheModel() = runTest {
-        for (phrase in listOf("Включи вай-фай", "Открой настройки и включи wi-fi")) {
+        for (phrase in listOf("Открой настройки и включи режим разработчика")) {
             val model = K56Model(emptyList())
             val dev = device()
             loop(model, dev).run(emptyList(), phrase, observeFirst = false).toList()

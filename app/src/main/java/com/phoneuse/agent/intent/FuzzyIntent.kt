@@ -54,6 +54,16 @@ object FuzzyIntent {
         Kind.STORAGE_LEVEL, Kind.BATTERY_LEVEL, Kind.RAM_LEVEL,
     )
 
+    /** Kinds that only say something. */
+    private val TELLS = setOf(Kind.READ_MESSAGES, Kind.TIME, Kind.DATE, Kind.SCREEN, Kind.READ_SCREEN, Kind.STORAGE_LEVEL, Kind.BATTERY_LEVEL, Kind.RAM_LEVEL)
+
+    private val PHONE = setOf("телефон", "звонилку")
+    private val NO_PLAYER = setOf("Часы", "Камера", "Калькулятор", "Календарь", "Контакты", "Погода", "Заметки", "Google Maps", "Gmail")
+
+    /** Kinds of a few fixed words, asked about only when every word fits. */
+    private val EXACT = setOf(Kind.TIME, Kind.DATE, Kind.LOUDER, Kind.QUIETER, Kind.BACK, Kind.HOME)
+    private const val EXACT_SCORE = 0.8
+
     // ---- the words of the examples -------------------------------------------------------------------------------------
 
     private const val FIND = "найди|найти|поищи|поищите|ищи|найдите|отыщи|поиск|искать|покажи:0.95|посмотри:0.9"
@@ -169,8 +179,18 @@ object FuzzyIntent {
         val m = best ?: return null
         if (m.score < MEDIUM) return null
         val kind = m.template.kind
+        // K93: a story or a question is not a command («таймер уже сработал»); these kinds only tell, so they may be asked so.
+        if (kind !in TELLS && Spoken.told(words)) return null
+        // «время обедать», «сделай погромче телевизор»: a word left over is about something else; asking would only annoy.
+        if (kind in EXACT && m.score < EXACT_SCORE) return null
+        if ((kind == Kind.TIMER || kind == Kind.ALARM) && !ClockWords.asked(message)) return null
         // «позвони» with no one named: a question, nothing is looked up or called.
         if (kind == Kind.CALL_WHO) return if (m.score >= HIGH) Guess(kind, "", Level.HIGH, m.score, ASK_WHO) else null
+        // «найди расписание врача в телефоне», «открой фото мамы»: not the dialler, not somebody's gallery.
+        if (kind == Kind.APP_SEARCH && m.app?.say in PHONE) return null
+        if (kind == Kind.OPEN_APP && words.any { com.phoneuse.agent.skills.KinNames.alternates(it).isNotEmpty() }) return null
+        // «поставь музыку на будильник»: nothing is played in the clock or the camera.
+        if (kind == Kind.APP_PLAY && m.app?.shown in NO_PLAYER) return null
         val phrase = canonical(m) ?: return null
         if (!verified(kind, phrase)) return null
         if (m.score >= HIGH) return Guess(kind, phrase, Level.HIGH, m.score)

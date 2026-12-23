@@ -68,6 +68,13 @@ internal class QuickPath(
         is QuickIntent.SettingsPage -> listOf("open_uri")
         // K84: told from the system; without its levels the Settings page is opened instead (see [status]).
         is QuickIntent.PhoneStatus -> emptyList()
+        is QuickIntent.DateIn, is QuickIntent.Help, QuickIntent.Stop, is QuickIntent.Maybe, QuickIntent.SayAgain -> emptyList()
+        is QuickIntent.Media -> listOf("media_control")
+        QuickIntent.NextAlarm -> listOf("next_alarm")
+        is QuickIntent.Remind -> listOf("remind_at")
+        is QuickIntent.RecentCalls -> listOf(PeopleModule.RECENT_CALLS)
+        is QuickIntent.Redial -> listOf(PeopleModule.RECENT_CALLS, "call")
+        is QuickIntent.PhoneState -> listOf("device_status")
     }
 
     private fun has(tool: String): Boolean = tool !in executor.unavailable && executor.specs.any { it.name == tool }
@@ -84,8 +91,138 @@ internal class QuickPath(
         is QuickIntent.Volume -> volume(intent)
         is QuickIntent.SendSelf -> if (intent.text.isBlank()) done(ASK_SELF_TEXT) else sendSelf(intent.text)
         QuickIntent.AboutPhone -> about()
-        is QuickIntent.SettingsPage -> settingsPage(intent.page)
+        is QuickIntent.SettingsPage -> settingsPage(intent.page, intent.toggle)
         is QuickIntent.PhoneStatus -> status(intent)
+        is QuickIntent.DateIn -> done(today(intent.days))
+        is QuickIntent.Help -> done(QuickHelp.text(intent))
+        QuickIntent.Stop -> done(tr("OK, stopped.", "네, 멈췄어요."))
+        is QuickIntent.Media -> media(intent)
+        QuickIntent.NextAlarm -> nextAlarm()
+        is QuickIntent.Remind -> remind(intent)
+        is QuickIntent.RecentCalls -> recentCalls(intent.missed)
+        is QuickIntent.Redial -> redial(intent.dialled)
+        is QuickIntent.PhoneState -> phoneState(intent.network)
+        is QuickIntent.Maybe -> {
+            com.phoneuse.agent.intent.FuzzyAsk.askPhrase(intent.phrase)
+            done(tr("Did you mean «${intent.phrase}»? Yes or no.", "«${intent.phrase}»라는 뜻인가요? 예 또는 아니요."))
+        }
+        QuickIntent.SayAgain -> done(tr("I heard a correction and did nothing. Please say the whole phrase once more.", "고쳐 말한 것 같아서 아무것도 하지 않았어요. 문장 전체를 다시 말해 주세요."))
+    }
+
+    // ---- K93: the player, the next alarm, the last calls, the phone's state ----------------------------------------
+
+    private suspend fun FlowCollector<AgentEvent>.media(intent: QuickIntent.Media): AgentEvent.Finished? {
+        // A lone «дальше» is the player's only right after a pause made here; else the model's, as before.
+        if (intent.bare && !MediaMemory.justPaused) return null
+        val shown = when (intent.action) {
+            "pause" -> tr("Pause", "일시정지")
+            "next" -> tr("Next", "다음")
+            "previous" -> tr("Previous", "이전")
+            else -> tr("Play", "재생")
+        }
+        val r = tool("media_control", buildJsonObject { put("action", intent.action) }, shown)
+        ending(r.output, shown)?.let { return it }
+        evidence.tool("media_control", r.output, true)
+        if (!r.output.startsWith("OK")) return failed(tr("$shown did not work.", "$shown 하지 못했어요."))
+        MediaMemory.paused(intent.action == "pause")
+        // The tool says whether sound is heard after the button (its note is Korean, for the model).
+        val still = intent.action == "pause" && "아직 소리가 나고" in r.output
+        val silent = intent.action == "play" && "아직 소리가 나지" in r.output
+        return when {
+            still -> partial("", tr("Pressed pause, but the sound goes on: this player does not listen to the button.", "일시정지를 눌렀지만 소리가 계속 나요. 이 플레이어는 버튼을 받지 않아요."))
+            silent -> partial("", tr("Pressed play, but nothing is heard: open the player first.", "재생을 눌렀지만 소리가 나지 않아요. 먼저 플레이어를 열어 주세요."))
+            else -> done(tr("Pressed «$shown» for the player.", "플레이어에 «$shown»을(를) 눌렀어요."))
+        }
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.nextAlarm(): AgentEvent.Finished {
+        val out = tool("next_alarm", JsonObject(emptyMap()), null).output.trim()
+        val text = readable(out)
+        if (out.startsWith("ERROR") || out.contains("LOCKED") || text == null) return failed(tr("Could not read the alarm.", "알람을 읽지 못했어요."))
+        return done(if (text.any(Char::isDigit)) tr("The next alarm: $text.", "다음 알람: $text.") else "$text.")
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.remind(intent: QuickIntent.Remind): AgentEvent.Finished {
+        val from = now()
+        val a = intent.at
+        val at = a.inSeconds?.let { from.plusSeconds(it.toLong()) } ?: from.withHour(a.hour).withMinute(a.minute).withSecond(0).withNano(0).let {
+            if (a.tomorrow || !it.isAfter(from)) it.plusDays(1) else it
+        }
+        val what = tr("The reminder", "알림")
+        val r = tool("remind_at", buildJsonObject { put("time", at.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)); put("text", intent.text) }, tr("Reminder: ${intent.text}", "알림: ${intent.text}"))
+        if (r.card != null) return failed(tr("$what: Lucirion Voice has no permission for it yet. Allow it on the card below and ask again.", "$what: 아직 권한이 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+        ending(r.output, what)?.let { return it }
+        evidence.tool("remind_at", r.output, true)
+        if (!r.output.startsWith("OK")) return failed(tr("$what did not work.", "$what 하지 못했어요."))
+        val clock = at.format(DateTimeFormatter.ofPattern("H:mm"))
+        val whenText = if (at.toLocalDate() == from.toLocalDate()) tr("today at $clock", "오늘 $clock") else tr("tomorrow at $clock", "내일 $clock")
+        return done(tr("I will remind you $whenText: «${intent.text}».", "$whenText 알려 드릴게요: «${intent.text}»."))
+    }
+
+    private class Call(val name: String?, val number: String, val at: String)
+
+    /** The last calls of [type] (recent_calls), or the end of the run when they cannot be read. */
+    private suspend fun FlowCollector<AgentEvent>.callLog(type: String, limit: Int): Pair<List<Call>, AgentEvent.Finished?> {
+        val r = tool(PeopleModule.RECENT_CALLS, buildJsonObject { put("type", type); put("limit", limit) }, null)
+        val out = r.output.trim()
+        if (out.startsWith("권한 필요") || r.card != null) {
+            return emptyList<Call>() to failed(tr("Lucirion Voice cannot read the call history yet. Allow it on the card below and ask again.", "아직 통화 기록을 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+        }
+        ending(out, tr("Reading the call history", "통화 기록 읽기"))?.let { return emptyList<Call>() to it }
+        val list = try {
+            (Json.parseToJsonElement(out) as? JsonArray)?.mapNotNull { e ->
+                val o = e as? JsonObject ?: return@mapNotNull null
+                fun s(k: String) = (o[k] as? JsonPrimitive)?.content.orEmpty()
+                Call(s("name").ifBlank { null }, s("number"), s("at"))
+            }.orEmpty()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        return list to null
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.recentCalls(missed: Boolean): AgentEvent.Finished {
+        val (calls, end) = callLog(if (missed) "missed" else "incoming", CALLS_SAID)
+        if (end != null) return end
+        if (calls.isEmpty()) return done(if (missed) tr("No missed calls.", "부재중 전화가 없어요.") else tr("Nobody has called lately.", "최근에 걸려 온 전화가 없어요."))
+        val today = now().toLocalDate().toString()
+        val list = calls.joinToString("; ") { c ->
+            val who = c.name ?: c.number.takeIf { it.any(Char::isDigit) && it.none { ch -> ch in '가'..'힣' } } ?: tr("hidden number", "발신번호 표시제한")
+            val day = c.at.substringBefore('T')
+            val time = c.at.substringAfter('T', "")
+            who + " — " + if (day == today) time else "${day.takeLast(2).trimStart('0')}.${day.drop(5).take(2)} $time"
+        }
+        return done(if (missed) tr("Missed calls: $list.", "부재중 전화: $list.") else tr("The last calls to you: $list.", "최근 걸려 온 전화: $list."))
+    }
+
+    /** «Перезвони»: the last call's number through the call tool, whose CALL card names it and asks. */
+    private suspend fun FlowCollector<AgentEvent>.redial(dialled: Boolean): AgentEvent.Finished {
+        val (calls, end) = callLog(if (dialled) "outgoing" else "incoming", 1)
+        if (end != null) return end
+        val last = calls.firstOrNull() ?: return done(tr("There is no call to call back.", "다시 걸 전화가 없어요."))
+        val number = last.number.filter { it.isDigit() || it == '+' }
+        if (number.count(Char::isDigit) < 3) return failed(tr("The last caller hid the number: I cannot call back.", "마지막 발신자가 번호를 숨겨서 다시 걸 수 없어요."))
+        return dial(number, last.name ?: number)
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.phoneState(network: Boolean): AgentEvent.Finished {
+        val root = try {
+            Json.parseToJsonElement(tool("device_status", JsonObject(emptyMap()), null).output) as? JsonObject
+        } catch (e: Exception) {
+            null
+        }
+        if (!network) {
+            val v = ((root?.get("volume") as? JsonObject)?.get("media") as? JsonPrimitive)?.intOrNull
+                ?: return failed(tr("The current volume could not be read.", "지금 음량을 읽지 못했어요."))
+            return done(tr("The volume is $v%.", "음량은 $v%예요."))
+        }
+        return when ((root?.get("network") as? JsonPrimitive)?.content) {
+            "wifi" -> done(tr("The phone is connected to Wi-Fi.", "Wi-Fi에 연결되어 있어요."))
+            "cellular" -> done(tr("The phone is on mobile internet.", "모바일 데이터에 연결되어 있어요."))
+            "none" -> done(tr("There is no internet connection.", "인터넷에 연결되어 있지 않아요."))
+            "other" -> done(tr("The phone is connected to a network.", "네트워크에 연결되어 있어요."))
+            else -> failed(tr("The connection could not be read.", "연결 상태를 읽지 못했어요."))
+        }
     }
 
     // ---- the tools -------------------------------------------------------------------------------------------------
@@ -325,7 +462,9 @@ internal class QuickPath(
         evidence.tool("set_alarm", r.output, true, args)
         // K34 D2: an alarm for another time than the user's own words give is never reported as set.
         ResultCheck.mismatch(evidence)?.let { return partial("", it) }
-        val summary = tr("Alarm set for $time.", "$time 알람을 맞췄어요.")
+        // K93: «через час двадцать»: the length understood is said too, so a mishearing is heard at once.
+        val summary = tr("Alarm set for $time.", "$time 알람을 맞췄어요.") +
+            intent.inSeconds?.let { " " + tr("That is in ${lengthWords(it)}.", "${lengthWords(it)} 뒤예요.") }.orEmpty()
         return if (r.output.startsWith("OK")) {
             done(summary)
         } else {
@@ -335,7 +474,7 @@ internal class QuickPath(
 
     private suspend fun FlowCollector<AgentEvent>.timer(seconds: Int): AgentEvent.Finished {
         val args = buildJsonObject { put("seconds", seconds) }
-        val length = AlarmTool.durationWords(seconds)
+        val length = lengthWords(seconds)
         val r = tool("set_timer", args, tr("Timer for $length", "$length 타이머"))
         ending(r.output, tr("The timer", "타이머"))?.let { return it }
         evidence.tool("set_timer", r.output, true, args)
@@ -413,6 +552,10 @@ internal class QuickPath(
         ending(r.output, tr("The call", "전화"))?.let { return it }
         evidence.tool("call", r.output, true)
         val out = r.output.trim()
+        if (to == QuickParser.RESCUE_NUMBER && !out.startsWith("OK")) {
+            // Android lets no app call an emergency number by itself: only the dialler opens with it.
+            return partial("", tr("The dialer is open with $to. Press the green call button yourself: Android does not let an app call an emergency number.", "다이얼에 $to 번호가 열려 있어요. 초록색 통화 버튼을 직접 눌러 주세요. 안드로이드는 앱이 긴급 번호로 전화하지 못하게 해요."))
+        }
         return if (out.startsWith("OK")) {
             done(tr("Calling $shown.", "${shown}에게 전화를 걸고 있어요."), stay = true)
         } else {
@@ -641,7 +784,7 @@ internal class QuickPath(
      * the model's call would be (a bare android.settings action asks nothing). Done only when the screen read after it is
      * a settings app; nothing is switched.
      */
-    private suspend fun FlowCollector<AgentEvent>.settingsPage(page: QuickSettings): AgentEvent.Finished? {
+    private suspend fun FlowCollector<AgentEvent>.settingsPage(page: QuickSettings, toggle: Boolean = false): AgentEvent.Finished? {
         val shown = page.title
         for ((i, uri) in page.actions.withIndex()) {
             val r = tool("open_uri", buildJsonObject { put("uri", uri) }, tr("Open settings: $shown", "설정 열기: $shown"))
@@ -653,7 +796,9 @@ internal class QuickPath(
             r.screen?.let { evidence.screen = it }
             val after = r.screen
             return if (after != null && !after.captureBlocked && SystemSwitch.isSettingsPackage(after.packageName)) {
-                done(tr("Opened settings: $shown.", "설정을 열었어요: $shown."), stay = true)
+                // K93: «включи вайфай»: the page only, and said so.
+                val rest = if (toggle) " " + tr("I do not switch it myself: change it on this page.", "직접 바꾸지는 않아요. 이 화면에서 바꿔 주세요.") else ""
+                done(tr("Opened settings: $shown.", "설정을 열었어요: $shown.") + rest, stay = true)
             } else {
                 partial("", tr("Asked the phone to open the settings page «$shown», but it did not appear.", "설정 «$shown»을(를) 열라고 했지만 화면이 보이지 않았어요."))
             }
@@ -668,8 +813,8 @@ internal class QuickPath(
 
     // ---- the date --------------------------------------------------------------------------------------------------------
 
-    private fun today(): String {
-        val d = now()
+    private fun today(days: Int = 0): String {
+        val d = now().plusDays(days.toLong())
         val locale = when (Lang.current) {
             AppLanguage.RUSSIAN -> Locale.forLanguageTag("ru")
             AppLanguage.KOREAN -> Locale.KOREAN
@@ -677,7 +822,34 @@ internal class QuickPath(
         }
         val pattern = if (Lang.current == AppLanguage.ENGLISH) "EEEE, MMMM d, yyyy" else if (Lang.current == AppLanguage.KOREAN) "yyyy년 M월 d일 EEEE" else "EEEE, d MMMM yyyy"
         val text = d.format(DateTimeFormatter.ofPattern(pattern, locale))
-        return tr("Today is $text.", "오늘은 ${text}이에요.")
+        return when (days) {
+            0 -> tr("Today is $text.", "오늘은 ${text}이에요.")
+            1 -> tr("Tomorrow is $text.", "내일은 ${text}이에요.")
+            -1 -> tr("Yesterday was $text.", "어제는 ${text}이었어요.")
+            else -> text.replaceFirstChar { it.uppercase() } + "."
+        }
+    }
+
+    /**
+     * K93: a length said in full («1 час 20 минут»), so the user hears at once what was understood. Russian numbers take
+     * their own endings; the other languages keep the clock tool's words.
+     */
+    private fun lengthWords(seconds: Int): String {
+        if (Lang.current != AppLanguage.RUSSIAN) return AlarmTool.durationWords(seconds)
+        fun form(n: Int, one: String, few: String, many: String) = when {
+            n % 100 in 11..14 -> many
+            n % 10 == 1 -> one
+            n % 10 in 2..4 -> few
+            else -> many
+        }
+        val h = seconds / 3600
+        val m = seconds % 3600 / 60
+        val s = seconds % 60
+        return listOfNotNull(
+            if (h > 0) "$h " + form(h, "час", "часа", "часов") else null,
+            if (m > 0) "$m " + form(m, "минуту", "минуты", "минут") else null,
+            if (s > 0) "$s " + form(s, "секунду", "секунды", "секунд") else null,
+        ).joinToString(" ")
     }
 
     companion object {
@@ -705,6 +877,9 @@ internal class QuickPath(
 
         private const val MAX_OPTIONS = 4
 
+        /** K93: how many last calls are said. */
+        private const val CALLS_SAID = 5
+
         /** K45: how often, and how long apart, Telegram's search results are looked for after the typing. */
         private const val RESULT_LOOKS = 3
         private const val OPEN_LOOKS = 4
@@ -713,6 +888,21 @@ internal class QuickPath(
 
         private val TRACE: java.util.logging.Logger = java.util.logging.Logger.getLogger("PU_TRACE")
     }
+}
+
+/** GOLOS K93: «что ты умеешь», «кто ты», «ты меня слышишь»: short, with examples that work without the model. */
+internal object QuickHelp {
+    fun text(ask: QuickIntent.Help): String = when {
+        ask.hear -> tr("Yes, I hear you.", "네, 듣고 있어요.") + " " + EXAMPLES
+        ask.who -> tr("I am Lucirion Voice, your phone's voice helper.", "저는 Lucirion Voice, 휴대폰 음성 도우미예요.") + " " + EXAMPLES
+        else -> tr("I do what you say on the phone.", "말씀하신 일을 휴대폰에서 해요.") + " " + EXAMPLES
+    }
+
+    private val EXAMPLES: String
+        get() = tr(
+            "For example: «open Telegram», «call mom», «wake me at seven», «read my messages», «what is on the screen», «find the nearest pharmacy». To stop, say «stop».",
+            "예를 들면: «텔레그램 열어 줘», «엄마에게 전화해», «7시에 깨워 줘», «메시지 읽어 줘», «화면에 뭐가 있어», «가까운 약국 찾아 줘». 멈추려면 «그만»이라고 말하세요.",
+        )
 }
 
 /** K43: the installed app the user named, for a quick «открой …». */
@@ -739,6 +929,12 @@ internal object QuickApps {
         "плей маркет" to listOf("vending"), "плеймаркет" to listOf("vending"), "гугл плей" to listOf("vending"),
         "файлы" to listOf("files", "documentsui"), "проводник" to listOf("files", "documentsui"),
         "диктофон" to listOf("recorder"), "заметки" to listOf("notes", "keep"), "погода" to listOf("weather"), "погоду" to listOf("weather"),
+        // GOLOS K93: more spoken names.
+        "телеграмму" to listOf("telegram"), "телеграмма" to listOf("telegram"),
+        "фотоаппарат" to listOf("camera"), "фотки" to listOf("gallery", "photos"), "фотографии" to listOf("gallery", "photos"),
+        "фоточки" to listOf("gallery", "photos"), "снимки" to listOf("gallery", "photos"),
+        "телефонную книгу" to listOf("contacts"), "телефонная книга" to listOf("contacts"), "записную книжку" to listOf("contacts"),
+        "магазин приложений" to listOf("vending"), "плэй маркет" to listOf("vending"),
         "тикток" to listOf("tiktok", "musically"), "спотифай" to listOf("spotify"), "яндекс" to listOf("yandex"), "макс" to listOf("oneme"),
         // GOLOS K73: WhatsApp Business (com.whatsapp.w4b) by its spoken names; plain «вотсап» matches both WhatsApps.
         "бизнес" to listOf("w4b"), "ватсап бизнес" to listOf("w4b"), "вотсап бизнес" to listOf("w4b"), "вацап бизнес" to listOf("w4b"),
