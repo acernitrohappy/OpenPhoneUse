@@ -213,6 +213,7 @@ class SelfCheck(
             QuickIntent.AboutPhone -> "about"
             is QuickIntent.SettingsPage -> "page"
             is QuickIntent.PhoneStatus -> "status"
+            else -> "other" // K93: the kinds no phrase of S3 expects
         }
 
         /** What [intent] would do, in words for the report (the phrases are fixed test phrases, never the user's). */
