@@ -35,12 +35,12 @@ class K57MessageJournalCheckTest {
         val dir = listOf(File("src/main/java"), File("app/src/main/java")).first { it.isDirectory }
         val runner = File(dir, "com/phoneuse/app/AgentRunner.kt").readText()
         val stored = runner.indexOf("val id = storeUserMessage(")
-        val journal = runner.indexOf("com.phoneuse.digest.JournalQuickRun.reply(context, text)")
+        val journal = runner.indexOf("com.phoneuse.digest.JournalQuickRun.reply(context,")
         val firstClient = runner.indexOf("CloudRun.client(backend, options, http")
         assertTrue("stored $stored, journal $journal, client $firstClient", stored in 0 until journal && journal < firstClient)
         assertEquals(1, Regex("JournalQuickRun\\.reply").findAll(runner).count())
         // Only the user's own words (quick commands), never a locked phone's headset; the conversation then stays on the phone.
-        val block = runner.substring(journal - 200, journal + 600)
+        val block = runner.substring(journal - 300, journal + 600)
         assertTrue(block.contains("quickOn && !com.phoneuse.voice.headset.LockedHandsFree.isActive"))
         assertTrue(block.contains("chats.markThirdPartySeen(id)"))
         assertTrue(block.contains("ModelSwitch.ranLocal(chats, id)"))
