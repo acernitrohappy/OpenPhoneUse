@@ -168,6 +168,56 @@ class K93LiveSpeechTest {
         assertEquals(TaskStatus.FAILED, (end as AgentEvent.Finished).status)
     }
 
+    /**
+     * Telegram as a machine of four screens: the list, the search, its results (a namesake first, then the person), the chat.
+     * The tap goes by the row's own place, so a tap on another chat would show.
+     */
+    private fun telegram(rows: List<String>): FakeDeviceController {
+        var id = 0
+        fun node(text: String?, top: Int, desc: String? = null, hint: String? = null, edit: Boolean = false, left: Int = 0) = com.phoneuse.screen.UiNode(
+            windowId = 0, path = listOf(id++), className = if (edit) "android.widget.EditText" else "android.widget.TextView", text = text, contentDescription = desc, hint = hint, viewId = null,
+            bounds = com.phoneuse.screen.Bounds(left, top, 1080, top + 120), clickable = true, editable = edit,
+        )
+        fun screen(vararg n: com.phoneuse.screen.UiNode) = ScreenSnapshot("org.telegram.messenger", 1080, 2400, n.toList())
+        val dev = FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList())))
+        dev.apps = listOf(AppInfo("org.telegram.messenger", "Telegram"))
+        dev.snapshotHook = {
+            val taps = dev.calls.filter { it.startsWith("tap(") || it.startsWith("click(") }.size
+            val typed = dev.calls.filter { it.startsWith("setText(") }.map { it.substringAfter('(').dropLast(1).substringAfterLast(',').trim() }
+            when {
+                dev.calls.none { it.startsWith("launchApp(") } -> ScreenSnapshot("com.app", 1080, 2400, emptyList())
+                taps == 0 -> screen(node(null, 60, desc = "Поиск"), node("Рабочая группа", 400))
+                typed.isEmpty() -> screen(node("", 60, hint = "Поиск", edit = true))
+                taps == 1 -> screen(node(typed[0], 60, hint = "Поиск", edit = true), *rows.mapIndexed { i, r -> node(r, 400 + 200 * i) }.toTypedArray())
+                typed.size == 1 -> screen(node("Мама", 60), node("", 2200, hint = "Сообщение", edit = true))
+                taps == 2 -> screen(node("Мама", 60), node(typed[1], 2200, hint = "Сообщение", edit = true), node(null, 2200, desc = "Отправить", left = 960))
+                else -> screen(node("Мама", 60), node(typed[1], 1800), node("", 2200, hint = "Сообщение", edit = true))
+            }
+        }
+        return dev
+    }
+
+    @Test fun aMessageGoesToThatChatOnlyAndAsksOnItsCard() {
+        val people = mapOf("Мама" to "+79001")
+        val yes = telegram(listOf("Мама Оля", "Мама"))
+        val gate = FakeUserGate()
+        val end = run("напиши маме что я дома", people, yes, gate).second
+        assertEquals(said(end), TaskStatus.COMPLETED, (end as AgentEvent.Finished).status)
+        // The second row is hers: the namesake above it was not touched.
+        assertTrue(yes.calls.toString(), yes.calls.filter { it.startsWith("tap(") || it.startsWith("click(") }.size == 3)
+        val card = gate.confirms.single().toString()
+        assertTrue(card, "Мама" in card && "Я дома" in card)
+
+        // Only a namesake, or two chats of that very name: nothing is typed to anybody.
+        for (rows in listOf(listOf("Мама Оля"), listOf("Мама", "Мама"))) {
+            val dev = telegram(rows)
+            val cards = FakeUserGate()
+            assertEquals(TaskStatus.FAILED, (run("напиши маме что я дома", people, dev, cards).second as AgentEvent.Finished).status)
+            assertTrue(cards.confirms.isEmpty())
+            assertTrue(dev.calls.none { "Я дома" in it })
+        }
+    }
+
     @Test fun theHandsetIsTouchedOnlyInTheRightState() {
         val ringing = Line(CallState.RINGING)
         assertEquals(TaskStatus.COMPLETED, (run("возьми трубку", device = ringing).second as AgentEvent.Finished).status)
@@ -227,9 +277,10 @@ class K93LiveSpeechTest {
         text: String,
         contacts: Map<String, String> = emptyMap(),
         device: DeviceController = FakeDeviceController(listOf(ScreenSnapshot("com.app", 1080, 2400, emptyList()))),
+        gate: FakeUserGate = FakeUserGate(),
     ): Pair<List<String>, AgentEvent> = runBlocking {
         val log = ArrayList<String>()
-        val ex = ToolExecutor(device, FakeUserGate(), registry = { d -> listOf(d.screen, Phone(log, contacts)) })
+        val ex = ToolExecutor(device, gate, registry = { d -> listOf(d.screen, Phone(log, contacts)) })
         val loop = AgentLoop(
             NoModel, ex, SteeringQueue(), checkResults = false, quickCommands = true,
             quickClock = { ZonedDateTime.of(2026, 12, 23, 22, 30, 0, 0, ZoneId.of("Europe/Sofia")) }, noModel = { "нет модели" },
