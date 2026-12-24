@@ -61,6 +61,17 @@ object UriRisk {
         return decode(raw.substringAfter(':').substringBefore(';').substringBefore('?')).trim().ifEmpty { null }
     }
 
+    private val SMS = Regex("""(?i)^(?:sms|smsto):(?://)?(\+?[0-9][0-9\s().\-]*)\?body=([^&#]*)$""")
+
+    /**
+     * K96: the number and the text of a plain SMS link, decoded for its card; null for a link with anything else in it
+     * (several numbers, other fields), which is shown as it is.
+     */
+    fun sms(uri: String): Pair<String, String>? = SMS.find(uri.trim())?.let { m ->
+        val text = decode(m.groupValues[2])
+        if (text.isBlank()) null else m.groupValues[1].trim() to text
+    }
+
     /** Whether opening [uri] asks first; [tainted]: the run has read text the user did not write. */
     fun needsConfirm(uri: String, tainted: Boolean): Boolean {
         val raw = uri.trim()

@@ -65,9 +65,9 @@ object DigestCapture {
         "org.thunderdog.challegram", "com.viber.voip", "org.thoughtcrime.securesms", "com.facebook.orca",
         "com.instagram.android", "jp.naver.line.android", "com.kakao.talk", "com.tencent.mm", "com.discord",
         "com.Slack", "com.microsoft.teams", "com.skype.raider", "com.vkontakte.android", "ru.oneme.app", "im.vector.app",
-        "com.wire", "ch.threema.app",
+        "com.wire", "ch.threema.app", "com.imo.android.imoim",
         // SMS
-        "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging",
+        "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging", "com.textra",
         // E-mail
         "com.google.android.gm", "com.microsoft.office.outlook", "com.samsung.android.email.provider", "com.yahoo.mobile.client.android.mail",
         "ch.protonmail.android", "com.readdle.spark", "ru.mail.mailapp", "ru.yandex.mail", "com.fsck.k9", "net.thunderbird.android",

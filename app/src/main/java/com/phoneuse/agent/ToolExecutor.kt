@@ -642,7 +642,7 @@ class ToolExecutor(
                 // after third-party text every link does.
                 UriRisk.refusal(uri)?.let { throw StepFail(it) }
                 if (UriRisk.needsConfirm(uri, tainted = thirdPartySeen) &&
-                    !confirming.confirm(RiskCategory.SEND, tr("Open link: $uri", "링크 열기: $uri"))
+                    !confirming.confirm(RiskCategory.SEND, smsCard(uri) ?: tr("Open link: $uri", "링크 열기: $uri"))
                 ) {
                     return null
                 }
@@ -923,14 +923,34 @@ class ToolExecutor(
             other != null && other.category == category && other.sums == sums && if (send != null) other.send?.text == send.text else other.control == control
     }
 
+    /** K96: the contact QuickPath found for a number: the code's own lookup, never the model's words. */
+    internal var smsName: Pair<String, String>? = null
+
+    /** K96: an SMS link as its card tells it: who (the name and the number) and the words, never «smsto:…%D0%AF…». Null: shown whole. */
+    private fun smsCard(uri: String): String? = UriRisk.sms(uri)?.let { (number, text) ->
+        SmsTool.confirmSummary(smsName?.takeIf { it.first == number }?.let { "${it.second} ($number)" } ?: number, text)
+    }
+
     /** A confirmation's outcome; after a yes, what was asked and the screen read then. */
     private class Allowed(val gate: Gate, val check: Confirmation? = null, val fresh: CompressedScreen? = null)
 
     private fun screenSend(screen: CompressedScreen, text: String?): ScreenSend = ScreenSend(
-        ScreenSend.title(screen)?.let { preview(it, LABEL_PREVIEW_CHARS) },
+        chatTitle(screen)?.let { preview(it, LABEL_PREVIEW_CHARS) },
         appLabels?.get(screen.packageName) ?: MessengerGuard.App.entries.firstOrNull { it.owns(screen.packageName) }?.label ?: screen.packageName.orEmpty(),
         text?.takeIf { it.isNotBlank() }?.let(::fullText),
+        when (chatKind(screen)) {
+            ChatHead.Kind.GROUP -> tr("group", "그룹")
+            ChatHead.Kind.CHANNEL -> tr("channel", "채널")
+            else -> null
+        },
     )
+
+    /** K96: the open chat's whole title, without the line under it; and whether it is a person's (messengers only). */
+    private fun chatTitle(screen: CompressedScreen): String? =
+        (if (RiskGuard.isMessengerPackage(screen.packageName)) ChatHead.of(screen).title else null) ?: ScreenSend.title(screen)
+
+    private fun chatKind(screen: CompressedScreen): ChatHead.Kind? =
+        if (RiskGuard.isMessengerPackage(screen.packageName)) ChatHead.of(screen).kind else null
 
     private fun proofOf(text: String?, screen: CompressedScreen) = SentProof(
         text, text?.let { ScreenSend.shown(it, screen) } ?: 0,
@@ -944,7 +964,8 @@ class ToolExecutor(
     private fun sameChat(before: CompressedScreen, fresh: CompressedScreen, send: Boolean = true): Boolean =
         if (RiskGuard.isBrowserPackage(before.packageName)) !send || ScreenSend.pageKey(before, ::isAddressBar) == ScreenSend.pageKey(fresh, ::isAddressBar)
         else !RiskGuard.isMessengerPackage(before.packageName) ||
-            ScreenSend.titleKey(ScreenSend.title(before)) == ScreenSend.titleKey(ScreenSend.title(fresh))
+            // K96: a group of the same name is another chat.
+            ScreenSend.titleKey(chatTitle(before)) == ScreenSend.titleKey(chatTitle(fresh)) && chatKind(before) == chatKind(fresh)
 
     /**
      * K89 (S7): element [index] of [before] on [fresh], read after the user's yes: the same label, class, view id and

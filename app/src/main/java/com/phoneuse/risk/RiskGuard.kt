@@ -409,6 +409,7 @@ object RiskGuard {
         "com.slack", // Slack (published as com.Slack; matched lowercased)
         "com.vkontakte.android", "com.vk.im", // VK, VK Messenger
         "ru.oneme.app", // MAX
+        "com.imo.android.imoim", "com.textra", // K96: imo, Textra (SMS)
     )
 
     /** A label short enough to be a button's own name, not a message bubble that mentions sending. */
@@ -533,7 +534,7 @@ object RiskGuard {
     private val voipPackages = setOf(
         "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.messenger.beta", "org.telegram.plus",
         "org.thunderdog.challegram", "com.viber.voip", "org.thoughtcrime.securesms", "com.facebook.orca", "com.skype.raider",
-        "com.google.android.apps.tachyon", "com.microsoft.teams", "us.zoom.videomeetings",
+        "com.google.android.apps.tachyon", "com.microsoft.teams", "us.zoom.videomeetings", "com.imo.android.imoim",
     )
 
     /** Whether [packageName] is a dialer, contacts app or VoIP app, where a call control is also known by its view id. */

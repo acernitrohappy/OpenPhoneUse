@@ -51,6 +51,16 @@ internal class QuickPath(
         return act(intent)
     }
 
+    /** K96: [intent], a message or a call, to [person], the user's answer to «Кому?». */
+    suspend fun FlowCollector<AgentEvent>.goOnWith(intent: QuickIntent, person: Person): AgentEvent.Finished? {
+        if (needs(intent).any { !has(it) }) return null
+        return when (intent) {
+            is QuickIntent.Message -> message(intent, person)
+            is QuickIntent.Call -> call(intent, person)
+            else -> null
+        }
+    }
+
     /** The tools [intent] needs. */
     private fun needs(intent: QuickIntent): List<String> = when (intent) {
         QuickIntent.Time, QuickIntent.Date -> emptyList()
@@ -538,12 +548,26 @@ internal class QuickPath(
 
     // ---- call --------------------------------------------------------------------------------------------------------
 
-    /** Who a name as said is on this phone: the contact ([asked]: the form it was found by), or the end of the run. */
-    private class Person(val asked: String, val name: String, val phones: List<String>)
+    /**
+     * Who a name as said is on this phone: the contact ([asked]: the form it was found by), or the end of the run. K96
+     * [namesake]: another contact has the very same name, so only the number tells whom the user means.
+     */
+    internal class Person(val asked: String, val name: String, val phones: List<String>, val namesake: Boolean = false)
 
-    private suspend fun FlowCollector<AgentEvent>.person(said: String, question: String): Pair<Person?, AgentEvent.Finished?> {
+    /** K96 [anyPhone]: a contact with several numbers is still one person (a chat), not a question. */
+    private suspend fun FlowCollector<AgentEvent>.person(intent: QuickIntent, said: String, question: String, anyPhone: Boolean = false): Pair<Person?, AgentEvent.Finished?> {
         fun end(f: AgentEvent.Finished): Pair<Person?, AgentEvent.Finished?> = null to f
-        val hits = LinkedHashMap<String, Person>()
+        val hits = ArrayList<Person>()
+        // K96: two contacts «Иван» are two people, unless a number of theirs is the same one.
+        fun add(form: String, name: String, phones: List<String>) {
+            val at = hits.indexOfFirst { h -> key(h.name) == key(name) && (phones.isEmpty() || h.phones.isEmpty() || h.phones.any { a -> phones.any { sameNumber(a, it) } }) }
+            if (at < 0) {
+                hits += Person(form, name, phones)
+            } else {
+                val had = hits[at]
+                hits[at] = Person(had.asked, had.name, had.phones + phones.filter { p -> had.phones.none { sameNumber(it, p) } })
+            }
+        }
         // K67: «мамочке» finds «Мама», «маме» finds «Мамочка»: a family word's other names after its own forms. K93: a
         // short name («серёге», «саше») is looked up by all its names, and several people are a question.
         val own = QuickParser.nameForms(said)
@@ -556,36 +580,73 @@ internal class QuickPath(
                 if (out.startsWith("권한 필요") || r.card != null) {
                     return end(failed(tr("Lucirion Voice cannot read the contacts yet. Allow it on the card below and ask again.", "아직 연락처를 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요.")))
                 }
-                for ((name, phones) in contacts(out)) if (key(name) !in hits) hits[key(name)] = Person(form, name, phones)
+                val found = contacts(out)
+                // K96: «маме» only began another name («Маме подарок магазин»), «мама» is a contact's own: it is the one meant.
+                if (n == 0 && hits.isNotEmpty()) {
+                    if (found.any { key(it.first) == key(form) }) hits.clear() else continue
+                }
+                for ((name, phones) in found) add(form, name, phones)
                 // The form as said names somebody: the other forms would only add strangers.
-                if (n == 0 && hits.isNotEmpty()) break
+                if (n == 0 && hits.any { key(it.name) == key(form) }) break
             }
             if (hits.isNotEmpty()) break
         }
         if (hits.isEmpty()) return end(failed(tr("No contact «$said» found on the phone.", "휴대폰에서 «$said» 연락처를 찾지 못했어요.")))
         // The same choice as the call's own resolver (RecipientResolver): an exact name wins, except over names that
         // start with it («Мама» and «Мама Оля»); anything but one contact with one number is a question.
-        val reachable = hits.values.filter { it.phones.isNotEmpty() }
-        val first = hits.values.first().name
+        val reachable = hits.filter { it.phones.isNotEmpty() }
+        val first = hits.first().name
         if (reachable.isEmpty()) return end(failed(tr("The contact «$first» has no phone number.", "«$first» 연락처에 전화번호가 없어요.")))
         val exact = reachable.filter { key(it.name) == key(it.asked) }
         val sameStart = reachable.filter { it !in exact && startsWithWord(it.name, it.asked) }
         // Found only by the other names of a short one («саше» → «Александр», «Александра»): nobody of them was named.
-        val named = own.any { o -> hits.values.any { key(it.asked) == key(o) } }
+        val named = own.any { o -> hits.any { key(it.asked) == key(o) } }
         val family = com.phoneuse.agent.skills.KinNames.family(said)
         val pool = if (exact.isEmpty() || !named && !family) reachable else exact + sameStart
-        pool.singleOrNull()?.takeIf { it.phones.size == 1 }?.let { return it to null }
-        val choices = pool.flatMap { p -> if (p.phones.size == 1) listOf(p.name to p) else p.phones.map { "${p.name}: $it" to Person(it, p.name, listOf(it)) } }
-        val options = choices.map { it.first }
-        val shown = options.take(MAX_OPTIONS).joinToString(", ") + if (options.size > MAX_OPTIONS) " …" else ""
+        pool.singleOrNull()?.takeIf { it.phones.size == 1 || anyPhone }?.let { return it to null }
+        val choices = pool.flatMap { p ->
+            val same = pool.any { it !== p && key(it.name) == key(p.name) }
+            // K96: what tells namesakes apart: the end of the number.
+            if (!same && (p.phones.size == 1 || anyPhone)) listOf(WhomAsk.Choice(p.name, p))
+            else p.phones.map { WhomAsk.Choice(byNumber(p.name, it, pool), Person(it, p.name, listOf(it), namesake = true)) }
+        }
+        val options = choices.map { it.label }
+        val shown = options.take(MAX_OPTIONS).joinToString("; ".takeIf { options.any { o -> ',' in o } } ?: ", ") + if (options.size > MAX_OPTIONS) " …" else ""
         val several = tr("I found several: $shown. $question", "여러 명이 있어요: $shown. $question")
+        if (has("ask_user")) {
+            for (time in 1..2) {
+                val answer = ask(several, options.take(MAX_OPTIONS)) ?: break
+                when (val a = WhomAsk.pick(answer, choices)) {
+                    is WhomAsk.Pick.One -> return a.choice.person to null
+                    WhomAsk.Pick.Cancel -> return end(done(WhomAsk.NOT_DONE))
+                    else -> Unit
+                }
+            }
+        }
+        WhomAsk.ask(intent, choices, several)
         return end(done(several))
     }
 
-    private suspend fun FlowCollector<AgentEvent>.call(intent: QuickIntent.Call): AgentEvent.Finished {
+    /** «Иван, номер на 45 67»; the whole number when that end is another's too. */
+    private fun byNumber(name: String, phone: String, pool: List<Person>): String {
+        val digits = phone.filter(Char::isDigit)
+        val tail = digits.takeLast(4)
+        val others = pool.flatMap { it.phones }.count { it.filter(Char::isDigit).endsWith(tail) }
+        if (digits.length < 7 || others > 1) return "$name: $phone"
+        val said = tail.chunked(2).joinToString(" ")
+        return tr("$name, the number ends in $said", "$name, 끝번호 $said")
+    }
+
+    /** +7 900 … and 8 900 … are one number: the last ten digits. */
+    private fun sameNumber(a: String, b: String): Boolean = listOf(a, b).map { it.filter(Char::isDigit).takeLast(NATIONAL) }.let { (x, y) -> x.length == NATIONAL && x == y } ||
+        com.phoneuse.phone.ContactAdder.sameNumber(com.phoneuse.phone.SmsTool.normalizeNumber(a) ?: a, com.phoneuse.phone.SmsTool.normalizeNumber(b) ?: b)
+
+    private suspend fun FlowCollector<AgentEvent>.call(intent: QuickIntent.Call, chosen: Person? = null): AgentEvent.Finished {
         if (intent.number) return dial(intent.who, intent.who)
-        val (who, end) = person(intent.who, tr("Whom should I call?", "누구에게 걸까요?"))
+        val (who, end) = chosen?.let { it to null } ?: person(intent, intent.who, tr("Whom should I call?", "누구에게 걸까요?"))
         if (who == null) return end!!
+        // K96: a name that two contacts have is dialled by the number.
+        if (who.namesake) return dial(who.phones.first(), who.name)
         // Found by another name than the contact's own («серёга» → «Сергей»): dialled by the contact's name.
         return dial(if (key(who.name).startsWith(key(who.asked))) who.asked else who.name, who.name)
     }
@@ -598,9 +659,7 @@ internal class QuickPath(
      * what. The chat not found, or found twice: said so, nothing sent. SMS: the message app opens with the number and the
      * text, and the sending is the user's (the app has no permission to send by itself).
      */
-    private suspend fun FlowCollector<AgentEvent>.message(intent: QuickIntent.Message): AgentEvent.Finished? {
-        val (who, end) = person(intent.who, tr("Whom should I write to?", "누구에게 쓸까요?"))
-        if (who == null) return end!!
+    private suspend fun FlowCollector<AgentEvent>.message(intent: QuickIntent.Message, chosen: Person? = null): AgentEvent.Finished? {
         val apps = try {
             executor.installedApps()
         } catch (e: ServiceUnavailableException) {
@@ -610,24 +669,17 @@ internal class QuickPath(
         }
         val whatsApp = apps.firstOrNull { it.packageName == "com.whatsapp" }
         val telegram = apps.firstOrNull { MessengerGuard.isTelegram(it.packageName) }
+        val chat = intent.app != "sms" && (whatsApp != null || telegram != null)
+        val (who, end) = chosen?.let { it to null } ?: person(intent, intent.who, tr("Whom should I write to?", "누구에게 쓸까요?"), anyPhone = chat)
+        if (who == null) return end!!
         return when {
             intent.app == "sms" -> sms(who, intent.text)
             intent.app == "telegram" && telegram == null -> failed(tr("Telegram is not installed on this phone. Nothing was sent.", "이 휴대폰에 텔레그램이 없어요. 아무것도 보내지 않았어요."))
             intent.app == "whatsapp" && whatsApp == null -> failed(tr("WhatsApp is not installed on this phone. Nothing was sent.", "이 휴대폰에 왓츠앱이 없어요. 아무것도 보내지 않았어요."))
-            intent.app != "telegram" && whatsApp != null -> whatsAppMessage(who, intent.text)
-            telegram != null -> sendTo(MessengerGuard.Task.exact(MessengerGuard.App.TELEGRAM, who.name), intent.text, telegram)
+            intent.app != "telegram" && whatsApp != null -> sendTo(MessengerGuard.Task.exact(MessengerGuard.App.WHATSAPP, who.name), intent.text, whatsApp, who)
+            telegram != null -> sendTo(MessengerGuard.Task.exact(MessengerGuard.App.TELEGRAM, who.name), intent.text, telegram, who)
             else -> sms(who, intent.text)
         }
-    }
-
-    private suspend fun FlowCollector<AgentEvent>.whatsAppMessage(who: Person, text: String): AgentEvent.Finished {
-        val watch = MessengerGuard.Watch(MessengerGuard.Task.exact(MessengerGuard.App.WHATSAPP, who.name))
-        // K59's own path to a chat: the search, the row with this title, the chat checked by its header.
-        val engine = com.phoneuse.agent.skills.SkillEngine(executor, evidence, watch)
-        val out = with(engine) { run(com.phoneuse.agent.skills.SkillBook.Builtin.whatsAppChat, mapOf("name" to who.name, "name2" to who.name, "name3" to who.name)) }
-        val screen = executor.lastScreen
-        if (!out.ok || screen == null || !MessengerGuard.chatOpen(watch.task, screen)) return failed(watch.notFoundNote())
-        return typeAndSend(watch, screen, text, "WhatsApp")
     }
 
     private suspend fun FlowCollector<AgentEvent>.sms(who: Person, text: String): AgentEvent.Finished {
@@ -635,6 +687,7 @@ internal class QuickPath(
         val number = who.phones.first().filter { it.isDigit() || it == '+' }
         val body = java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
         val name = who.name
+        executor.smsName = number to name // K96: the card names the person, not the link.
         val r = tool("open_uri", buildJsonObject { put("uri", "smsto:$number?body=$body") }, tr("SMS to $name: «$text»", "${name}에게 SMS: «$text»"))
         ending(r.output, tr("The message", "메시지"))?.let { return it }
         return partial("", tr("The message app is open: to $name, «$text». Press send yourself: I may not send SMS.", "메시지 앱을 열었어요: $name, «$text». 보내기는 직접 눌러 주세요. 저는 SMS를 보낼 수 없어요."))
@@ -832,15 +885,21 @@ internal class QuickPath(
         return sendTo(MessengerGuard.Task.self(), text, app)
     }
 
-    /** The Telegram chat of [task] by the search ([sendSelf]'s way), then the text and its send card. */
-    private suspend fun FlowCollector<AgentEvent>.sendTo(task: MessengerGuard.Task, text: String, app: AppInfo): AgentEvent.Finished {
+    /**
+     * The chat of [task] in [app] by its search ([sendSelf]'s way), then the text and its send card. K96: WhatsApp goes the
+     * same way; the search starts from the list of chats, never from a chat that was left open; of two contacts of one name
+     * ([who]) the chat is found by the number.
+     */
+    private suspend fun FlowCollector<AgentEvent>.sendTo(task: MessengerGuard.Task, text: String, app: AppInfo, who: Person? = null): AgentEvent.Finished {
         val watch = MessengerGuard.Watch(task)
         val shown = watch.task.shown
+        val messenger = task.app.label
+        fun diag(stage: String, screen: CompressedScreen?) = if (task.app == MessengerGuard.App.TELEGRAM) selfDiag(stage, screen) else ""
         val opened = tool("open_app", buildJsonObject { put("package", app.packageName); put("name", app.label) }, tr("Open app: ${app.label}", "앱 열기: ${app.label}"))
         ending(opened.output, tr("Opening «${app.label}»", "«${app.label}» 열기"))?.let { return it }
         evidence.action(tr("Open app: ${app.label}", "앱 열기: ${app.label}"), !opened.output.startsWith("ERROR"))
         evidence.opened(app.label, app.packageName)
-        var screen = opened.screen ?: return failed(watch.notFoundNote() + selfDiag("открыт Telegram, экран не прочитан", null))
+        var screen = opened.screen ?: return failed(watch.notFoundNote() + diag("открыт $messenger, экран не прочитан", null))
         watch.seen("open_app", opened.output, screen)
 
         /** One touch or field step on [screen], judged by the guard first; null when it did not go through. */
@@ -851,98 +910,161 @@ internal class QuickPath(
             return r
         }
 
-        // Telegram draws its chat list a moment after it opens: look again before giving up.
+        suspend fun FlowCollector<AgentEvent>.look(): Boolean {
+            tool("wait", buildJsonObject { put("ms", RESULT_WAIT_MS) }, null)
+            screen = tool("get_screen", JsonObject(emptyMap()), null).screen ?: return false
+            watch.seen("get_screen", "", screen)
+            return true
+        }
+
+        // A namesake's open chat has the right title too: only the number says whose it is.
+        fun there(s: CompressedScreen) = who?.namesake != true && MessengerGuard.chatOpen(watch.task, s)
+
+        // The messenger draws its chat list a moment after it opens: look again before giving up.
         var opens = 0
-        while (opens < OPEN_LOOKS && !MessengerGuard.chatOpen(watch.task, screen) &&
-            (!MessengerGuard.isTelegram(screen.packageName) || MessengerGuard.searchButton(screen) == null)
+        while (opens < OPEN_LOOKS && !there(screen) &&
+            (!task.app.owns(screen.packageName) || MessengerGuard.searchButton(screen) == null && !MessengerGuard.insideChat(screen))
         ) {
             opens++
-            tool("wait", buildJsonObject { put("ms", RESULT_WAIT_MS) }, null)
-            screen = tool("get_screen", JsonObject(emptyMap()), null).screen ?: break
-            watch.seen("get_screen", "", screen)
+            if (!look()) break
         }
-        // Telegram reopens where it was left (a chat, a group's topics): back to the chat list first, a few times at most.
-        var backs = 0
-        while (backs < BACK_LOOKS && !MessengerGuard.chatOpen(watch.task, screen) &&
-            MessengerGuard.isTelegram(screen.packageName) && MessengerGuard.insideChat(screen)
-        ) {
-            backs++
-            tool("press_key", buildJsonObject { put("key", "back") }, tr("Back to the chat list", "채팅 목록으로"))
-            tool("wait", buildJsonObject { put("ms", RESULT_WAIT_MS) }, null)
-            screen = tool("get_screen", JsonObject(emptyMap()), null).screen ?: break
-            watch.seen("get_screen", "", screen)
-        }
-        if (!MessengerGuard.chatOpen(watch.task, screen)) {
-            val search = MessengerGuard.searchButton(screen) ?: return failed(watch.notFoundNote() + selfDiag("кнопка поиска не найдена", screen))
-            val tapped = step("tap", buildJsonObject { put("index", search) }, tr("Search in Telegram", "텔레그램에서 검색"), screen)
-                ?: return failed(watch.notFoundNote() + selfDiag("нажатие на поиск не прошло", screen))
-            ending(tapped.output, tr("Searching in Telegram", "텔레그램 검색"))?.let { return it }
-            screen = tapped.screen ?: return failed(watch.notFoundNote() + selfDiag("после поиска экран не прочитан", screen))
-            val titles = if (!task.self) listOf(task.said) else if (Lang.current == AppLanguage.RUSSIAN) MessengerGuard.SELF_TITLES else MessengerGuard.SELF_TITLES.sortedBy { it != "Saved Messages" }
+        // It reopens where it was left (a chat, a group's topics): the chat list first.
+        screen = ChatList.reach(app, screen, RESULT_WAIT_MS, ::there) { n, a, s, on -> tool(n, a, s, on) }
+            ?: return failed(watch.notFoundNote() + diag("список чатов не открылся", screen))
+        watch.seen("get_screen", "", screen)
+        if (!there(screen)) {
+            val search = MessengerGuard.searchButton(screen) ?: return failed(watch.notFoundNote() + diag("кнопка поиска не найдена", screen))
+            val searching = tr("Searching in $messenger", "$messenger 검색")
+            val tapped = step("tap", buildJsonObject { put("index", search) }, tr("Search in $messenger", "$messenger 검색하기"), screen)
+                ?: return failed(watch.notFoundNote() + diag("нажатие на поиск не прошло", screen))
+            ending(tapped.output, searching)?.let { return it }
+            screen = tapped.screen ?: return failed(watch.notFoundNote() + diag("после поиска экран не прочитан", screen))
+            val numbers = who?.phones.orEmpty().map { p -> p.filter(Char::isDigit) }.filter { it.length >= MIN_NUMBER }.flatMap { listOf(it, it.takeLast(NATIONAL)) }.distinct()
+            val titles = when {
+                who?.namesake == true -> numbers
+                !task.self -> listOf(task.said)
+                else -> (if (Lang.current == AppLanguage.RUSSIAN) MessengerGuard.SELF_TITLES else MessengerGuard.SELF_TITLES.sortedBy { it != "Saved Messages" }).take(2)
+            }
+            // By the number only when the name fits several chats.
+            val queries = ArrayDeque(titles)
+            var several = false
             var found = false
-            for (title in titles.take(2)) {
+            while (queries.isNotEmpty()) {
+                val query = queries.removeFirst()
                 val field = MessengerGuard.searchField(screen) ?: break
-                val typed = step("type_text", buildJsonObject { put("index", field); put("text", title) }, tr("Search: $title", "검색: $title"), screen) ?: break
-                ending(typed.output, tr("Searching in Telegram", "텔레그램 검색"))?.let { return it }
+                val typed = step("type_text", buildJsonObject { put("index", field); put("text", query) }, tr("Search: $query", "검색: $query"), screen) ?: break
+                ending(typed.output, searching)?.let { return it }
                 screen = typed.screen ?: break
                 // The results come a moment after the typing.
                 var row = MessengerGuard.row(watch.task, screen)
                 var looks = 0
                 while (row == null && looks < RESULT_LOOKS) {
                     looks++
-                    tool("wait", buildJsonObject { put("ms", RESULT_WAIT_MS) }, null)
-                    screen = tool("get_screen", JsonObject(emptyMap()), null).screen ?: break
+                    if (!look()) break
                     row = MessengerGuard.row(watch.task, screen)
                 }
+                // K96: the results of the query before may still stand there, or a second chat may come later.
+                if (task.exact && row != null && look()) row = MessengerGuard.row(watch.task, screen)
+                // K93: two chats of that very name: which of them is not a guess to make. K96: the number may tell.
+                if (task.exact && row != null && MessengerGuard.rows(task, screen) > 1) {
+                    if (!several && who?.namesake != true) queries.addAll(numbers)
+                    several = true
+                    continue
+                }
                 if (row == null) continue
-                // K93: two chats of that very name: which of them is not a guess to make.
-                if (task.exact && MessengerGuard.rows(task, screen) > 1) return failed(tr("There are several chats «$shown». Nothing was sent.", "«$shown» 채팅이 여러 개 있어요. 아무것도 보내지 않았어요."))
                 val opening = step("tap", buildJsonObject { put("index", row) }, tr("Open chat: $shown", "채팅 열기: $shown"), screen) ?: break
                 ending(opening.output, tr("Opening the chat", "채팅 열기"))?.let { return it }
                 screen = opening.screen ?: break
-                if (MessengerGuard.chatOpen(watch.task, screen)) {
-                    found = true
-                    break
-                }
+                if (MessengerGuard.chatOpen(watch.task, screen)) found = true
+                if (found || task.exact) break
             }
             if (!found) {
+                // K96: what was there instead: a group of that name, another chat.
+                if (task.exact) (MessengerGuard.otherChat(task, screen) ?: MessengerGuard.otherRow(task, screen))?.let { return failed(it) }
+                if (several || who?.namesake == true) {
+                    return failed(tr("There are several chats «$shown». Nothing was sent.", "«$shown» 채팅이 여러 개 있어요. 아무것도 보내지 않았어요."))
+                }
                 // K84: a bot or a global result of the same name is never taken; the report says how many there were.
                 val others = MessengerGuard.lookalikes(watch.task, screen)
                 val global = if (MessengerGuard.foreignFrom(screen) != null) "да" else "нет"
-                return failed(watch.notFoundNote() + selfDiag("чат не найден в результатах (глобальный поиск: $global, чужих с тем же именем: $others)", screen))
+                return failed(watch.notFoundNote() + diag("чат не найден в результатах (глобальный поиск: $global, чужих с тем же именем: $others)", screen))
             }
         }
+        // K96: the line under the title («Оля, Папа, Вы») comes a moment later: without it a group looks like a person.
+        if (task.exact && ChatHead.of(screen).about.isEmpty()) {
+            look()
+            if (!MessengerGuard.chatOpen(task, screen)) return failed(MessengerGuard.otherChat(task, screen) ?: watch.notFoundNote())
+        }
         evidence.action(tr("Open chat: $shown", "채팅 열기: $shown"), true)
-        return typeAndSend(watch, screen, text, "Telegram")
+        return typeAndSend(watch, screen, text, messenger)
     }
 
     /** In the open chat of [watch]'s task: [text] in the message field, then the send button (its SEND card asks first). */
     private suspend fun FlowCollector<AgentEvent>.typeAndSend(watch: MessengerGuard.Watch, chat: CompressedScreen, text: String, messenger: String): AgentEvent.Finished {
-        val shown = watch.task.shown
+        val task = watch.task
+        // K96: the chat by its own whole title.
+        val title = ChatHead.of(chat).title
+        val shown = title?.takeIf { task.exact } ?: task.shown
         var screen = chat
-        // A draft the user left there would go out with the text.
-        val left = MessengerGuard.composer(screen)?.let { screen.elements[it]?.text?.trim() }.orEmpty()
-        val hint = MessengerGuard.composer(screen)?.let { screen.elements[it]?.hint?.trim() }.orEmpty()
-        if (!watch.task.self && left.isNotEmpty() && left != hint && left.length > DRAFT_CHARS) {
+        // K96: a draft is never typed over, however short; only what this app left there itself is.
+        MessengerGuard.draft(screen)?.takeIf { !OwnText.isOurs(chat.packageName, title, it) }?.let {
             return failed(tr("There is an unsent draft in the chat «$shown». Nothing was sent: finish or erase it first.", "«$shown» 채팅에 보내지 않은 글이 있어요. 아무것도 보내지 않았어요. 먼저 정리해 주세요."))
         }
         val field = MessengerGuard.composer(screen) ?: return failed(watch.notFoundNote() + selfDiag("поле сообщения не найдено", screen))
+        OwnText.typed(chat.packageName, title, text)
         val typed = tool("type_text", buildJsonObject { put("index", field); put("text", text) }, tr("Type: $text", "입력: $text"), screen)
         ending(typed.output, tr("Typing the message", "메시지 입력"))?.let { return it }
         screen = typed.screen ?: return failed(tr("Typed the text, but could not read the chat after it. Nothing was sent.", "입력했지만 채팅을 읽지 못했어요. 아무것도 보내지 않았어요."))
         val send = MessengerGuard.sendButton(screen)
-            ?: return failed(tr("Typed «$text» in «$shown», but found no send button. Nothing was sent.", "«$shown»에 «$text»을(를) 입력했지만 보내기 버튼을 찾지 못했어요. 아무것도 보내지 않았어요."))
+        if (send == null) {
+            takeBack(task, title, text)
+            return failed(tr("Typed «$text» in «$shown», but found no send button. Nothing was sent.", "«$shown»에 «$text»을(를) 입력했지만 보내기 버튼을 찾지 못했어요. 아무것도 보내지 않았어요."))
+        }
+        val before = screen
         // The send button asks on its SEND card: a "no" there sends nothing.
         val sent = tool("tap", buildJsonObject { put("index", send) }, tr("Send to «$shown»: «$text»", "«$shown»에 보내기: «$text»"), screen)
-        ending(sent.output, tr("Sending", "보내기"))?.let { return it }
+        ending(sent.output, tr("Sending", "보내기"))?.let {
+            takeBack(task, title, text)
+            // K96: said in the user's language, not the tool's words for the model.
+            if (sent.output.startsWith("STOPPED")) {
+                return failed(tr("The chat on the screen changed while you were answering. Nothing was sent.", "답하시는 동안 화면의 채팅이 바뀌었어요. 아무것도 보내지 않았어요."))
+            }
+            return it
+        }
         evidence.tool("tap", sent.output, !sent.output.startsWith("ERROR"))
-        val after = sent.screen
-        val stillTyped = after?.let { s -> MessengerGuard.composer(s)?.let { s.elements[it]?.text?.trim() == text.trim() } } == true
-        return if (after != null && MessengerGuard.chatOpen(watch.task, after) && !stillTyped && after.text.contains(text.trim())) {
+        var after = sent.screen
+        var looks = 0
+        while (!went(task, text, before, after) && looks < SENT_LOOKS) {
+            looks++
+            tool("wait", buildJsonObject { put("ms", RESULT_WAIT_MS) }, null)
+            after = tool("get_screen", JsonObject(emptyMap()), null).screen
+        }
+        return if (went(task, text, before, after)) {
+            OwnText.clear()
             done(tr("Sent «$text» to «$shown» in $messenger.", "$messenger «$shown»에 «$text»을(를) 보냈어요."), stay = true)
         } else {
             partial("", tr("Pressed send in «$shown», but could not see the message in the chat. Please look in $messenger.", "«$shown»에서 보내기를 눌렀지만 채팅에서 메시지를 보지 못했어요. ${messenger}에서 확인해 주세요."))
         }
+    }
+
+    /**
+     * K96: whether [text] went out: the field no longer holds it, and the chat shows it once more than [before], or as its
+     * last message when it was not the last (an older one may have scrolled away). The same words said earlier are no proof.
+     */
+    private fun went(task: MessengerGuard.Task, text: String, before: CompressedScreen, after: CompressedScreen?): Boolean {
+        if (after == null || !MessengerGuard.chatOpen(task, after)) return false
+        if (MessengerGuard.draft(after)?.let { MessengerGuard.norm(it) == MessengerGuard.norm(text) } == true) return false
+        return ScreenSend.shown(text, after) > ScreenSend.shown(text, before) || ScreenSend.last(text, after) && !ScreenSend.last(text, before)
+    }
+
+    /** K96: not sent: the text typed here is taken out of the field, if it is still that very text in that very chat. */
+    private suspend fun FlowCollector<AgentEvent>.takeBack(task: MessengerGuard.Task, title: String?, text: String) {
+        val screen = tool("get_screen", JsonObject(emptyMap()), null).screen ?: return
+        if (!MessengerGuard.chatOpen(task, screen) || ChatHead.of(screen).title != title) return
+        val field = MessengerGuard.composer(screen) ?: return
+        if (screen.elements[field]?.text?.trim() != text.trim()) return
+        val r = tool("type_text", buildJsonObject { put("index", field); put("text", "") }, null, screen)
+        if (r.output.startsWith("OK")) OwnText.clear()
     }
 
     // ---- K56: the phone's facts and the Settings pages ---------------------------------------------------------------
@@ -1088,16 +1210,17 @@ internal class QuickPath(
 
         private const val MAX_OPTIONS = 4
 
-        /** A message field shows its own hint as text in some versions («Сообщение»): longer than this is a draft. */
-        private const val DRAFT_CHARS = 12
-
         /** K93: how many last calls are said. */
         private const val CALLS_SAID = 5
 
         /** K45: how often, and how long apart, Telegram's search results are looked for after the typing. */
         private const val RESULT_LOOKS = 3
         private const val OPEN_LOOKS = 4
-        private const val BACK_LOOKS = 3
+
+        /** K96: looks for the sent message after the first; a number of fewer digits finds nobody in a search. */
+        private const val SENT_LOOKS = 2
+        private const val MIN_NUMBER = 7
+        private const val NATIONAL = 10
         private const val RESULT_WAIT_MS = 700
 
         private val TRACE: java.util.logging.Logger = java.util.logging.Logger.getLogger("PU_TRACE")
