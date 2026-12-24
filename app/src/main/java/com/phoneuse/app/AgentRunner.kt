@@ -624,6 +624,8 @@ class AgentRunner(
                 SpokenQuestionGate(
                     RoutingUserGate(overlay.gate, chatGate) { overlay.active },
                     AndroidQuestionVoice(context, settings, source, listening::someoneCanHear, listening::locked),
+                    locked = listening::locked,
+                    onStop = { stop() },
                 ),
                 source,
                 voice = AndroidConfirmVoice(context),

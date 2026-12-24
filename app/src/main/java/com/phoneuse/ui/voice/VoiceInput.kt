@@ -215,6 +215,8 @@ fun rememberVoiceInput(
         pending[0]?.cancel()
         pending[0] = scope.launch {
             val language = speechLanguageTag(AppGraph.voiceLanguageNow(), Locale.getDefault())
+            // K95: TalkBack is asked to fall silent first; a held mic is spoken into at once.
+            if (!hold) com.phoneuse.app.AppVoice.awaitReader(context, cut = true)
             pending[0] = null
             // A permission dialog or language read can outlive its input or its dock session.
             if (!latestCanStart()) return@launch

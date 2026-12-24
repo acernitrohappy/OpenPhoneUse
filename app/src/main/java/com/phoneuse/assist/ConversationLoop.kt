@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.AppVoice
 import com.phoneuse.app.ReadAloud
 import com.phoneuse.app.Source
 import com.phoneuse.app.voiceLanguageNow
@@ -228,6 +229,7 @@ object ConversationLoop {
             val tag = languageTag ?: speechLanguageTag(AppGraph.voiceLanguageNow(), Locale.getDefault()).also { languageTag = it }
             // K91 (V5): never while something is still being said (a line that nobody stopped).
             ReadAloud.speaking.first { !it }
+            AppVoice.awaitReader(c) // K95: TalkBack's voice is not the user's
             if (machine !== m || !m.micOpen) return@launch
             val r = recognizer ?: newRecognizer(c)
             if (r.needsModel || r.engine == VoiceEngine.Dialog) {

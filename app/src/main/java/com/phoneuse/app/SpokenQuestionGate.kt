@@ -6,6 +6,7 @@ import com.phoneuse.i18n.Lang
 import com.phoneuse.i18n.tr
 import com.phoneuse.risk.RiskCategory
 import com.phoneuse.voice.AndroidConfirmVoice
+import com.phoneuse.voice.OpenQuestion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -45,14 +46,25 @@ object QuestionWords {
 /**
  * GOLOS K92 (UX-06): the questions a task asks (a choice, "do it yourself") are said, not only shown; so is a
  * confirmation the spoken confirmation cannot read out (no recognizer yet). The card itself is untouched: it shows at
- * once, only it decides, and an answer silences the voice. Nothing here approves or listens.
+ * once, only it decides, and an answer silences the voice. Nothing here approves or listens; a choice may be answered
+ * aloud ([OpenQuestion]).
  */
-class SpokenQuestionGate(private val inner: UserGate, private val voice: QuestionVoice) : UserGate {
+class SpokenQuestionGate(
+    private val inner: UserGate,
+    private val voice: QuestionVoice,
+    /** K95: on a locked phone only the card answers a question. */
+    private val locked: () -> Boolean = { false },
+    /** K95: «стоп» in place of an answer ends the task. */
+    private val onStop: () -> Unit = {},
+) : UserGate {
     override suspend fun confirm(category: RiskCategory, summary: String): Boolean =
         spoken(QuestionWords.confirm(summary), confirm = true) { inner.confirm(category, summary) }
 
     override suspend fun ask(question: String, options: List<String>): String =
-        spoken(QuestionWords.ask(question, options), confirm = false) { inner.ask(question, options) }
+        spoken(QuestionWords.ask(question, options), confirm = false) {
+            // K95: the words said to any microphone answer it too ([OpenQuestion]); a confirmation above never goes there.
+            OpenQuestion.ask(question, options, locked, onStop) { inner.ask(question, options) }
+        }
 
     override suspend fun handToUser(reason: String) =
         spoken(QuestionWords.handOff(reason), confirm = false) { inner.handToUser(reason) }

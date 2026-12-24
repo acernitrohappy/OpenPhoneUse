@@ -315,6 +315,11 @@ class ChatViewModel(
         return when {
             // Only a question of the run shown here; elsewhere the text is a steer or stays in the composer.
             open is ChatCard.Ask && open.belongsTo(_current.value) -> runner.answer(open.id, t)
+            // K95: «стоп» stops the task wherever it runs.
+            runner.running.value && files.isEmpty() && com.phoneuse.voice.conversation.ConversationWords.stopsNow(t) -> {
+                runner.stop()
+                true
+            }
             // Only the run shown here can be steered; text typed elsewhere stays in the composer.
             runner.running.value -> {
                 val here = isHere(true, runner.activeConversation.value, _current.value, following.value)
@@ -407,6 +412,7 @@ class ChatViewModel(
         attachmentDrafts.remove(id)
         scope.launch {
             repo.delete(id)
+            com.phoneuse.agent.LastAnswer.clear() // K95: «повтори» never reads a deleted chat
             onDeleted(setOf(id))
         }
     }
@@ -420,6 +426,7 @@ class ChatViewModel(
             if (runner.running.value) runner.stopAndWait()
             val ids = repo.conversations().first().map { it.id }
             for (id in ids) repo.delete(id)
+            com.phoneuse.agent.LastAnswer.clear()
             if (ids.isNotEmpty()) onDeleted(ids.toSet())
         }
     }

@@ -86,6 +86,13 @@ class NotifyActionReceiver : BroadcastReceiver() {
             Notifier.cancelResult(context, tag, notificationId)
             return
         }
+        // K95: «стоп» in a reply stops the running task instead of waiting for its end.
+        if (AppGraph.runner.running.value && com.phoneuse.voice.conversation.ConversationWords.stopsNow(text)) {
+            AppGraph.runner.stop()
+            Notifier.cancelResult(context, tag, notificationId)
+            toast(context, com.phoneuse.voice.TaskWords.STOPPED)
+            return
+        }
         if (AppGraph.runner.send(id, text, Source.APP)) {
             // The new run brings its own result.
             Notifier.cancelResult(context, tag, notificationId)

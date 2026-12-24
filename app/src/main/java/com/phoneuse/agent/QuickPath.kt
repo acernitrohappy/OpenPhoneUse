@@ -95,7 +95,14 @@ internal class QuickPath(
         is QuickIntent.PhoneStatus -> status(intent)
         is QuickIntent.DateIn -> done(today(intent.days))
         is QuickIntent.Help -> done(QuickHelp.text(intent))
-        QuickIntent.Stop -> done(tr("OK, stopped.", "네, 멈췄어요."))
+        // K95: a path being shown goes on being recorded: said as it is («стоп» and «готово» end it, SavedPaths).
+        QuickIntent.Stop -> done(
+            if (com.phoneuse.agent.skills.PathDemo.recording) {
+                tr("I am silent, but the path is still being recorded. Say «done» to finish.", "조용히 있을게요. 하지만 경로는 계속 기록하고 있어요. 끝내려면 «완료»라고 말해 주세요.")
+            } else {
+                tr("OK, stopped.", "네, 멈췄어요.")
+            },
+        )
         is QuickIntent.Media -> media(intent)
         QuickIntent.NextAlarm -> nextAlarm()
         is QuickIntent.Remind -> remind(intent)

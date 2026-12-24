@@ -2,6 +2,7 @@ package com.phoneuse.voice.conversation
 
 import com.phoneuse.agent.skills.PathDemo
 import com.phoneuse.agent.skills.PathPhrases
+import com.phoneuse.voice.OpenQuestion
 import com.phoneuse.voice.PhraseJoin
 import com.phoneuse.voice.PhraseLoss
 
@@ -50,6 +51,9 @@ enum class ConversationLine {
 
     /** GOLOS K91 (V10): an instruction during a task was not understood. */
     NOT_HEARD,
+
+    /** GOLOS K95: the answer to the task's question fits none or several of its options ([OpenQuestion.again]). */
+    WHICH_OPTION,
 }
 
 /** What the driver ([com.phoneuse.assist.ConversationLoop]) must do after an event, in order. */
@@ -96,6 +100,8 @@ sealed interface ConversationAction {
  * - Anything else said while a task runs is a new request: GOLOS asks «finish it first, cancel it, or add this?»
  *   ([NewTaskChoice]): cancel stops the task and starts the new one; finish waits for the task's answer, then starts
  *   it; add hands it to the running task. Not understood twice, or not heard: finish (nothing is lost or cut short).
+ *
+ * GOLOS K95: while the task's own question («Какой Иван?») is on its card, what is said is the answer to it.
  *
  * The microphone is never open while GOLOS speaks: listening starts only after the answer or a line has been said
  * (no echo of its own voice is taken for the user's words). GOLOS K91: when it must speak while the user does, the
@@ -203,7 +209,7 @@ class ConversationMachine(
     fun lineDone(now: Long): List<ConversationAction> {
         if (!lineSpeaking) return emptyList()
         lineSpeaking = false
-        if (listenAfterLine && phase == ConversationPhase.ASKING) {
+        if (listenAfterLine && (phase == ConversationPhase.ASKING || phase == ConversationPhase.LISTENING || OpenQuestion.open)) {
             listenAfterLine = false
             return openMic(now, beep = true)
         }
@@ -216,6 +222,7 @@ class ConversationMachine(
         if (phase == ConversationPhase.OFF) return emptyList()
         if (text.isBlank()) return heardNothing(now)
         micOpen = false
+        if (phase == ConversationPhase.THINKING || phase == ConversationPhase.LISTENING) answerTask(text, now)?.let { return it }
         // A stop word is never glued to what was said before it.
         val words = if (ConversationWords.stopsTask(text)) text.trim().also { kept.take() } else kept.join(text)
         return when (phase) {
@@ -252,6 +259,24 @@ class ConversationMachine(
         }
     }
 
+    /** K95: [text] to the task's open question; null when none waits. Words kept from before the question are not its answer. */
+    private fun answerTask(text: String, now: Long): List<ConversationAction>? {
+        val said = OpenQuestion.say(text)
+        if (said == OpenQuestion.Said.NONE) return null
+        kept.take()
+        // LISTENING: another task (a routine) asks while the conversation waits for the next request; it listens on.
+        val waiting = phase == ConversationPhase.LISTENING
+        return when (said) {
+            OpenQuestion.Said.CANCEL -> if (waiting) {
+                listOf(ConversationAction.StopRun) + say(ConversationLine.STOPPED, listenAfter = true)
+            } else {
+                stopTask()
+            }
+            OpenQuestion.Said.UNCLEAR -> say(ConversationLine.WHICH_OPTION, listenAfter = true)
+            else -> if (waiting) openMic(now, beep = true) else emptyList()
+        }
+    }
+
     private fun endsRecording(words: String): Boolean =
         recordingPath() && PathPhrases.parse(words, recording = true) == PathPhrases.Ask.Finish
 
@@ -268,7 +293,11 @@ class ConversationMachine(
                 listOf(ConversationAction.Listen(beep = false))
             }
             ConversationPhase.ASKING -> answer(NewTaskChoice.UNKNOWN, now)
-            ConversationPhase.THINKING -> kept.take()?.let { heard(it, now) } ?: say(ConversationLine.NOT_HEARD)
+            ConversationPhase.THINKING -> {
+                val words = kept.take()
+                // K95: what was said before the task's question is no answer to it.
+                if (words != null && !OpenQuestion.open) heard(words, now) else say(ConversationLine.NOT_HEARD)
+            }
             else -> emptyList()
         }
     }

@@ -125,6 +125,8 @@ object ConversationWords {
     fun endsConversation(text: String?): Boolean {
         // K93: while a path is being shown («смотри и запомни»), «всё» and «хватит» end the recording, not the conversation.
         if (text != null && PathDemo.open && PathPhrases.parse(text, recording = true) == PathPhrases.Ask.Finish) return false
+        // K95: «тихо», «стой» while it is recorded: the recording is answered about, not left running behind «пока».
+        if (PathDemo.recording && onlyOf(text, SILENCE)) return false
         return onlyOf(text, END + SILENCE) || goodbye(text)
     }
 
@@ -144,7 +146,7 @@ object ConversationWords {
 
     /** The answer to the question about a new task while one runs. */
     fun choice(text: String?): NewTaskChoice {
-        val tokens = ConfirmAnswerParser.tokens(text ?: return NewTaskChoice.UNKNOWN)
+        val tokens = withoutNegated(ConfirmAnswerParser.tokens(text ?: return NewTaskChoice.UNKNOWN))
         if (tokens.isEmpty()) return NewTaskChoice.UNKNOWN
         val pairs = tokens.zipWithNext().map { listOf(it.first, it.second) }
         return when {
@@ -156,6 +158,28 @@ object ConversationWords {
             else -> NewTaskChoice.UNKNOWN
         }
     }
+
+    private val NOT = words("не", "ни", "dont", "not", "never")
+    private val NEED = words("надо", "нужно", "стоит", "хочу", "треба", "трябва")
+    private val SPANISH = words("cancela", "cancelar", "añade", "agrega", "añadir", "termina", "terminar", "olvida", "olvídalo")
+
+    /** K95: «не отменяй», «не надо отменять», «не забудь»: the refused word goes with its «не» and orders nothing. */
+    private fun withoutNegated(tokens: List<String>): List<String> {
+        val orders = CANCEL + ADD + FINISH + NEVERMIND + CANCEL_FORMS
+        val drop = HashSet<Int>()
+        for ((i, w) in tokens.withIndex()) {
+            val at = when {
+                w in NOT -> if (tokens.getOrNull(i + 1) in NEED) i + 2 else i + 1
+                w == "no" && tokens.getOrNull(i + 1) in SPANISH -> i + 1
+                else -> continue
+            }
+            if (tokens.getOrNull(at) in orders) drop += i..at
+        }
+        // «Ничего не отменяй»: its «ничего» is not «забудь».
+        return tokens.filterIndexed { i, w -> i !in drop && !(drop.isNotEmpty() && w == "ничего") }
+    }
+
+    private val CANCEL_FORMS = words("отменять", "отменяйте", "заменяй", "заменять", "бросай", "бросать", "добавлять", "заканчивать", "забывай")
 
     /** At most [MAX_WORDS] words, every one in [set] or [FILLERS], and at least one in [set]. */
     private fun onlyOf(text: String?, set: Set<String>): Boolean {

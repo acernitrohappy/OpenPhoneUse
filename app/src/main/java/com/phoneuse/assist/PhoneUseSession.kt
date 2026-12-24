@@ -78,6 +78,7 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.compose.foundation.layout.height
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.Refusals
 import com.phoneuse.app.AssistAction
 import com.phoneuse.app.FontSize
 import com.phoneuse.app.SettingsStore
@@ -97,6 +98,7 @@ import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.isDark
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.voice.TaskWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -109,7 +111,21 @@ object AssistSession {
             send = { id, text -> AppGraph.runner.send(id, text, Source.ASSIST) },
             blocker = { currentBlocker() },
             sendSuggested = { id, text -> AppGraph.runner.send(id, text, Source.ASSIST, suggested = true) },
+            forTask = ::forTask,
         )
+    }
+
+    /** K95: [text] to the running task: its question's answer or a stop, before «Already running»; null: neither. */
+    fun forTask(text: String): TaskWords.Taken? = TaskWords.take(text, AppGraph.runner.running.value) { AppGraph.runner.stop() }
+
+    /** K95: [forTask] for a microphone with no window of its own to answer in: what is due is said. False: not for the task. */
+    fun saidToTask(context: Context, text: String): Boolean {
+        when (val t = forTask(text) ?: return false) {
+            TaskWords.Taken.Answered -> Unit
+            TaskWords.Taken.Stopped -> Refusals.tell(context, TaskWords.STOPPED, byVoice = true)
+            is TaskWords.Taken.Unclear -> Refusals.tell(context, t.say, byVoice = true)
+        }
+        return true
     }
 
     /** Checked before the sheet hides, so a message that cannot run keeps the sheet and its text. */
@@ -158,7 +174,10 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
                     AssistSheet(
                         onDismiss = { hide() },
                         onSend = { text, conversation, suggested ->
-                            AssistSession.sender.submit(text, conversation, suggested) { hide() }
+                            AssistSession.sender.submit(text, conversation, suggested) { hide() }.also {
+                                // K95: the sheet is gone, so the stop is said.
+                                if (it is SubmitResult.Taken && it.stopped) Refusals.tell(context, TaskWords.STOPPED)
+                            }
                         },
                         onVoice = { conversation -> startVoice(conversation) },
                         onOpenAccessibility = { openAccessibilitySettings() },

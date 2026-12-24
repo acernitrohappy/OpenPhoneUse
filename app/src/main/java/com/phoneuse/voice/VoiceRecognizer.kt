@@ -178,6 +178,13 @@ class VoiceRecognizer(
         session++
         main.removeCallbacksAndMessages(null)
         current?.cancel()
+        // K95: a «нет» or «стоп» already heard to a confirmation stands; a «да» never does (K89, S6).
+        val refusal = ConfirmAnswerParser.fromInterrupted(heard)
+        if (refusal != null && onUnfinished != null) {
+            emit(VoiceEvent.Reset)
+            onUnfinished.invoke(refusal)
+            return
+        }
         emit(VoiceEvent.Failed(VoiceError.NO_MATCH))
     }
 

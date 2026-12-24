@@ -2,6 +2,7 @@ package com.phoneuse.assist
 
 import com.phoneuse.i18n.tr
 import com.phoneuse.chat.Conversation
+import com.phoneuse.voice.TaskWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -27,6 +28,9 @@ sealed interface SubmitResult {
     /** The run cannot start; the sheet stays open with the text and shows [reason]. */
     data class Blocked(val reason: String) : SubmitResult
 
+    /** K95: the words were for the running task: a stop, or the answer to its question. Nothing new was sent. */
+    data class Taken(val stopped: Boolean) : SubmitResult
+
     /** The sheet was hidden and the message is on its way. */
     data object Sent : SubmitResult
 }
@@ -44,11 +48,21 @@ class AssistSender(
     private val wait: suspend (Long) -> Unit = { delay(it) },
     /** A tapped "이 화면으로 할 일" row: its text came from the model, never as the user's authorization to send. */
     private val sendSuggested: (conversationId: Long?, text: String) -> Boolean = send,
+    /** K95: what the words mean to the running task ([TaskWords.take]); null: nothing. Asked before [blocker]. */
+    private val forTask: (String) -> TaskWords.Taken? = { null },
 ) {
     /** [suggested]: [text] is a suggestion the user tapped, not words they wrote (see [sendSuggested]). */
     fun submit(text: String, conversationId: Long?, suggested: Boolean = false, hide: () -> Unit): SubmitResult {
         val message = text.trim()
         if (message.isEmpty()) return SubmitResult.Empty
+        when (val t = if (suggested) null else forTask(message)) {
+            null -> Unit
+            is TaskWords.Taken.Unclear -> return SubmitResult.Blocked(t.say)
+            else -> {
+                hide()
+                return SubmitResult.Taken(stopped = t == TaskWords.Taken.Stopped)
+            }
+        }
         blocker()?.let { return SubmitResult.Blocked(it) }
         hide()
         scope.launch {
