@@ -44,7 +44,8 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
         if (pkg == OWN_PACKAGE || pkg.startsWith("$OWN_PACKAGE.")) return null
         if (!cloud.allowed()) return CLOUD_OFF
         // K80, K89 (S3): never to any model outside the phone, before any card, whatever the owner's trust or yes.
-        if (neverToComputer(pkg)) return if (cloud.computer) CLOSED_COMPUTER else CLOSED
+        // K94: a bank or a password manager with an unknown package is known by its name.
+        if (neverToComputer(pkg) || namedSecret(label(), pkg)) return if (cloud.computer) CLOSED_COMPUTER else CLOSED
         if (screen != null && SecretScreen.shows(screen)) {
             // A closed app of a cloud run keeps its own notice.
             return if (!cloud.computer && isClosed(pkg)) CLOSED else SECRET_SCREEN
@@ -125,10 +126,20 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
             "keepass2android.keepass2android", "com.kunzisoft.keepass.free", "com.kunzisoft.keepass.libre",
             "com.samsung.android.samsungpass", "com.google.android.apps.authenticator2", "com.authy.authy",
             "com.azure.authenticator", "org.fedorahosted.freeotp", "com.beemdevelopment.aegis", "ru.yandex.key",
+            // K94
+            "io.enpass.app", "com.callpod.android_apps.keeper", "com.duosecurity.duomobile", "com.siber.roboform", "com.safeincloud", "com.safeincloud.free",
+            "com.zoho.vault", "com.twofasapp", "com.okta.android.auth", "io.ente.auth", "com.yubico.yubioath", "com.symantec.mobile.idsafe", "com.android.keepass",
         )
 
         /** Words in a package name that mark a password manager or an authenticator. */
-        private val SECRET_PARTS = Regex("""passw|keepass|authenticator|(?<![a-z])(otp|2fa|totp)(?![a-z])""")
+        private val SECRET_PARTS = Regex("""passw|keepass|authenticator|enpass|nordpass|passbolt|roboform|freeotp|authy|safeincloud|yubi|(?<![a-z])(otp|2fa|totp|keeper|vault)(?![a-z])""")
+
+        /** K94: the same by the app's name on the home screen. */
+        private val SECRET_LABEL = Regex(
+            """(?iu)парол|password|authenticator|аутентификатор|автентифікатор|удостоверител|enpass|1password|bitwarden|keepass|lastpass|dashlane|nordpass|roboform|duo mobile|(?<!\p{L})(?:keeper|authy|2fa)(?!\p{L})""",
+        )
+
+        private fun namedSecret(label: String, pkg: String): Boolean = SECRET_LABEL.containsMatchIn(label) || BankAppPolicy.isBlocked(pkg, label)
 
         /**
          * K80: whether the screens of [packageName] never go to a model outside the phone (the owner's computer, trusted or

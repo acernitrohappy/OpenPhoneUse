@@ -679,6 +679,7 @@ internal class QuickPath(
         emit(AgentEvent.Acting("⚡ " + if (answer) tr("Answer the call", "전화 받기") else tr("End the call", "전화 끊기")))
         return when (executor.headsetButton(if (answer) CallState.ACTIVE else CallState.NONE)) {
             ToolExecutor.Handset.LOCKED -> failed(LOCKED)
+            ToolExecutor.Handset.NOT_ASKED -> failed(tr("I take a call only when you ask me to yourself.", "직접 부탁하실 때만 전화를 받아요."))
             ToolExecutor.Handset.DONE -> done(if (answer) tr("The call is on.", "전화를 받았어요.") else tr("The call is over.", "통화를 끝냈어요."), stay = true)
             ToolExecutor.Handset.FAILED -> failed(if (answer) tr("Could not answer the call: press the green button.", "전화를 받지 못했어요. 초록색 버튼을 눌러 주세요.") else tr("Could not end the call: press the red button.", "통화를 끝내지 못했어요. 빨간 버튼을 눌러 주세요."))
         }

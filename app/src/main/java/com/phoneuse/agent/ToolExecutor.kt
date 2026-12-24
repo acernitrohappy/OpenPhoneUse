@@ -138,6 +138,28 @@ class ToolExecutor(
      */
     fun userSaid(text: String) {
         userWords.append(' ').append(norm(text))
+        askedToAnswer = askedToAnswer || QuickParser.asksToAnswer(text)
+    }
+
+    private var askedToAnswer = false
+
+    /** K94: whether the user's own words in this run ask to take the call. Never in a routine or card-started run, and never for the helper. */
+    private fun userAskedToAnswer(): Boolean = askedToAnswer && trustUserAuthorized && !helperCall && fixedSend == null
+
+    /**
+     * K94: a call is taken only when the user asked for it: a touch that would take one (the answer button of any app
+     * while the phone rings; a swipe or a button without a name on the call's own screen) is refused, whatever the model says.
+     */
+    private fun refuseAnswering(tool: String, index: Int?, point: Pair<Int, Int>, screen: CompressedScreen) {
+        val state = device.callState()
+        val pkg = screen.packageName
+        val dialer = RiskGuard.isDialerPackage(pkg)
+        if (state != CallState.RINGING && !(state == CallState.UNKNOWN && dialer) || userAskedToAnswer()) return
+        val under = screen.elements.entries.filter { (i, n) -> i == index || n.bounds.containsPoint(point.first, point.second) }
+        val answers = under.any { (i, n) -> listOf(screen.fullLabels[i], n.text, n.contentDescription).any { RiskGuard.answersCall(it, null) } || RiskGuard.answersCall(null, n.viewId) }
+        val callScreen = state == CallState.RINGING && (dialer || RiskGuard.isCallPackage(pkg) || pkg == SystemSwitch.SYSTEM_UI)
+        val nameless = under.none { (i, n) -> !screen.fullLabels[i].isNullOrBlank() && (i == index || n.clickable) }
+        if (answers || callScreen && (tool == "swipe" || nameless)) throw StepFail(ANSWER_REFUSAL)
     }
 
     /**
@@ -306,7 +328,7 @@ class ToolExecutor(
     /** GOLOS K93: a call that rings or goes on now ([DeviceController.callState]). */
     fun callState(): CallState = device.callState()
 
-    enum class Handset { DONE, FAILED, LOCKED }
+    enum class Handset { DONE, FAILED, LOCKED, NOT_ASKED }
 
     /**
      * GOLOS K93: the headset's button for the user's own «возьми трубку» / «положи трубку» (never offered to the model): takes
@@ -314,6 +336,7 @@ class ToolExecutor(
      */
     suspend fun headsetButton(wanted: CallState): Handset {
         if (com.phoneuse.voice.headset.LockedHandsFree.isActive) return Handset.LOCKED
+        if (wanted == CallState.ACTIVE && !userAskedToAnswer()) return Handset.NOT_ASKED
         if (!device.headsetButton()) return Handset.FAILED
         repeat(HANDSET_LOOKS) {
             kotlinx.coroutines.delay(HANDSET_WAIT_MS)
@@ -485,6 +508,7 @@ class ToolExecutor(
                 var now = liveScreen(live, tool)
                 var t = liveTarget(args, seen, now)
                 // A point, or an element with no label, is also judged by what is around it.
+                refuseAnswering(tool, t.index, t.x to t.y, now)
                 val judgeAround = args.int("index") == null || t.index?.let { now.fullLabels[it] }.isNullOrBlank()
                 val gated = allowed(tool, t.index, now, args, if (judgeAround) t.x to t.y else null)
                 if (gated.gate == Gate.DENIED) return null
@@ -572,6 +596,7 @@ class ToolExecutor(
                 val now = liveScreen(live, tool)
                 val asTap = hypot((x2 - x1).toDouble(), (y2 - y1).toDouble()) < TAP_SLOP_PX
                 val from = pointTarget(x1, y1, now)
+                refuseAnswering(tool, from.index, x1 to y1, now)
                 val gated = allowed(tool, from.index, now, args, x1 to y1, swipe = !asTap)
                 if (gated.gate == Gate.DENIED) return null
                 if (gated.fresh != null && gated.check != null) {
@@ -1825,6 +1850,9 @@ class ToolExecutor(
             "notifications" to GlobalAction.NOTIFICATIONS,
             "quick_settings" to GlobalAction.QUICK_SETTINGS,
         )
+        private const val ANSWER_REFUSAL =
+            "a ringing call is taken only when the user asks for it in their own words, and they did not. Nothing was done. " +
+                "Do not try another way; tell the user who is calling and that they can say «возьми трубку»."
         private const val CONFIRMED_GONE =
             "the screen changed while the user was deciding: the button, the message or the open chat is no longer the one " +
                 "on the card, so nothing was done. Tell the user that it was not done and why; ask again before another try."

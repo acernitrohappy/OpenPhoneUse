@@ -373,7 +373,7 @@ object RiskGuard {
     private val socialActionPackages = setOf(
         "com.instagram.android", "com.instagram.barcelona", "com.facebook.katana", "com.facebook.lite",
         "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.google.android.youtube",
-        "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.messenger.beta", "org.thunderdog.challegram",
+        "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.messenger.beta", "org.telegram.plus", "org.thunderdog.challegram",
         "com.whatsapp", "com.whatsapp.w4b",
     )
 
@@ -395,7 +395,7 @@ object RiskGuard {
      */
     private val messengerPackages = setOf(
         "com.whatsapp", "com.whatsapp.w4b", // WhatsApp, WhatsApp Business
-        "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.messenger.beta", "org.thunderdog.challegram", // Telegram, Telegram X
+        "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.messenger.beta", "org.telegram.plus", "org.thunderdog.challegram", // Telegram, Telegram X
         "com.viber.voip", "org.thoughtcrime.securesms", // Viber, Signal
         "com.google.android.apps.messaging", "com.samsung.android.messaging", // Google Messages, Samsung Messages
         "com.google.android.gm", "com.microsoft.office.outlook", // Gmail, Outlook
@@ -531,7 +531,7 @@ object RiskGuard {
 
     /** Apps whose buttons place internet (VoIP) calls: the messengers and the call apps. */
     private val voipPackages = setOf(
-        "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.messenger.beta",
+        "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.messenger.beta", "org.telegram.plus",
         "org.thunderdog.challegram", "com.viber.voip", "org.thoughtcrime.securesms", "com.facebook.orca", "com.skype.raider",
         "com.google.android.apps.tachyon", "com.microsoft.teams", "us.zoom.videomeetings",
     )
@@ -555,6 +555,19 @@ object RiskGuard {
         val parts = viewId.substringAfterLast('/').replace(camelBreak, "_").lowercase().split(idSeparator)
         return parts.any { it in callIdParts } && parts.none { it in callIdNoise }
     }
+
+    private val answerLabel = Regex(
+        """^(?:ответить|принять|взять\s+трубку|відповісти|прийняти|отговори|приеми|вдигни|answer|accept|pick\s+up|contestar|atender|aceptar|받기|응답|전화\s*받기)(?!\p{L})""",
+    )
+    private val answerIdParts = setOf("answer", "accept", "pickup")
+
+    /** K94: whether a control with this [label] and [viewId] takes a call that rings. */
+    fun answersCall(label: String?, viewId: String?): Boolean =
+        label != null && label.length <= CALL_LABEL_CHARS && answerLabel.containsMatchIn(label.trim().lowercase()) ||
+            viewId != null && viewId.substringAfterLast('/').replace(camelBreak, "_").lowercase().split(idSeparator).any { it in answerIdParts }
+
+    /** The phone app's own screens: dialers, calls, contacts. */
+    fun isDialerPackage(packageName: String?): Boolean = packageName?.lowercase() in dialerPackages
 
     /** A store or pay app: an unlabeled control there may be the pay button. */
     fun isPayPackage(packageName: String?): Boolean = packageName?.lowercase() in payPackages
@@ -633,6 +646,9 @@ object RiskGuard {
     private val moneyHead = head(
         "забронировать", "пожертвовать", "продлить", "повторить плат[её]ж", "оформить (?:карту|кредит|рассрочку|покупку|доставку|страховку|полис|билет\\p{L}*)",
         "забронювати", "пожертвувати", "повторити плат[іи]ж", "резервирай", "дари", "поднови",
+        // K94: a debt and a loan.
+        "погасить", "взять (?:в\\s+долг|кредит|займ|за[её]м|рассрочку|деньги)", "(?:получить|оформить) (?:кредит|займ|за[её]м|деньги)", "погасити", "взяти (?:кредит|позику)", "погаси",
+        "(?:take|get) (?:a |the )?loan", "repay", "pedir (?:un )?pr[eé]stamo",
         "book now", "book(?=\\s*$)", "book (?:a|an|your|this)", "donate", "renew", "repeat payment", "reservar", "donar", "renovar",
     )
 
@@ -644,10 +660,16 @@ object RiskGuard {
 
     private val deleteHead = head("убрать", "прибрати", "махни")
 
+    /** K94: labels that cut someone off or take the owner out of a group; SECURITY, as «Выйти из …» is. */
+    private val leaveHead = head(
+        "заблокировать", "блокировать", "покинуть", "выйти из", "заблокувати", "покинути", "вийти з", "блокирай", "напусни",
+        "block(?=\\s*$)", "block (?!list|size|chain)\\S+", "leave (?:the |this )?(?:group|channel|chat|community|server)", "bloquear", "salir del? (?:grupo|canal|chat)",
+    )
+
     /** The same words where nothing is paid, sent or removed: a widget on the home screen, a session, the keyboard. */
     private val headNoise = Regex(
         """^[^\p{L}]*(?:(?:разместить|розмістити)\s+(?:виджет|віджет|значок|ярлык|на\s+(?:главн\p{L}+\s+|рабоч\p{L}+\s+)?(?:экран|стол)\p{L}*)|""" +
-            """продлить\s+(?:сеанс|сессию|время)|(?:убрать|прибрати)\s+(?:клавиатуру|фильтр\p{L}*|звук|паузу|клавіатуру))""",
+            """продлить\s+(?:сеанс|сессию|время)|погасить\s+(?:свет|экран|фонар\p{L}*|ламп\p{L}*|подсветк\p{L}*)|(?:убрать|прибрати)\s+(?:клавиатуру|фильтр\p{L}*|звук|паузу|клавіатуру))""",
     )
 
     private fun buttonWord(text: String, pkg: String?): RiskCategory? {
@@ -655,6 +677,7 @@ object RiskGuard {
         return when {
             moneyHead.containsMatchIn(text) -> RiskCategory.MONEY
             deleteHead.containsMatchIn(text) -> RiskCategory.DELETE
+            leaveHead.containsMatchIn(text) -> RiskCategory.SECURITY
             // «Ответить» in the phone app takes an incoming call: nothing is sent.
             pkg !in dialerPackages && sendHead.containsMatchIn(text) -> RiskCategory.SEND
             else -> null
@@ -679,10 +702,20 @@ object RiskGuard {
     )
     private val gone = Regex("""безвозвратно|будут\s+удален|будет\s+удален|нельзя\s+(?:будет\s+)?(?:отменить|восстановить)|навсегда|cannot\s+be\s+undone|can['’]t\s+be\s+undone|permanently|назавжди|завинаги""")
 
+    /** K94: a yes in words («Да, хочу», «Да, я уверен», "Yes, I'm sure"): it does what the question beside it asks. */
+    private val yesInWords = Regex("""^(?:(?:да|так|yes|s[ií])[,.!\s]+(?!не(?!\p{L}))\p{L}[\p{L}'’]*(?:\s+\p{L}[\p{L}'’]*){0,2}|(?:я\s+)?уверена?|хочу|i['’]?m sure|sure)$""")
+
+    /** «Заблокировать контакт?», «Вы уверены, что хотите покинуть группу?»: what a yes under it would do; null for other questions. */
+    private fun questionRisk(t: String): RiskMatch? {
+        if ('?' !in t || t.length > TOTAL_CHARS) return null
+        val asked = Regex("""(?:хотите|действительно|уверены|желаете|хочете|впевнені|want to|sure you)\s+(?:что\s+|to\s+)?(.+)$""").find(t)?.groupValues?.get(1) ?: t
+        return buttonWord(asked.substringBefore('?').trim().take(COMMIT_LABEL_CHARS), null)?.takeIf { it != RiskCategory.SEND }?.let { RiskMatch(it, true) }
+    }
+
     /** Whether [label] is one of the buttons that only go on or finish, whole («Далее ›», «Готово»). */
     fun isCommitLabel(label: String?): Boolean {
         val t = label?.lowercase()?.trim { !it.isLetter() } ?: return false
-        return commitHead.find(t)?.range?.last == t.lastIndex && t.isNotEmpty()
+        return t.isNotEmpty() && (commitHead.find(t)?.range?.last == t.lastIndex || yesInWords.matches(t))
     }
 
     /**
@@ -705,7 +738,7 @@ object RiskGuard {
             return RiskMatch(RiskCategory.MONEY, true)
         }
         val deletes = plain.map { it.lowercase() }.any { t -> delete.matches(t) && ('?' in t && t.length <= TOTAL_CHARS || gone.containsMatchIn(t)) }
-        return if (deletes) RiskMatch(RiskCategory.DELETE, true) else null
+        return if (deletes) RiskMatch(RiskCategory.DELETE, true) else plain.firstNotNullOfOrNull { questionRisk(lower(it)) }
     }
 
     private const val TOTAL_CHARS = 120
