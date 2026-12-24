@@ -313,7 +313,8 @@ object MessengerGuard {
     fun isRecipient(task: Task, screen: CompressedScreen, index: Int): Boolean {
         val n = screen.elements[index] ?: return false
         if (n.editable) return false
-        val names = listOfNotNull(labelOf(screen, index), n.text, n.contentDescription) + title(n)
+        // K98: the first text inside too: WhatsApp may describe the picture («Фото профиля: Мама») before the name.
+        val names = listOfNotNull(labelOf(screen, index), n.text, n.contentDescription) + title(n) + lines(n).take(1)
         if (names.none(task::matches)) return false
         // K96: a row that shows its title apart from the rest is known by the whole of it: «Мама, папа, я» is not «Мама».
         if (task.exact && n.text.isNullOrBlank()) lines(n).takeIf { it.isNotEmpty() }?.let { own -> if (own.none(task::matchesTitle)) return false }

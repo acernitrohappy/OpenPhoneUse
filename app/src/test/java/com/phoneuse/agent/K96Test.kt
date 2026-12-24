@@ -65,6 +65,7 @@ class K96Test {
         var empties = false
         var onlyFresh = false
         var otherTab = false
+        var photos = false // K98: the chat's picture is described, and stands before its name
         var onCard: (() -> Unit)? = null
         private var opened = false
         private var searching = false
@@ -92,7 +93,7 @@ class K96Test {
             if (c.row != null) {
                 n(c.row, 300 + 200 * i)
             } else {
-                n(null, 300 + 200 * i, h = 180, kids = listOf(n(c.title, 310 + 200 * i, left = 200, h = 60, click = false), n("Оля, Папа: привет", 390 + 200 * i, left = 200, h = 60, click = false)))
+                n(null, 300 + 200 * i, h = 180, kids = (if (photos) listOf(n(null, 310 + 200 * i, desc = "Фото профиля: ${c.title}", right = 150, h = 120)) else emptyList()) + listOf(n(c.title, 310 + 200 * i, left = 200, h = 60, click = false), n("Оля, Папа: привет", 390 + 200 * i, left = 200, h = 60, click = false)))
             }
         }
 
@@ -206,6 +207,17 @@ class K96Test {
             val end = say("напиши маме что я дома", mama, m).words()
             assertTrue("$pkg $sub: $end", m.sent.isEmpty() && m.typedIn.isEmpty() && end.startsWith("FAILED"))
             assertTrue("$pkg $sub: $end", "группа" in end || "канал" in end)
+        }
+    }
+
+    /** K98: WhatsApp describes the picture of a chat; its row was then never found. */
+    @Test fun aDescribedPictureBeforeTheNameDoesNotHideTheChat() {
+        for (pkg in listOf(wa, tg)) {
+            val m = Messenger(pkg, listOf(Chat("Мама"), Chat("Папа"))).apply { photos = true }
+            val end = say("напиши маме что я дома", mama, m).words()
+            assertEquals("$pkg: $end", listOf("Мама" to "Я дома"), m.sent.map { it.first.title to it.second.replaceFirstChar(Char::uppercase) })
+            assertEquals("$pkg: one card", 1, cards.count { it.first == RiskCategory.SEND })
+            cards.clear()
         }
     }
 
