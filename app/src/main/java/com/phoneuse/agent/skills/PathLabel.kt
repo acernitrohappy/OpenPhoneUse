@@ -56,12 +56,29 @@ internal object PathLabel {
 
     enum class Same { NO, STABLE, EXACT }
 
-    /** Whether [shown] on the screen is the label [recorded]: whole, or but for what changes by itself. */
-    fun same(recorded: String, shown: String): Same {
+    /** The parts of [raw] that do not change by themselves, when some part of it does; else null (the label is whole). */
+    private fun fixedParts(raw: String): List<String>? {
+        val parts = clean(raw).split(PARTS).map { it.trim() }.filter { it.isNotEmpty() }
+        return if (parts.size > 1 && parts.any(::changes)) parts.filterNot(::changes) else null
+    }
+
+    /**
+     * K94: whether [raw] is a row whose words after the name are a last message («Мама, привет, 12:30»): only then may
+     * the words after the name be others the next time.
+     */
+    fun hasTail(raw: String?): Boolean = raw != null && (fixedParts(raw)?.size ?: 0) > 1
+
+    /**
+     * Whether [shown] on the screen is the label [recorded]: whole, or but for what changes by itself. K94: «Мама, папа,
+     * вчера» is not «Мама»: more fixed words than were recorded are another row, unless the recorded one had a last
+     * message there too ([tail]).
+     */
+    fun same(recorded: String, shown: String, tail: Boolean = hasTail(recorded)): Same {
         val a = SkillMatch.norm(recorded)
         val b = SkillMatch.norm(shown)
         if (a.isEmpty() || b.isEmpty()) return if (recorded.isNotBlank() && recorded.trim() == shown.trim()) Same.EXACT else Same.NO
         if (a == b) return Same.EXACT
+        if (!tail && hasTail(shown)) return Same.NO
         return if (SkillMatch.norm(stable(recorded)) == SkillMatch.norm(stable(shown))) Same.STABLE else Same.NO
     }
 
@@ -76,14 +93,37 @@ internal object PathLabel {
         return words(a).let { it.isNotEmpty() && it == words(b) }
     }
 
-    /** Whether [label] is one digit of a PIN pad. Never recorded, whatever the screen says about itself. */
+    /** K94: what a screen reader's label of such a key is made of: its role, its digit (also in words), its letters. */
+    private val KEY_ROLES = setOf("цифра", "кнопка", "клавиша", "кнопки", "клавіша", "бутон", "digit", "number", "key", "button")
+    private const val DIGIT_NAMES = "zero|one|two|three|four|five|six|seven|eight|nine"
+    private val DIGIT_WORDS = setOf(
+        "ноль", "нуль", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять",
+    ) + DIGIT_NAMES.split('|')
+    private val KEY_LETTERS = setOf(
+        "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz", "абвг", "дежз", "ийкл", "мноп", "рсту", "фхцч", "шщъы", "ьэюя",
+    )
+
+    /** Whether [label] is one digit of a PIN pad («5», «5, JKL», «1, кнопка», «Цифра пять»). Never recorded, whatever the screen says about itself. */
     fun pinKey(label: String?): Boolean {
         val t = label?.let(::clean) ?: return false
-        return PIN_KEY.matches(t) || PIN_KEY_NAMED.matches(t)
+        if (PIN_KEY.matches(t) || PIN_KEY_NAMED.matches(t)) return true
+        val words = t.split(Regex("[\\s,.;:()+]+")).filter { it.isNotEmpty() }
+        val roles = words.filter { it.lowercase() in KEY_ROLES }
+        val (digits, rest) = (words - roles.toSet()).partition { (it.length == 1 && it[0].isDigit()) || it.lowercase() in DIGIT_WORDS }
+        return digits.size == 1 && rest.all { it.lowercase() in KEY_LETTERS }
     }
 
-    /** The same by the view id of a key without words («digit_5»). */
-    fun pinKeyId(viewId: String?): Boolean = viewId != null && PIN_KEY_ID.containsMatchIn(viewId.substringAfterLast('/'))
+    /** An id that names a digit's key by itself: «digit_5», «key5», «pin_button_5», «digitFive». */
+    private val DIGIT_ID = Regex("(?:^|_)(?:digit|num|number|key|keypad|pin|passcode)(?:_?(?:button|btn|key|pad|digit|num))*_?(?:\\d|$DIGIT_NAMES)$", O)
+
+    /**
+     * The same by the view id of a key («digit_5»). K94: also when it has words ([label]); «btn_2» with words («Далее») is
+     * a common button's id, so there the words must not be letters.
+     */
+    fun pinKeyId(viewId: String?, label: String? = null): Boolean {
+        val id = viewId?.substringAfterLast('/')?.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), "_") ?: return false
+        return DIGIT_ID.containsMatchIn(id) || (label.isNullOrBlank() || label.none(Char::isLetter)) && PIN_KEY_ID.containsMatchIn(viewId.substringAfterLast('/'))
+    }
 
     /** The first words inside [n] (a row's title), as its touch event names it; null when there are none. */
     fun title(n: UiNode): String? {

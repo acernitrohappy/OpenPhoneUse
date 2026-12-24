@@ -68,7 +68,7 @@ object SkillMatch {
             if (n.viewId != null && s.id.any { sameId(it, n.viewId) }) {
                 return@mapNotNull Hit(i, PathLabel.Same.EXACT, "", n.clickable || n.editable, n.bounds.top)
             }
-            val (same, label) = pairs(screen, i, n, s).map { (w, l) -> PathLabel.same(w, l) to l }.maxByOrNull { it.first.ordinal } ?: return@mapNotNull null
+            val (same, label) = pairs(screen, i, n, s).map { (w, l) -> PathLabel.same(w, l, s.tail || PathLabel.hasTail(w)) to l }.maxByOrNull { it.first.ordinal } ?: return@mapNotNull null
             if (same == PathLabel.Same.NO) null else Hit(i, same, norm(label), n.clickable || n.editable, n.bounds.top)
         }
         if (hits.isNotEmpty()) {

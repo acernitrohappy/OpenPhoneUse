@@ -312,11 +312,11 @@ class K89SafetyTest {
 
     @Test fun s6OnlyAnExplicitYesIsConsent() {
         for (s in listOf(
-            "да", "Да!", "да, отправляй", "отправляй", "отправь", "подтверждаю", "конечно", "да, конечно", "да, пожалуйста",
+            "да", "Да!", "да, отправляй", "отправляй", "отправь", "подтверждаю", "конечно", "да, конечно", "да, пожалуйста", "ну да", "да, хорошо", // K94: beside «да» a soft word changes nothing
             "yes", "yes, send it", "confirm", "підтверджую", "надсилай", "потвърждавам", "разбира се", "sí", "sí, por favor", "por supuesto", "네", "예, 보내주세요",
         )) assertEquals(s, ConfirmAnswer.YES, ConfirmAnswerParser.parse(s))
         for (s in listOf(
-            "так", "Так.", "Так, так", "так точно", "ладно", "ну ладно", "хорошо", "точно", "угу", "ага", "ок", "окей", "давай", "хорошо давай сейчас", "ну да",
+            "так", "Так.", "Так, так", "так точно", "ладно", "ну ладно", "хорошо", "точно", "угу", "ага", "ок", "окей", "давай", "хорошо давай сейчас", "ну хорошо",
             "да?", "точно?", "отправить?", "да, отправить?", "отправить кнопка", "go", "do it", "ok", "okay", "yeah", "vale", "добре", "yes?", "네?", "ок гугл",
         )) assertEquals(s, ConfirmAnswer.UNKNOWN, ConfirmAnswerParser.parse(s))
         for (s in listOf("да нет", "не надо", "нет", "아니요", "no?")) assertEquals(s, ConfirmAnswer.NO, ConfirmAnswerParser.parse(s))

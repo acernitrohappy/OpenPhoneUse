@@ -75,7 +75,7 @@ object PathBuild {
             val id = viewId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             return Selector(id = listOf(id))
         }
-        return Selector(text = listOfNotNull(text), desc = listOfNotNull(d)).withSpare(viewId.takeIf { spare })
+        return Selector(text = listOfNotNull(text), desc = listOfNotNull(d)).withSpare(viewId.takeIf { spare }, tail = (texts + desc).any(PathLabel::hasTail))
     }
 
     /** A label as a step keeps it. */
@@ -87,7 +87,7 @@ object PathBuild {
      */
     internal fun secretKey(names: List<String?>, viewId: String?, secretScreen: Boolean): Boolean {
         val said = names.filterNotNull().filter { it.isNotBlank() }
-        return said.any(PathLabel::pinKey) || (secretScreen && said.any(::digits)) || (said.isEmpty() && PathLabel.pinKeyId(viewId))
+        return said.any(PathLabel::pinKey) || (secretScreen && said.any(::digits)) || PathLabel.pinKeyId(viewId, said.joinToString(" "))
     }
 
     /** K90: whether [steps] (a model's plan) touch a PIN pad's keys: such a plan is not kept. */

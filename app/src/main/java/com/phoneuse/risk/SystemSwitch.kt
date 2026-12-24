@@ -83,6 +83,8 @@ object SystemSwitch {
     fun isSystemSwitch(packageName: String?, node: UiNode?, label: String?, inside: List<UiNode> = emptyList()): Boolean {
         val settings = isSettingsPackage(packageName)
         if (settings && node != null && (isSwitchNode(node) || inside.any(::isSwitchNode))) return true
+        // K94: «Разрешения приложений» is a page of lists; every switch on it asks by itself (above).
+        if (RiskGuard.isPermissionPage(label, packageName)) return false
         val words = listOfNotNull(label, node?.contentDescription, node?.text).joinToString(" ")
         return (settings || packageName == SYSTEM_UI) && isFeature(words)
     }
