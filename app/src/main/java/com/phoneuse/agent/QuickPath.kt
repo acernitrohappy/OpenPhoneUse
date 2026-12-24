@@ -173,7 +173,7 @@ internal class QuickPath(
         val whenText = when (at.toLocalDate()) {
             from.toLocalDate() -> tr("today at $clock", "오늘 $clock")
             from.toLocalDate().plusDays(1) -> tr("tomorrow at $clock", "내일 $clock")
-            else -> tr("${dayText(at)} at $clock", "${dayText(at)} $clock")
+            else -> dayText(at) + when (Lang.current) { AppLanguage.RUSSIAN -> " в $clock"; AppLanguage.KOREAN -> " $clock"; AppLanguage.ENGLISH -> " at $clock" }
         }
         return done(tr("I will remind you $whenText: «${intent.text}».", "$whenText 알려 드릴게요: «${intent.text}»."))
     }
@@ -563,7 +563,10 @@ internal class QuickPath(
         if (reachable.isEmpty()) return end(failed(tr("The contact «$first» has no phone number.", "«$first» 연락처에 전화번호가 없어요.")))
         val exact = reachable.filter { key(it.name) == key(it.asked) }
         val sameStart = reachable.filter { it !in exact && startsWithWord(it.name, it.asked) }
-        val pool = if (exact.isEmpty()) reachable else exact + sameStart
+        // Found only by the other names of a short one («саше» → «Александр», «Александра»): nobody of them was named.
+        val named = own.any { o -> hits.values.any { key(it.asked) == key(o) } }
+        val family = com.phoneuse.agent.skills.KinNames.family(said)
+        val pool = if (exact.isEmpty() || !named && !family) reachable else exact + sameStart
         pool.singleOrNull()?.takeIf { it.phones.size == 1 }?.let { return it to null }
         val choices = pool.flatMap { p -> if (p.phones.size == 1) listOf(p.name to p) else p.phones.map { "${p.name}: $it" to Person(it, p.name, listOf(it)) } }
         val options = choices.map { it.first }

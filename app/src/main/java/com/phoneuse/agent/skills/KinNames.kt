@@ -215,6 +215,9 @@ object KinNames {
     /** Whether [word] (any case) is a family word, a first name people go by, or a patronymic. */
     fun known(word: String): Boolean = key(word).let { k -> k.length >= 3 && (GROUPS.any { k in it.forms } || k in BY_FORM && k !in ALSO_WORDS || k.length > 6 && PATRONYMIC.matches(k)) }
 
+    /** Whether [word] is a family word («мамочке»): its names are one person's. */
+    fun family(word: String): Boolean = GROUPS.any { key(word) in it.forms }
+
     /** [known], and the names that are everyday words too: only where a person is expected (after «позвони», «напиши»). */
     fun person(word: String): Boolean = known(word) || key(word) in BY_FORM
 

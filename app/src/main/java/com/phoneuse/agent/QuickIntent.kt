@@ -537,7 +537,7 @@ internal object QuickParser {
     private const val WEEKDAYS = "понедельник|вторник|сред[уы]|четверг|пятниц[уы]|суббот[уы]|воскресенье"
     private val DAY = re("^(?:завтра|сегодня|$WEEKDAYS)$")
     private val TIME_WORD = re(
-        "^(?:завтра|сегодня|$WEEKDAYS|утром|вечером|днем|ночью|утра|вечера|дня|ночи|через|в|во|на|к|без|с|половин[а-я]*|четверт[а-я]*|пол[а-я]*|полчас[а-я]*|час(?:а|ов|ик)?|минут[а-я]*|мин|секунд[а-я]*|" +
+        "^(?:завтра|сегодня|$WEEKDAYS|утром|вечером|днем|ночью|утра|вечера|дня|ночи|через|в|во|на|к|без|с|половин[а-я]*|четверт[а-я]*|пол(?:$ORD|день|ночь|дня|ночи|тор[аы]|часа|часика|минуты)?|час(?:а|ов|ик)?|минут[а-я]*|мин|секунд[а-я]*|" +
             "$ORD|\\d{1,2}(?::\\d{2})?)$",
     )
     private val HANGING = setOf("в", "во", "на", "к", "с", "без")
@@ -1015,8 +1015,9 @@ internal object QuickParser {
     private const val TG_WORD = "телеграм[а-я]*|телег[аеиу]|telegram|тг"
     private const val SMS_WORD = "смс(?:ку|кой)?|смской|эсэмэс(?:ку)?|sms"
     private val MSG_VERB = re("^(?:напиши|напишите|написать|отправь|отправьте|отправить|скинь|скиньте|пошли|пошлите|передай|передайте|сообщи|сообщите|черкни|набери\\s+сообщение|write|text|send)$E\\s*")
-    private val MSG_THING = re("^(?:сообщение|сообщеньку|письмо|весточку|текст|message|a\\s+message)$E\\s*")
+    private val MSG_THING = re("^(?:сообщение|сообщеньку|весточку|текст|message|a\\s+message)$E\\s*")
     private val MSG_APP = re("^(?:(?:в|во|по|через|на|in|on|via)\\s+)?(?:($WA_WORD)|($TG_WORD)|($SMS_WORD))$E\\s*")
+    private val MSG_APP_LAST = re("\\s(?:в|во|по|через|на)\\s+(?:($WA_WORD)|($TG_WORD))$")
     private val MSG_JOINT = re("^\\s*(?:[,:—-]\\s*)*(?:(что$E|:)\\s*)?")
 
     /**
@@ -1054,6 +1055,11 @@ internal object QuickParser {
         if (sure && second != null && (names.patronymic(second) || first.startsWith("тет") || first.startsWith("дяд")) && names.person(second) || second != null && sure && names.patronymic(second)) {
             end = at + words[1].range.last + 1
         }
+        // «Ольге Котовой, что …»: a surname, when the text is set off after it.
+        if (sure && second != null && end == at + first.length && re("(?:ой|ей|у|ю|ому)$").containsMatchIn(second)) {
+            val past = at + words[1].range.last + 1
+            if (re("^\\s*(?:,|:|что$E)").containsMatchIn(low.substring(past))) end = past
+        }
         val who = said.substring(at, end)
         at = end
         while (at < low.length && low[at] == ' ') at++
@@ -1067,11 +1073,27 @@ internal object QuickParser {
             sure = set && re("[уюеи]$").containsMatchIn(first) && first.length >= 4
             if (!sure) return null
         }
-        val text = said.substring(minOf(at, said.length)).trim().trimEnd('.').trim()
+        var text = said.substring(minOf(at, said.length)).trim().trimEnd('.').trim()
+        // «отправь Маше привет в телеграм»: where, said last.
+        if (app == null) MSG_APP_LAST.find(text.lowercase().replace('ё', 'е'))?.let { m ->
+            app = if (m.groupValues[1].isNotEmpty()) "whatsapp" else "telegram"
+            text = text.substring(0, m.range.first).trim()
+        }
         if (text.isEmpty()) return null
+        // «маме, нет, папе …»: which of them is asked again; «маме самому главному», «маме и папе»: not one clear person.
+        val lowText = text.lowercase().replace('ё', 'е')
+        if (re("^(?:ой$E\\W*)?(?:нет|вернее|точнее|то\\s+есть|лучше)$E\\W+[а-я]+").containsMatchIn(lowText) && re("^\\W*(?:[а-я]+\\W+){1,3}?").findAll(lowText).any { m -> m.value.split(Regex("[^а-я]+")).any(names::person) }) return QuickIntent.SayAgain
+        if (re("^(?:сам[а-я]*|и|или)$E").containsMatchIn(lowText)) return null
+        // «отправь маме фото», «скинь жене сто рублей», «передай соль»: a thing or money, not words.
+        if (!set && !low.startsWith("напиши") && THING.containsMatchIn(numbers(lowText))) return null
         if (corrected(text) || SELF_CHANGE.containsMatchIn(text.lowercase())) return QuickIntent.SayAgain
         return QuickIntent.Message(who, text.replaceFirstChar { it.uppercase() }, app)
     }
+
+    private val THING = re(
+        "^(?:эт[уо][тй]?\\s+|мо[юий]\\s+|последн[а-я]*\\s+|нов[а-я]*\\s+|все\\s+|две?\\s+|пару\\s+)?(?:фот[а-я]*|видео[а-я]*|картинк[а-я]*|ссылк[а-я]*|файл[а-я]*|документ[а-я]*|скрин[а-я]*|открытк[а-я]*|голосов[а-я]*|стикер[а-я]*|смайл[а-я]*|" +
+            "контакт[а-я]*|номер[а-я]*|адрес|геолокаци[а-я]*|местоположение|деньг[а-я]*|денег|перевод|посылк[а-я]*|подар[а-я]*|соль|хлеб|сертификат[а-я]*)$E|$B\\d+\\s+(?:руб|доллар|евро|грив|лев|тысяч|миллион)|$B(?:рубл|тысяч)[а-я]*",
+    )
 
     /** «напиши маме» and no more: a person, and nothing to say yet. */
     fun messageTo(raw: String): Boolean {
@@ -1086,7 +1108,7 @@ internal object QuickParser {
     )
 
     private val REPLY_TO_LAST = re("^ответь(?:те)?\\s+(?:(?:ему|ей|им|последнему|туда|на\\s+(?:последнее\\s+)?сообщение)\\s*(?:[,:]\\s*)?(?:что\\s+)?|что\\s+)(\\S.*)$")
-    private val SHORT_ANSWER = re("^ответь(?:те)?\\s*[,:]?\\s+((?:ок|окей|да|нет|хорошо|ладно|спасибо|привет|договорились|понял[а]?|принято|конечно|согласен|согласна|скоро|буду|еду|иду|я|уже|перезвоню)$E.*)$")
+    private val SHORT_ANSWER = re("^ответь(?:те)?\\s*[,:]?\\s+((?:ок|окей|да|нет|хорошо|ладно|спасибо|привет|договорились|понял[а]?|принято|конечно|согласен|согласна|скоро|буду|еду|иду|я|уже|перезвоню)$E(?!.*$B(?:или|ли)$E).*)$")
 
     /** «ответь ок», «ответь ей, что всё хорошо»: the text for the newest message. */
     fun replyLast(raw: String): QuickIntent? {
@@ -1108,7 +1130,7 @@ internal object QuickParser {
         else -> null
     }
 
-    private val ROUTE = re("^(?:(?:проложи|построй|покажи|сделай|найди|дай)\\s+(?:мне\\s+)?)?маршрут\\s+(?:до|в|на|к|ко)\\s+(.+)$|^(?:проведи|довези|отвези|веди|доведи)\\s+(?:меня\\s+)?(?:до|в|на|к)\\s+(.+)$")
+    private val ROUTE = re("^(?:(?:проложи|построй|покажи|сделай|найди|дай)\\s+(?:мне\\s+)?)?маршрут\\s+(?:до\\s+|в\\s+|на\\s+|к\\s+|ко\\s+|(?=домой$))(.+)$|^(?:проведи|довези|отвези|веди|доведи)\\s+(?:меня\\s+)?(?:до\\s+|в\\s+|на\\s+|к\\s+|(?=домой$))(.+)$")
     private val GO_TO = re("^(?:поехали|едем|поедем|как\\s+(?:мне\\s+)?(?:доехать|дойти|добраться|проехать|пройти))\\s+(?:до|в|на|к)\\s+((?:.*\\s)?(?:улиц|проспект|площад|переул|шоссе|бульвар|набережн|вокзал|аэропорт)[а-я]*(?:\\s+.+)?)$")
 
     fun route(t: String): QuickIntent? {
@@ -1128,8 +1150,8 @@ internal object QuickParser {
     fun clockPage(raw: String): Boolean = CLOCK_PAGE.matches(norm(Spoken.core(raw)))
 
     private val CLOCK_PAGE = re(
-        "^(?:отмени|выключи|отключи|убери|удали|сними|останови|сбрось|прекрати|поставь\\s+на\\s+паузу|перенеси|измени|передвинь)\\s+(?:мой\\s+|все\\s+|этот\\s+|мне\\s+)*(?:будильник[а-я]*|таймер[а-я]*|секундомер)(?:\\s+.*)?$|" +
-            "^(?:сколько|скоро)\\s+(?:еще\\s+)?(?:(?:на|у|до)\\s+)?(?:таймер[а-я]*\\s+)?(?:еще\\s+)?(?:осталось|остается|прозвенит|конец)(?:\\s+(?:на|у|до|по))?(?:\\s+(?:конца\\s+)?таймер[а-я]*)?$|^(?:засеки\\s+время|(?:включи|запусти)\\s+секундомер)$",
+        "^(?:отмени|выключи|отключи|убери|удали|сними|останови|сбрось|прекрати|поставь\\s+на\\s+паузу)\\s+(?:мой\\s+|все\\s+|этот\\s+|мне\\s+)*(?:будильник[а-я]*|таймер[а-я]*|секундомер)(?:\\s+.*)?$|" +
+            "^(?:сколько|скоро)\\s+(?:еще\\s+)?(?:(?:на|у|до)\\s+)?(?:таймер[а-я]*\\s+)?(?:еще\\s+)?(?:осталось|остается|прозвенит|конец)(?:\\s+(?:на|у|до|по))?(?:\\s+(?:конца\\s+)?таймер[а-я]*)?$|^(?:включи|запусти|открой)\\s+секундомер$",
     )
 
     /**
@@ -1555,7 +1577,7 @@ internal object QuickParser {
     private val SETTINGS = setOf("настройки", "настройках", "параметры", "settings", "налаштування", "настройки телефона", "настройки андроида")
 
     private val OPENS = re("^(?:откр|найди|хочу\\s+(?:открыть|зайти)|запус|заход|зай|перей|верн|вой|open|launch|start|go)")
-    private val IMPERATIVE = re("^(?:закрой|открой|включи|выключи|поставь|найди|сделай|позвони|напиши|иди|ложись|смотри|скажи|дай|возьми|положи|прочитай|нажми)$")
+    private val IMPERATIVE = re("^(?:закрой|открой|включи|выключи|поставь|найди|сделай|позвони|напиши|иди|ложись|смотри|скажи|дай|возьми|положи|прочитай|нажми|покажи|посмотри|зайди|перейди|проверь)$")
 
     /** K93: app names a part word of [MORE] would refuse. */
     private val WHOLE = setOf("сообщения", "смс", "контакты", "телефонную книгу")

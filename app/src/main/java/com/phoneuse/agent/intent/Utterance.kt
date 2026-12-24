@@ -29,10 +29,12 @@ object Utterance {
 
     fun resolve(message: String, paths: List<Skill> = emptyList()): Reading {
         if (message.length > MAX_CHARS) return Reading(message)
+        FOUND_APP.matchEntire(Spoken.core(message))?.let { return Reading("открой " + it.groupValues[1]) }
         // As said and read by a rule: nothing to add. A pause left in the words is not «as said».
         if (!spoiled(message) && reads(message, paths)) return Reading(message)
         val plain = fluent(message)
         if (reads(plain, paths)) return Reading(plain)
+        if (plain != message && reads(message, paths)) return Reading(message)
         if (words(plain).size > MAX_WORDS) return Reading(plain)
         for (v in listOf(unstutter(plain), everyday(plain), everyday(unstutter(plain)))) {
             if (v != plain && reads(v, paths)) return Reading(v)
@@ -71,7 +73,7 @@ object Utterance {
     /** Said while looking for the word; none of them is a part of a request. */
     private val STALL = Regex(
         "(?<![а-яёa-z0-9])(?:как\\s+(?:там\\s+)?(?:его|ее|её|их|это)(?:\\s+(?:там|зовут|называется))?|(?:это\\s+)?(?:самое|само)|это\\s+самое|так\\s+сказать|как\\s+бы|в\\s+общем|" +
-            "короче(?:\\s+говоря)?|типа|значит|понимаешь|знаешь|ну\\s+это)(?![а-яёa-z0-9])",
+            "короче(?:\\s+говоря)?|типа|значит|ну\\s+это)(?![а-яёa-z0-9])",
         RegexOption.IGNORE_CASE,
     )
 
@@ -83,7 +85,7 @@ object Utterance {
     /** What may be repeated right after such a verb without being the text yet. */
     private val HEAD_WORD = setOf("мне", "себе", "в", "во", "на", "по", "сообщение", "смс", "что", "телеграм", "ватсап", "вотсап", "избранное", "через")
 
-    private val NUMBER = Regex("^(?:\\d+|ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|[а-я]+надцать|[а-я]*дцать|сорок|[а-я]+десят|девяносто|сто|двести|триста|[а-я]+ста|[а-я]+сот)$")
+    private val NUMBER = Regex("^(?:\\d+|ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|[а-я]+надцать|[а-я]*дцать|сорок|[а-я]+десят|девяносто|сто|двести|триста|четыреста|[а-я]+сот)$")
 
     private fun spoiled(message: String): Boolean {
         val w = words(message).map(::low)
@@ -192,7 +194,7 @@ object Utterance {
         "вруби(?:те)?|врубай|заведи-ка" to "включи", "выруби(?:те)?|вырубай|потуши|гаси" to "выключи", "брякни|маякни|дрынькни|звякни|набирай|звони" to "позвони",
         "глянь|чекни|зырь|покажь" to "покажи", "музон|музло|музычку|песенку" to "музыку", "телефончик|мобильник|мобилка|мобилу|тел" to "телефон",
         "инет" to "интернет", "вайфайчик" to "вайфай", "видосик|видос|видосики|видосы" to "видео", "погромчее|громчее" to "громче", "потишее" to "тише",
-        "ваще|вообще|вообще-то" to "", "уже|же|ка|давай-ка" to "", "запускай|открывай|отворяй" to "открой", "сообщеньки|сообщенья|сообщухи|сообщалки" to "сообщения",
+        "ваще|вообще|вообще-то" to "", "уже|же|ка|давай-ка|ну|вот" to "", "запускай|открывай|отворяй" to "открой", "сообщеньки|сообщенья|сообщухи|сообщалки" to "сообщения",
         "прочитай-ка|почитай|читани|зачти" to "прочитай", "батарейка|батарейке|батарейкой|батареечка" to "батарея", "нету" to "нет",
     ).map { (from, to) -> Regex("(?<![а-яёa-z0-9-])(?:$from)(?![а-яёa-z0-9-])", RegexOption.IGNORE_CASE) to to }
 
@@ -204,6 +206,9 @@ object Utterance {
         for ((from, to) in EVERYDAY) h = from.replace(h, to)
         return words(listOf(h, all.drop(edge).joinToString(" ")).joinToString(" ")).joinToString(" ")
     }
+
+    /** «найди мне приложение госуслуги и открой»: opening it, in two steps. */
+    private val FOUND_APP = Regex("^(?:найди|поищи)\\s+(?:мне\\s+)?(?:приложение|программу)\\s+(.+?)\\s+и\\s+(?:открой|запусти|включи)(?:\\s+(?:его|ее|её))?$", RegexOption.IGNORE_CASE)
 
     // ---- the verb said last ---------------------------------------------------------------------------------------------
 
@@ -249,8 +254,8 @@ object Utterance {
         if (a.isEmpty() || b.isEmpty() || b.size > 7 || b.any { low(it) in setOf("не", "надо", "нужно", "нет") }) return null
         val end = b.joinToString(" ")
         if (low(b.first()) in ORDER) return end.takeIf { reads(it, paths) }
-        if (low(a.first()) !in ORDER && a.none { low(it) in ORDER }) return null
         val first = kind(a.joinToString(" "))
+        if (first == null && a.none { low(it) in ORDER }) return null
         val cuts = LinkedHashSet<Int>()
         // «на семь … на восемь»: from the same preposition; else as many words as were said instead.
         if (low(b.first()) in AT) a.indexOfLast { low(it) == low(b.first()) }.takeIf { it > 0 }?.let { cuts += it }
@@ -294,6 +299,7 @@ object Utterance {
     )
 
     private val NOT_BEFORE = Regex("^(?:[а-я]+(?:ит|ет|ят|ут|ют|ат)(?:ся)?)$")
+    private const val VERB_CHARS = 4
     private val STATE = setOf("болит", "болят", "мешает", "мешают", "хватает", "гудит", "звенит", "нет", "привет", "свет", "интернет", "раздражает", "надоедает", "бесит", "бесят")
 
     /** Whether [side] (lower case) is only what people say beside a request. [after]: it stands after it. */
@@ -304,7 +310,7 @@ object Utterance {
         val rest = words(COMPLAINT.replace(text, " "))
         if (after) return rest.isEmpty() || AFTER.matches(rest.joinToString(" "))
         if (rest.any { it in OTHERS || it in ORDER || it == "не" || it == "нет" || it == "нельзя" }) return false
-        if (rest.any { NOT_BEFORE.matches(it) && it !in STATE }) return false
+        if (rest.any { it.length >= VERB_CHARS && NOT_BEFORE.matches(it) && it !in STATE }) return false
         // «скажи, что …», a place or a time in front belongs to the request («в семь …», «на кухне …»).
         if (rest.lastOrNull() in AT || rest.any { NUMBER.matches(it) }) return false
         return rest.none { Spoken.past(it) && it !in setOf("устал", "устала", "надоел", "надоела", "надоело", "забыл", "забыла", "стало", "села", "сел") }
@@ -321,7 +327,9 @@ object Utterance {
         // Two orders: two requests, or somebody's words with one inside.
         if (starts.isEmpty() || low.count { it in ORDER } > 2) return null
         for (i in starts) {
-            if (!aside(low.take(i), after = false)) continue
+            // «скажи, милая, сколько времени»: the asking word belongs to the question.
+            val asks = QUESTION.containsMatchIn(low.drop(i).joinToString(" "))
+            if (!aside(low.take(i).filterNot { asks && it in setOf("скажи", "подскажи") }, after = false)) continue
             if (i > 0 && low[i - 1] == "не") continue
             val writes = TEXT_VERB.matches(low[i])
             for (end in all.size downTo i + 1) {
@@ -332,7 +340,8 @@ object Utterance {
                 val inner = all.subList(i, end).joinToString(" ")
                 if (inner.contains(Regex("(?i)(?<![а-я])не(?![а-я])")) && !writes) continue
                 val whole = pronoun(inner, all.take(i)) ?: inner
-                if (!reads(whole, paths)) continue
+                // A sure reading, or one to ask about («Открыть «Музыка»?»): the caller asks it as ever.
+                if (!reads(whole, paths) && FuzzyIntent.understand(whole) == null) continue
                 val q = QuickIntent.parse(whole)
                 return Reading(whole, ask = q is QuickIntent.Alarm)
             }

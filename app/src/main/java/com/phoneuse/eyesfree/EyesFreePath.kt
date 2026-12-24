@@ -54,7 +54,8 @@ internal class EyesFreePath(
             // needs the internet and the map's server).
             EyesFreeCommand.Where -> look { _, r ->
                 val place = PLACE.containsMatchIn(message.lowercase())
-                done(ScreenDescriber.whereText(r) + if (place) " " + tr("I cannot tell your address without the neural network: open the maps for that.", "신경망 없이는 주소를 알 수 없어요. 지도를 열어 보세요.") else "")
+                val app = if ("адрес" in message.lowercase()) "" else ScreenDescriber.whereText(r)
+                done(app + if (place) " " + tr("I cannot tell your address without the neural network: open the maps for that.", "신경망 없이는 주소를 알 수 없어요. 지도를 열어 보세요.") else "")
             }
             EyesFreeCommand.ReadAll -> read(restart = true)
             is EyesFreeCommand.ReadMore -> read(restart = false)

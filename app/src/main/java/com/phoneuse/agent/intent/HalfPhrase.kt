@@ -91,7 +91,7 @@ object HalfPhrase {
         val last = w.last()
         // K93: «напомни сделать уроки» (when?), «напиши маме» (what?).
         if (com.phoneuse.agent.QuickParser.remindWhen(Spoken.core(raw))) return Cut(raw, tail(w, 4), tr("when should I remind you?", "언제 알려 드릴까요?"))
-        if (com.phoneuse.agent.QuickParser.messageTo(raw)) return Cut(raw, w.joinToString(" "), Verb.WRITE.question())
+        if (com.phoneuse.agent.QuickParser.messageTo(raw) && com.phoneuse.agent.QuickParser.message(raw) == null) return Cut(raw, w.joinToString(" "), Verb.WRITE.question())
         if (w.size == 2 && verbOf(w[0]) in setOf(Verb.WRITE, Verb.SEND) && w[1] in setOf("сообщение", "смс", "письмо")) return Cut(raw, w.joinToString(" "), tr("to whom, and what?", "누구에게, 뭐라고 할까요?"))
         clockless(w)?.let { return Cut(raw, w.joinToString(" ").takeLast(60), it) }
         if (w.size >= 2 && last in DANGLING) return Cut(raw, tail(w, 1), tr("please say the rest.", "나머지를 말해 주세요."))
