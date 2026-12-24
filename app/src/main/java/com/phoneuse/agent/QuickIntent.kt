@@ -1124,6 +1124,13 @@ internal object QuickParser {
     private val PICK_UP = re("^(?:возьми|бери|сними|подними)\\s+(?:трубку|телефон)$|^(?:ответь|ответить)\\s+на\\s+(?:этот\\s+)?(?:звонок|вызов)$|^прими\\s+(?:звонок|вызов)$|^answer\\s+(?:the\\s+)?(?:call|phone)$")
     private val HANG_UP = re("^(?:положи|повесь|брось)\\s+(?:трубку|телефон)$|^(?:сбрось|заверши|закончи|прерви|отклони|отбей|скинь)\\s+(?:этот\\s+)?(?:звонок|вызов|разговор)$|^не\\s+бери\\s+трубку$|^hang\\s+up$")
 
+    private val PICK_UP_CLAUSE = re("^(?:(?:и|а|ну|потом|пожалуйста|please)\\s+)*(?:(?:возьми|бери|сними|подними)(?:те)?\\s+(?:трубку|телефон)|(?:ответь|ответьте|ответить)\\s+на\\s+(?:этот\\s+)?(?:звонок|вызов)|прими(?:те)?\\s+(?:звонок|вызов)|answer\\s+(?:the\\s+)?(?:call|phone))(?:\\s+(?:пожалуйста|please|сейчас|быстро|скорее))*$")
+
+    /** GOLOS K94: whether [said], the user's own words, ask to take the call; «не бери трубку» and «кто звонит» do not. */
+    fun asksToAnswer(said: String): Boolean =
+        parse(com.phoneuse.agent.intent.Utterance.resolve(said).phrase) == QuickIntent.PhoneCall(answer = true) ||
+            said.lowercase().replace('ё', 'е').split(Regex("[,.;!\\n]+|\\s+и\\s+")).any { PICK_UP_CLAUSE.matches(it.trim()) }
+
     fun handset(t: String): QuickIntent? = when {
         PICK_UP.matches(t) -> QuickIntent.PhoneCall(answer = true)
         HANG_UP.matches(t) -> QuickIntent.PhoneCall(answer = false)

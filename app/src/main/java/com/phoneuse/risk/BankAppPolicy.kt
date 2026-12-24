@@ -72,7 +72,12 @@ object BankAppPolicy {
         "revolut", "paypal", "binance", "coinbase", "metamask", "сбербанк", "сбер", "sberbank", "тинькофф", "tinkoff",
         "втб", "vtb", "юmoney", "yoomoney", "bbva", "santander", "caixabank", "bulbank", "райффайзен", "raiffeisen",
         "газпромбанк", "gazprombank",
+        // K94: banks' and payment apps' names that say neither «банк» nor "pay".
+        "сбол", "халва", "halva", "дск", "псб", "мкб", "рсхб", "qiwi", "юникредит", "unicredit", "юмани", "эрип", "oplati", "оплати",
     )
+
+    /** K94: how a package segment of a bank begins when it says neither "bank" nor "pay" («ru.tinkoff», «ru.sovcomcard.halva»). */
+    private val PACKAGE_STARTS = listOf("tinkoff", "sovcom", "halva", "raiffeisen", "unicredit", "vtb", "qiwi", "dskdirect", "sberbank", "yoomoney", "bulbank")
 
     /** "pay" at the start or end of a word, except where it is part of another word. */
     private val NOT_PAY = setOf("display", "displays", "replay", "replays", "autoplay", "payload", "payloads")
@@ -99,7 +104,7 @@ object BankAppPolicy {
     fun looksLikeBank(packageName: String?, label: String?): Boolean {
         val segments = packageName?.lowercase()?.split('.', '_', '-').orEmpty()
         val labelWords = if (label == null) emptyList() else words(label)
-        return (segments + labelWords).any { bankWord(it) }
+        return (segments + labelWords).any { bankWord(it) } || segments.any { s -> PACKAGE_STARTS.any(s::startsWith) }
     }
 
     private fun bankWord(word: String): Boolean {
