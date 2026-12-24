@@ -7,12 +7,13 @@ import com.phoneuse.screen.UiNode
 /**
  * GOLOS K89 (audit finding S7): a message about to go out with a tap on an app's own send button, as its card and the
  * voice tell it: who gets it and the whole text, not «tap: Отправить». [who]: the open chat's title, or null when the
- * screen shows none; [text]: what the message field holds, or null (a photo, a voice message).
+ * screen shows none; [text]: what the message field holds, or null (a photo, a voice message); [kind] (K96): «группа» or
+ * «канал» when the chat is not one person's.
  */
-data class ScreenSend(val who: String?, val app: String, val text: String?) {
+data class ScreenSend(val who: String?, val app: String, val text: String?, val kind: String? = null) {
     /** The card's summary; ui/chat/ConfirmCopy reads it back ([parse]). */
     fun summary(): String = "$MARK" + tr("Send → ", "보내기 → ") +
-        (who ?: tr("the recipient is not visible on the screen", "받는 사람이 화면에 보이지 않아요")) + "\n$app\n" +
+        (who ?: tr("the recipient is not visible on the screen", "받는 사람이 화면에 보이지 않아요")) + kind?.let { " ($it)" }.orEmpty() + "\n$app\n" +
         (text ?: tr("no text: an attachment or a voice message", "글 없음: 첨부 파일이나 음성 메시지"))
 
     companion object {
@@ -62,7 +63,7 @@ data class ScreenSend(val who: String?, val app: String, val text: String?) {
                 """(?:(?:в|at|today|yesterday|сегодня|вчера)\s+)*(?:at\s+)?\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?|сегодня|вчера|today|yesterday|недавно""",
         )
 
-        private fun status(part: String): Boolean = STATUS.matches(part.lowercase().replace('ё', 'е').replace('\u00A0', ' ').trim())
+        internal fun status(part: String): Boolean = STATUS.matches(part.lowercase().replace('ё', 'е').replace('\u00A0', ' ').trim())
 
         /**
          * K94: what tells a page of a browser from another one: its address and the words at its top (a web messenger's open
@@ -79,6 +80,9 @@ data class ScreenSend(val who: String?, val app: String, val text: String?) {
 
         private const val PAGE_HEAD = 0.25
 
+        /** K96: a toolbar button's own name, never a chat's. */
+        internal fun notATitle(text: String): Boolean = MessengerGuard.norm(text) in NOT_A_TITLE
+
         private val TITLE_IDS = listOf("title", "name", "conversation_contact", "header")
         private val NOT_A_TITLE = setOf(
             "назад", "back", "navigate up", "перейти вверх", "поиск", "search", "меню", "menu", "ещё", "еще", "more options",
@@ -89,6 +93,20 @@ data class ScreenSend(val who: String?, val app: String, val text: String?) {
         fun draft(screen: CompressedScreen): String? = screen.elements.values
             .filter { n -> n.editable && !n.password && !n.text.isNullOrBlank() && n.text != n.hint && !SecretField.names(n, screen) }
             .maxByOrNull { it.bounds.bottom }?.text?.trim()
+
+        /** K96: whether the lowest message of the chat on [screen] shows [text]; times and statuses under it aside. */
+        fun last(text: String, screen: CompressedScreen): Boolean {
+            val want = MessengerGuard.norm(text).ifEmpty { return false }
+            val field = MessengerGuard.composer(screen)?.let { screen.elements[it] } ?: return false
+            val low = screen.elements.entries.filter { (i, n) ->
+                val label = screen.fullLabels[i].orEmpty()
+                !n.editable && n.bounds.bottom <= field.bounds.top && n.bounds.top > screen.displayHeight * FixedSend.HEADER_FRACTION &&
+                    label.any(Char::isLetterOrDigit) && !status(label) && !SENT_MARK.matches(MessengerGuard.norm(label))
+            }.maxByOrNull { it.value.bounds.bottom } ?: return false
+            return " $want " in " ${MessengerGuard.norm(screen.fullLabels[low.key].orEmpty())} "
+        }
+
+        private val SENT_MARK = Regex("отправлено|доставлено|прочитано|sent|delivered|read|seen")
 
         /** How many elements of [screen], text fields aside, show [text] (whole words, case and punctuation aside). */
         fun shown(text: String, screen: CompressedScreen): Int {

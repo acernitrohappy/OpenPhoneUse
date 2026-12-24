@@ -70,6 +70,20 @@ object MessengerGuard {
             }
         }
 
+        /**
+         * K96: whether [title], an open chat's or a row's own title, is the recipient's: the whole of it, without a status
+         * («Мама, был(а) недавно»). «Мама, папа, я» is a group's name, not «Мама».
+         */
+        fun matchesTitle(title: String?): Boolean {
+            if (title.isNullOrBlank()) return false
+            if (self) return matches(title)
+            val whole = norm(title)
+            val key = ScreenSend.titleKey(title).orEmpty()
+            if (names.any { it == whole || it == key }) return true
+            if (exact || !matches(title)) return false
+            return title.split(',').drop(1).all { ScreenSend.status(it) }
+        }
+
         companion object {
             /** K93: the chat with exactly this title ([name], a contact's): «Мама» is not «Мама Оля», nor a bot or a channel of that name. */
             fun exact(app: App, name: String) = Task(app, name, listOf(norm(name)), exact = true)
@@ -170,9 +184,43 @@ object MessengerGuard {
     fun chatOpen(task: Task, screen: CompressedScreen?): Boolean {
         if (screen == null || !task.app.owns(screen.packageName)) return false
         val header = screen.elements.filter { (_, n) -> !n.editable && FixedSend.isHeader(n.bounds.bottom, n.viewId, screen.displayHeight) }
-        val titled = header.any { (i, n) -> (listOfNotNull(labelOf(screen, i), n.text, n.contentDescription) + title(n)).any(task::matches) }
+        val head = ChatHead.of(screen)
+        // K96: a person's chat is known by its whole title, and a group or a channel is nobody's.
+        val titled = when {
+            task.self -> header.any { (i, n) -> (listOfNotNull(labelOf(screen, i), n.text, n.contentDescription) + title(n)).any(task::matches) }
+            head.kind != ChatHead.Kind.PERSON -> false
+            task.exact && head.title != null -> task.matchesTitle(head.title)
+            else -> header.any { (i, n) -> (listOfNotNull(labelOf(screen, i), n.text, n.contentDescription) + title(n)).any(task::matchesTitle) }
+        }
         if ((task.self || task.exact) && header.any { (i, n) -> foreignRow(screen, i, n) || listOfNotNull(n.text, n.contentDescription).any(::foreignMark) }) return false
         return titled && composer(screen) != null
+    }
+
+    /**
+     * K96: why the chat on [screen] is not [task]'s, for the user, or null when no other chat is open there: «Мама» may be a
+     * group, or the row led to «Мама, папа, я».
+     */
+    fun otherChat(task: Task, screen: CompressedScreen): String? {
+        if (!task.app.owns(screen.packageName) || composer(screen) == null || chatOpen(task, screen)) return null
+        val head = ChatHead.of(screen)
+        val title = head.title ?: return null
+        return notAPerson(title, head.kind) ?: tr(
+            "The chat that opened is «$title», not «${task.shown}». Nothing was sent.",
+            "열린 채팅은 «$title»이고 «${task.shown}»이(가) 아니에요. 아무것도 보내지 않았어요.",
+        )
+    }
+
+    /** K96: the same from the search's results: only a group or a channel goes by that name. */
+    fun otherRow(task: Task, screen: CompressedScreen): String? = screen.elements.entries.firstNotNullOfOrNull { (i, n) ->
+        if (n.editable || (listOfNotNull(labelOf(screen, i), n.text, n.contentDescription) + title(n)).none(task::matches)) return@firstNotNullOfOrNull null
+        val kind = ChatHead(null, lines(n) + labelOf(screen, i)?.split(PARTS).orEmpty().drop(1)).kind
+        notAPerson(task.shown, if (foreignRow(screen, i, n)) kind else ChatHead.Kind.PERSON)
+    }
+
+    private fun notAPerson(title: String, kind: ChatHead.Kind): String? = when (kind) {
+        ChatHead.Kind.GROUP -> tr("«$title» is a group, not a person. Nothing was sent.", "«$title»은(는) 사람이 아니라 그룹이에요. 아무것도 보내지 않았어요.")
+        ChatHead.Kind.CHANNEL -> tr("«$title» is a channel, not a person. Nothing was sent.", "«$title»은(는) 사람이 아니라 채널이에요. 아무것도 보내지 않았어요.")
+        ChatHead.Kind.PERSON -> null
     }
 
     /** The message field: an editable element that is not a search box. */
@@ -180,9 +228,43 @@ object MessengerGuard {
         n.editable && !isSearch(screen, i, n)
     }?.key
 
+    /**
+     * K96: what stands in the message field, or null: a draft. The field's own name shown as its text («Сообщение») is
+     * none.
+     */
+    fun draft(screen: CompressedScreen): String? = composer(screen)?.let { screen.elements[it] }?.let { n ->
+        n.text?.trim()?.takeIf { it.isNotEmpty() && it != n.hint?.trim() && norm(it) !in FIELD_NAMES }
+    }
+
+    private val FIELD_NAMES = setOf(
+        "сообщение", "введите сообщение", "напишите сообщение", "написать сообщение", "message", "type a message", "write a message", "повідомлення", "съобщение",
+        "메시지", "메시지 입력",
+    )
+
+    /** K96: a field for a message, whatever else is on the screen: a search is never typed there. */
+    fun messageField(screen: CompressedScreen, i: Int, n: UiNode): Boolean = n.editable && !isSearch(screen, i, n) &&
+        (listOfNotNull(n.hint, n.contentDescription, n.text).any { norm(it) in FIELD_NAMES } || n.viewId?.substringAfterLast('/') == "entry" || n.bounds.top > screen.displayHeight / 3)
+
+    /**
+     * K96: WhatsApp's own «Чаты» when another of its tabs («Звонки», «Обновления») is in front: a search there is not a
+     * search for a chat. Null: it is in front already, or there are no tabs.
+     */
+    fun chatsTab(screen: CompressedScreen): Int? {
+        if (!App.WHATSAPP.owns(screen.packageName) || insideChat(screen)) return null
+        val tab = screen.elements.entries.firstOrNull { (i, n) ->
+            !n.editable && n.clickable && (n.bounds.top > screen.displayHeight * 4 / 5 || n.bounds.bottom < screen.displayHeight / 4) &&
+                listOfNotNull(labelOf(screen, i), n.text, n.contentDescription).any { norm(it.split(PARTS, limit = 2).first()) in CHATS }
+        } ?: return null
+        val others = screen.elements.values.any { it.selected && it.bounds.top / 100 == tab.value.bounds.top / 100 && it !== tab.value }
+        return tab.key.takeIf { !tab.value.selected && others }
+    }
+
+    private val CHATS = setOf("чаты", "chats", "чати", "чатове", "채팅")
+
     /** The search box (editable, named or hinted as search), or null. */
     fun searchField(screen: CompressedScreen): Int? = screen.elements.entries.firstOrNull { (i, n) -> n.editable && isSearch(screen, i, n) }?.key
-        ?: screen.elements.entries.singleOrNull { it.value.editable }?.key
+        // K96: never a message field («Сообщение»): another chat's draft would be typed over.
+        ?: screen.elements.entries.singleOrNull { it.value.editable }?.takeIf { (i, n) -> !messageField(screen, i, n) }?.key
 
     /** Telegram reopened inside a chat, a group or its topics (a back arrow or a message field): not the chat list. */
     fun insideChat(screen: CompressedScreen): Boolean = composer(screen) != null || screen.elements.entries.any { (i, n) ->
@@ -191,13 +273,17 @@ object MessengerGuard {
 
     /** The search button of the chat list, or null. */
     fun searchButton(screen: CompressedScreen): Int? = screen.elements.entries.firstOrNull { (i, n) ->
-        !n.editable && listOfNotNull(labelOf(screen, i), n.contentDescription).any { norm(it) in SEARCH }
+        !n.editable && (listOfNotNull(labelOf(screen, i), n.contentDescription).any { norm(it) in SEARCH } ||
+            // K96: WhatsApp's bar «Спросите Meta AI или ищите».
+            App.WHATSAPP.owns(screen.packageName) && n.viewId?.substringAfterLast('/') in WHATSAPP_SEARCH)
     }?.key
         // Newer Telegram: a «Поиск чатов» / «Search chats» bar at the top instead of an icon (field check, 07.12).
         ?: screen.elements.entries.firstOrNull { (i, n) ->
             n.bounds.bottom < screen.displayHeight / 4 &&
                 listOfNotNull(labelOf(screen, i), n.contentDescription, n.hint, n.text).any(::searchLabel)
         }?.key
+
+    private val WHATSAPP_SEARCH = setOf("menuitem_search", "my_search_bar", "search_bar")
 
     /** «Поиск», «Поиск чатов», «Search chats»: a short label that starts with a search word. */
     fun searchLabel(label: String): Boolean {
@@ -229,6 +315,8 @@ object MessengerGuard {
         if (n.editable) return false
         val names = listOfNotNull(labelOf(screen, index), n.text, n.contentDescription) + title(n)
         if (names.none(task::matches)) return false
+        // K96: a row that shows its title apart from the rest is known by the whole of it: «Мама, папа, я» is not «Мама».
+        if (task.exact && n.text.isNullOrBlank()) lines(n).takeIf { it.isNotEmpty() }?.let { own -> if (own.none(task::matchesTitle)) return false }
         foreignFrom(screen)?.let { if (n.bounds.top >= it) return false }
         if ((task.self || task.exact) && foreignRow(screen, index, n)) return false
         return true
@@ -236,7 +324,8 @@ object MessengerGuard {
 
     /** K93: how many separate rows of [screen] are the recipient's (a row and the texts inside it are one). */
     fun rows(task: Task, screen: CompressedScreen): Int = screen.elements.entries.filter { (i, _) -> isRecipient(task, screen, i) }
-        .map { it.value.bounds.top / (screen.displayHeight / 40).coerceAtLeast(1) }.distinct().size
+        .map { it.value.bounds }.sortedBy { it.top }
+        .fold(ArrayList<com.phoneuse.screen.Bounds>()) { rows, b -> rows.also { if (it.none { r -> b.centerY in r.top until r.bottom }) it += b } }.size
 
     /** K84: an element on [screen] that goes by the recipient's name but is not the recipient's row ([isRecipient]). */
     fun lookalike(task: Task, screen: CompressedScreen): Boolean = lookalikes(task, screen) > 0
@@ -245,6 +334,9 @@ object MessengerGuard {
     fun lookalikes(task: Task, screen: CompressedScreen): Int = screen.elements.entries.count { (i, n) ->
         !n.editable && (listOfNotNull(labelOf(screen, i), n.text, n.contentDescription) + title(n)).any(task::matches) && !isRecipient(task, screen, i)
     }
+
+    /** K96: every text inside [n]. */
+    private fun lines(n: UiNode): List<String> = n.children.filter { it.visibleToUser }.flatMap { c -> listOfNotNull(c.text?.trim()?.takeIf { it.isNotEmpty() }) + lines(c) }
 
     /** The first line of text inside [n] (its children, depth first): a row's title when the row itself has none. */
     private fun title(n: UiNode): List<String> {
@@ -315,7 +407,7 @@ object MessengerGuard {
     private fun isSearch(screen: CompressedScreen, i: Int, n: UiNode): Boolean =
         listOfNotNull(n.hint, n.contentDescription, n.viewId?.substringAfterLast('/'), screen.fullLabels[i]).any { l ->
             val s = norm(l)
-            SEARCH.any { it in s }
+            SEARCH.any { it in s } || "ищите" in s
         }
 
     // ---- the watch over a run --------------------------------------------------------------------------------------
@@ -366,6 +458,8 @@ object MessengerGuard {
                     // A label to look for (batch): for Saved Messages never while a bot or a global result goes by it too.
                     index == null && task.matches(label) -> if (task.self && lookalike(task, screen)) return violation(label) else progress = true
                     label != null && (norm(label) in NAV || searchLabel(label)) -> Unit
+                    // K96: WhatsApp's search bar and its «Чаты» lead to the chats, never into one.
+                    index != null && task.app == App.WHATSAPP && (index == chatsTab(screen) || index == searchButton(screen)) -> Unit
                     else -> return violation(label)
                 }
             }

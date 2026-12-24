@@ -2,6 +2,7 @@ package com.phoneuse.agent.skills
 
 import com.phoneuse.agent.AgentEvent
 import com.phoneuse.agent.AppInfo
+import com.phoneuse.agent.ChatList
 import com.phoneuse.agent.MessengerGuard
 import com.phoneuse.agent.QuickApps
 import com.phoneuse.agent.QuickIntent
@@ -104,6 +105,9 @@ internal class SkillEngine(
     private val behind = ArrayList<Behind>()
     private var started = false
 
+    /** K96: the skill looks for a chat: its messenger is brought to the list of chats first. */
+    private var chats = false
+
     /** K90: the screen the last touch was made on. */
     private var touchedOn: CompressedScreen? = null
 
@@ -123,6 +127,7 @@ internal class SkillEngine(
         touched = null
         touchedLabel = null
         typedOn = null
+        chats = skill.id in CHAT_SEARCHES
         val total = skill.steps.size
         val sendsBefore = executor.sendsConfirmed
         // The app a step opened is a parameter of the steps after it ({app_package}).
@@ -226,6 +231,10 @@ internal class SkillEngine(
             look()
         }
         if (screen?.packageName != app.packageName) throw Stop(Why.EXPECT, tr("«${app.label}» did not open", "«${app.label}»이(가) 열리지 않았어요"))
+        if (chats) {
+            screen = ChatList.reach(app, screen!!, lookWaitMs) { n, a, s, on -> tool(n, a, s, on) }
+                ?: throw Stop(Why.EXPECT, tr("could not get to the list of chats", "채팅 목록으로 가지 못했어요"))
+        }
         return app
     }
 
@@ -363,7 +372,9 @@ internal class SkillEngine(
 
     /** A search field among [field]'s matches on [s]: one that reads as a search, or the one the search button focused. */
     private fun searchField(s: CompressedScreen, field: Selector): Int? =
-        SkillMatch.candidates(s, field).firstOrNull { i -> s.elements[i]?.let { n -> SkillMatch.searchy(s, i, n) || n.focused } == true }
+        SkillMatch.candidates(s, field).firstOrNull { i ->
+            s.elements[i]?.let { n -> SkillMatch.searchy(s, i, n) || (n.focused || chats) && !(chats && MessengerGuard.messageField(s, i, n)) } == true
+        }
 
     /**
      * K67: the typed query started without Enter: its own suggestion row (the query itself), else the search button by
@@ -526,6 +537,9 @@ internal class SkillEngine(
     }
 
     companion object {
+        /** K96: the built-in paths to a chat by the messenger's search. */
+        private val CHAT_SEARCHES = setOf(SkillBook.Builtin.WHATSAPP_CHAT, SkillBook.Builtin.TELEGRAM_SELF)
+
         /** Extra looks for an element (or an app, or an expected screen) that is not there yet. */
         const val LOOKS = 2
 

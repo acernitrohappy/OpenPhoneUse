@@ -150,7 +150,8 @@ class SkillBook(private val store: SkillStore? = null) {
                     ),
                     optional = true,
                 ),
-                SkillStep.Type(Selector(role = Selector.Role.FIELD), "{name}"),
+                // K96: in the search field only, never in the message field of a chat WhatsApp opened on.
+                SkillStep.Type(Selector(role = Selector.Role.FIELD), "{name}", search = true),
                 SkillStep.Tap(
                     Selector(any = listOf("{name}", "{name2}", "{name3}"), role = Selector.Role.ROW),
                     expect = Expect(app = listOf("com.whatsapp"), has = Selector(any = COMPOSER, id = listOf("entry"), role = Selector.Role.FIELD), opened = true, titled = true),
@@ -168,7 +169,7 @@ class SkillBook(private val store: SkillStore? = null) {
             listOf(
                 SkillStep.OpenApp("Telegram"),
                 SkillStep.Tap(Selector(desc = SEARCH_NAMES, any = SEARCH_NAMES + listOf("Поиск чатов", "Search chats"), role = Selector.Role.BUTTON)),
-                SkillStep.Type(Selector(role = Selector.Role.FIELD), "{self}"),
+                SkillStep.Type(Selector(role = Selector.Role.FIELD), "{self}", search = true),
                 SkillStep.Tap(
                     Selector(any = MessengerGuard.SELF_TITLES, role = Selector.Role.ROW),
                     expect = Expect(has = Selector(any = COMPOSER, role = Selector.Role.FIELD)),

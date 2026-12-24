@@ -413,6 +413,8 @@ class ChatViewModel(
         scope.launch {
             repo.delete(id)
             com.phoneuse.agent.LastAnswer.clear() // K95: «повтори» never reads a deleted chat
+            com.phoneuse.agent.WhomAsk.clear()
+            com.phoneuse.agent.OwnText.clear()
             onDeleted(setOf(id))
         }
     }
@@ -427,6 +429,8 @@ class ChatViewModel(
             val ids = repo.conversations().first().map { it.id }
             for (id in ids) repo.delete(id)
             com.phoneuse.agent.LastAnswer.clear()
+            com.phoneuse.agent.WhomAsk.clear()
+            com.phoneuse.agent.OwnText.clear()
             if (ids.isNotEmpty()) onDeleted(ids.toSet())
         }
     }

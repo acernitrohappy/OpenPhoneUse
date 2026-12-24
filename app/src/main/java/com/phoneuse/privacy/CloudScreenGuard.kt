@@ -106,7 +106,7 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
         /** SMS apps, galleries, mail apps and the system UI (the notification shade, quick settings, the lock screen). */
         private val CLOSED_PACKAGES = setOf(
             "com.android.systemui",
-            "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging",
+            "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging", "com.textra",
             "com.sec.android.gallery3d", "com.google.android.apps.photos", "com.android.gallery3d", "com.miui.gallery",
             "com.google.android.gm", "com.microsoft.office.outlook", "com.samsung.android.email.provider",
             "com.yahoo.mobile.client.android.mail", "ch.protonmail.android", "com.yandex.mail", "ru.mail.mailapp",
@@ -120,7 +120,7 @@ class CloudScreenGuard(private val cloud: CloudModel, private val gate: UserGate
         /** K80: text messages (one-time codes come by SMS) and the system UI (the shade, the lock screen). */
         private val NEVER_COMPUTER_PACKAGES = setOf(
             "com.android.systemui",
-            "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging",
+            "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms", "com.android.messaging", "com.textra",
             // Password managers and authenticators.
             "com.x8bit.bitwarden", "com.agilebits.onepassword", "com.lastpass.lpandroid", "com.dashlane", "proton.android.pass",
             "keepass2android.keepass2android", "com.kunzisoft.keepass.free", "com.kunzisoft.keepass.libre",

@@ -36,6 +36,8 @@ object FullWipe {
                 tr("Chats", "대화") to {
                     ReadAloud.stop()
                     com.phoneuse.agent.LastAnswer.clear() // K93: «повтори» forgets too
+                    com.phoneuse.agent.WhomAsk.clear() // K96
+                    com.phoneuse.agent.OwnText.clear()
                     for (c in AppGraph.chats.conversations().first()) AppGraph.chats.delete(c.id)
                 },
                 tr("Notification history", "알림 기록") to { NotificationStore.get(app).clear() },

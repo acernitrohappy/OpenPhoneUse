@@ -521,6 +521,28 @@ class AgentLoop(
             addOutput(InputItem.UserText(handoff), null)
         }
         if (quickCommands && images.isEmpty()) {
+            // K96: «Петров», «второй» to «Кому написать?»: the request it was asked for goes on, its text kept.
+            when (val a = WhomAsk.answer(message)) {
+                null -> Unit
+                WhomAsk.Answer.Cancelled -> {
+                    quick = true
+                    emit(AgentEvent.Finished(WhomAsk.NOT_DONE, false, TaskStatus.COMPLETED))
+                    return
+                }
+                is WhomAsk.Answer.Unclear -> {
+                    quick = true
+                    emit(AgentEvent.Finished(a.question, false, TaskStatus.COMPLETED))
+                    return
+                }
+                is WhomAsk.Answer.Chosen -> {
+                    val done = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { goOnWith(a.intent, a.person) }
+                    if (done != null) {
+                        quick = true
+                        emit(done)
+                        return
+                    }
+                }
+            }
             // K71: «да» / «нет» to the fuzzy layer's question just asked («Найти в YouTube «кофе»? Да или нет»).
             when (val a = com.phoneuse.agent.intent.FuzzyAsk.answer(message)) {
                 null -> Unit
