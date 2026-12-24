@@ -98,7 +98,7 @@ class K95QuestionTest {
         assertEquals(Pick.Option("Отправлять"), pick("отправлять", send))
         assertEquals(Pick.Option("Не отправлять"), pick("не отправляй", send))
         assertEquals(Pick.Option("Нет"), pick("не надо", listOf("Да", "Нет")))
-        assertEquals(Pick.Doubt, pick("да нет", listOf("Да", "Нет")))
+        assertEquals(Pick.Option("Нет"), pick("да нет", listOf("Да", "Нет"))) // as the confirmation reads it (K89)
         // A count is not a place.
         assertEquals(Pick.Option("2 часа"), pick("два часа", listOf("1 час", "2 часа")))
         assertEquals(Pick.Other, pick("два", listOf("Утром", "Вечером"), "Во сколько?"))

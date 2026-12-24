@@ -100,7 +100,8 @@ class AssistVoiceActivity : ComponentActivity() {
             }
             // No sheet to keep open here: say why and keep the words visible.
             if (result is SubmitResult.Blocked) {
-                com.phoneuse.app.Refusals.tell(applicationContext, if (result.reason == AssistSender.BUSY || result.reason == AssistSender.NO_SERVICE) "${result.reason}: $text" else result.reason, byVoice = true)
+                val own = result.reason == AssistSender.BUSY || result.reason == AssistSender.NO_SERVICE
+                com.phoneuse.app.Refusals.tell(applicationContext, if (own) "${result.reason}: $text" else result.reason, byVoice = true)
             }
         }
     }
