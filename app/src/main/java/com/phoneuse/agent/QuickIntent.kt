@@ -314,6 +314,8 @@ internal object QuickParser {
         // K93: the address and the fillers before the request; the end is cleaned only where no text can stand there.
         val raw = Spoken.lead(message)
         if (raw.isEmpty() || raw.length > MAX_SELF_CHARS) return null
+        // K97: «Лена, ну ответь на звонок»: said to somebody else in the room.
+        if (Spoken.toOther(raw) || Spoken.toOther(message)) return null
         // A correction mid-phrase («в семь… а, нет, в восемь»): the model decides which part counts.
         if ('…' in raw || "..." in raw) return null
         // K45: a note to oneself is a send with a fixed recipient; read before the sends the rules leave to the model.
@@ -322,14 +324,15 @@ internal object QuickParser {
         // the compound request is a quick command of its own; read before K54's compound path and the sends below.
         chain(raw)?.let { return it }
         if (raw.length > MAX_CHARS) return null
-        if (corrected(raw)) return QuickIntent.SayAgain
+        if (corrected(raw) || replyBack(raw)) return QuickIntent.SayAgain
         remind(raw)?.let { return it }
         message(raw)?.let { return it }
         val t = verbFirst(glued(strip(norm(Spoken.core(raw)))))
         if (t.isEmpty()) return null
         // «стоп» is a correction's word too: alone it only stops, before any model.
         stop(t)?.let { return it }
-        handset(t)?.let { return it }
+        // K97: «дорогая, положи телефон» is as likely said to somebody at home.
+        handset(t)?.let { return if (Spoken.dear(message)) null else it }
         replyLast(raw)?.let { return it }
         clearNotices(t)?.let { return it }
         // «заряжается или нет»: a question's end, not a refusal.
@@ -447,14 +450,24 @@ internal object QuickParser {
     }
 
     private val ASK_TIME = setOf("сколько", "который", "какое")
-    private val TIME_FILL = setOf("время", "времени", "час", "часах", "на", "сейчас", "там", "у", "нас", "меня", "тебя", "точное", "точно", "мне", "скажи", "подскажи")
+    private val TIME_FILL = setOf("уже", "это", "же", "время", "времени", "час", "часах", "на", "сейчас", "там", "у", "нас", "меня", "тебя", "точное", "точно", "мне", "скажи", "подскажи")
 
     fun date(t: String): QuickIntent? {
         DATE_IN.matchEntire(t)?.let { m ->
             return QuickIntent.DateIn(when (m.groupValues[1].ifEmpty { m.groupValues[2] }) { "завтра" -> 1; "послезавтра" -> 2; else -> -1 })
         }
-        return if (DATE.matches(t)) QuickIntent.Date else null
+        return if (DATE.matches(t) || dateWords(t)) QuickIntent.Date else null
     }
+
+    /** K97: «число нынче какое», «а день недели сегодня какой»: only the words of this question, in any order. */
+    private fun dateWords(t: String): Boolean {
+        val w = t.split(' ').filter { it.isNotEmpty() && it != "," }
+        return w.size in 2..7 && w.count { it in DATE_ASK } == 1 && w.count { it in DATE_WHAT } == 1 && w.all { it in DATE_ASK || it in DATE_WHAT || it in DATE_FILL }
+    }
+
+    private val DATE_ASK = setOf("какое", "какой", "какая")
+    private val DATE_WHAT = setOf("число", "день", "дата")
+    private val DATE_FILL = setOf("недели", "сегодня", "сейчас", "нынче", "у", "нас", "там", "а", "это", "уже", "же")
 
     // ---- K93: stop, help, the player, the phone's state ----------------------------------------------------------------
 
@@ -488,8 +501,8 @@ internal object QuickParser {
         "^(?:(?:продолжи|продолжай|возобнови)\\s+(?:(?:играть|слушать|проигрывать|воспроизведение)\\s*)?(?:$TRACK)?|сними\\s+с\\s+паузы|убери\\s+паузу|" +
             "(?:включи|играй)\\s+(?:$TRACK\\s+)?дальше|resume)$",
     )
-    private val NEXT_TRACK = re("^(?:переключи|пролистни|смени|листни)\\s+(?:эту\\s+|это\\s+)?$TRACK(?:\\s+(?:дальше|вперед))?$|^(?:(?:включи|давай|поставь)\\s+)?(?:следующ[а-я]*|другую|другое)\\s+$TRACK$|^next\\s+(?:song|track)$")
-    private val PREV_TRACK = re("^(?:(?:включи|давай|поставь|верни)\\s+)?(?:предыдущ[а-я]*|прошл[а-я]*)\\s+$TRACK$|^previous\\s+(?:song|track)$")
+    private val NEXT_TRACK = re("^(?:переключи|пролистни|смени|листни)\\s+(?:эту\\s+|это\\s+)?$TRACK(?:\\s+(?:дальше|вперед))?$|^(?:(?:включи|давай|поставь)\\s+)?(?:следующ[а-я]*|другую|другое)\\s+$TRACK$|^(?:(?:включи|давай|поставь)\\s+)?$TRACK\\s+следующ[а-я]*$|^next\\s+(?:song|track)$")
+    private val PREV_TRACK = re("^(?:(?:включи|давай|поставь|верни)\\s+)?(?:предыдущ[а-я]*|прошл[а-я]*)\\s+$TRACK$|^(?:переключи|пролистни|верни|листни)\\s+$TRACK\\s+назад$|^previous\\s+(?:song|track)$")
 
     fun media(t: String): QuickIntent? = when {
         PAUSE.matches(t) -> QuickIntent.Media("pause")
@@ -500,7 +513,7 @@ internal object QuickParser {
         else -> null
     }
 
-    private val NET = re("^(?:(?:есть|работает|подключен|пропал)(?:\\s+ли)?\\s+(?:у\\s+(?:меня|нас)\\s+|тут\\s+|сейчас\\s+)*(?:интернет|сеть|связь)(?:\\s+(?:тут|сейчас|или\\s+нет|у\\s+меня))?|(?:интернет|сеть)\\s+(?:есть|работает|подключен[а]?|пропал[а]?)|у\\s+меня\\s+есть\\s+интернет)$")
+    private val NET = re("^(?:(?:есть|работает|подключен|включен|пропал)(?:\\s+ли)?\\s+(?:у\\s+(?:меня|нас)\\s+|тут\\s+|сейчас\\s+)*(?:интернет|сеть|связь|вай-?фай)(?:\\s+(?:тут|сейчас|или\\s+нет|у\\s+меня))?|(?:интернет|сеть)\\s+(?:есть|работает|подключен[а]?|пропал[а]?)|у\\s+меня\\s+есть\\s+интернет)$")
     private val LOUD = re("^(?:какая|какой|сколько)\\s+(?:у\\s+меня\\s+)?(?:сейчас\\s+)?(?:громкость|уровень\\s+громкости)(?:\\s+(?:сейчас|стоит))?$")
 
     fun state(t: String): QuickIntent? = when {
@@ -598,11 +611,14 @@ internal object QuickParser {
             }
         }
         if (!order && times.none { it.startsWith("через") }) return null
-        val left = text.joinToString(" ").trim(',', ' ')
+        // K97: «напомни мне это как его в пять … полить цветы», «… ну чайник»: the search for the word is not the note.
+        val left = SEEKING.replace(text.joinToString(" ").trim(',', ' '), "")
             .replace(Regex("^(?:(?:о\\s+том\\s*,?\\s+)?что(?:бы)?|про|насчет|насчёт|об?)\\s+", RegexOption.IGNORE_CASE), "").trim()
         if (OTHER_TIME.containsMatchIn(left.lowercase().replace('ё', 'е'))) return null
         return Reminder(times, days, left, order)
     }
+
+    private val SEEKING = Regex("^(?:(?:(?:это\\s+)?как\\s+(?:его|ее|её|их)|это\\s+(?:самое|ну)|ну|вот|э+м*|м{2,}|короче|значит)[\\s,]+)+(?=\\S)", RegexOption.IGNORE_CASE)
 
     private fun dayOfWeek(w: String): java.time.DayOfWeek = java.time.DayOfWeek.of(
         1 + listOf("пон", "вто", "сре", "чет", "пят", "суб", "вос").indexOf(w.take(3)),
@@ -615,6 +631,10 @@ internal object QuickParser {
     /** «включи Аллу Пугачёву»: a singer by the first name; «ютуб мистер бист»: what to find there. */
     private val PLAY_NAME = re("^(?:включи|поставь|вруби)\\s+(?:мне\\s+)?([а-я]+)\\s+([а-я]+)$")
     private val YOUTUBE_THING = re("^(?:(?:в|на)\\s+)?(?:ютуб[а-я]{0,2}|youtube)\\s+(.+)$")
+
+    /** K97: «хочу послушать Высоцкого»: from YouTube, asked first. */
+    private val LISTEN = re("^(?:я\\s+)?(?:хочу|хочется|мне\\s+бы|хотел(?:а)?\\s+бы)\\s+(?:это\\s+)?(?:послушать|посмотреть)\\s+(.+)$")
+    private val NOT_LISTENED = setOf("в", "во", "на", "как", "что", "где", "кто", "когда", "куда", "сколько", "тебя", "вас", "его", "ее", "их", "это", "музыку", "радио", "телевизор", "погоду", "врача", "себя", "нас", "меня", "и", "или", "с", "у", "фото", "фотографии", "сообщения")
 
     /** What the user most likely wants, but did not order: asked first ([QuickIntent.Maybe]). */
     fun maybe(t: String): QuickIntent? {
@@ -629,6 +649,10 @@ internal object QuickParser {
         YOUTUBE_THING.matchEntire(t)?.let { m ->
             val what = m.groupValues[1].split(' ')
             if (!Spoken.told(what) && what.none { it == "не" || re("(?:ит|ет|ют|ят|ут|ится|ется)$").containsMatchIn(it) || IMPERATIVE.matches(it) }) return QuickIntent.Maybe("найди в ютубе ${m.groupValues[1]}")
+        }
+        LISTEN.matchEntire(t)?.let { m ->
+            val what = m.groupValues[1].replace(re("^(?:ну|это|вот|мне)\\s+"), "").split(' ')
+            if (what.size <= 4 && what.none { it in NOT_LISTENED || com.phoneuse.agent.skills.KinNames.family(it) || IMPERATIVE.matches(it) } && !Spoken.told(what)) return QuickIntent.Maybe("найди в ютубе ${what.joinToString(" ")} и включи")
         }
         NEED_APP.matchEntire(t)?.let { m -> if (m.groupValues[1] != "телефон" && AppNames.listed(m.groupValues[1])) return QuickIntent.Maybe("открой ${m.groupValues[1]}") }
         WEB_THING.matchEntire(t)?.takeIf { !re("$B(?:телефон|файл|замет|сообщени|чат|переписк|галере|контакт|календар)[а-я]*").containsMatchIn(t) }?.let { m -> return QuickIntent.Maybe("загугли ${m.groupValues[1]}") }
@@ -649,10 +673,10 @@ internal object QuickParser {
 
     private val VOL_PERCENT = re("^(?:сделай\\s+|поставь\\s+|установи\\s+)?(?:громкость|звук)\\s+(?:на\\s+)?(\\d{1,3})\\s*(?:%|процент[а-я]*)?(?:\\s+громкости)?$|^(?:set\\s+)?(?:the\\s+)?volume\\s+(?:to\\s+)?(\\d{1,3})\\s*(?:%|percent)?$")
     private val VOL_MAX = re("^(?:сделай\\s+|поставь\\s+)?(?:громкость|звук)\\s+на\\s+(?:максимум|полную|всю(?:\\s+катушку)?|максимальную|сто\\s+процентов)$|^(?:максимальная\\s+громкость|громче\\s+некуда|max(?:imum)?\\s+volume)$")
-    private val VOL_UP = re("^(?:(?:сделай|говори|еще)\\s+)?(?:(?:по)?громче(?:\\s+громче)?|прибавь|добавь\\s+(?:звук|звука|громкость|громкости)|прибавь\\s+(?:звук|громкость)|увеличь\\s+(?:звук|громкость)|(?:сделай\\s+)?(?:звук|громкость)\\s+(?:(?:по)?громче|выше|больше))$|^(?:turn\\s+it\\s+up|volume\\s+up|louder)$")
-    private val VOL_DOWN = re("^(?:(?:сделай|говори|еще)\\s+)?(?:(?:по)?тише(?:\\s+тише)?|убавь|убавь\\s+(?:звук|громкость)|уменьши\\s+(?:звук|громкость)|(?:сделай\\s+)?(?:звук|громкость)\\s+(?:(?:по)?тише|ниже|меньше))$|^(?:turn\\s+it\\s+down|volume\\s+down|quieter)$")
+    private val VOL_UP = re("^сделай\\s+(?:по)?громко$|^(?:прибавь|увеличь|добавь)\\s+(?:громкость\\s+)?музык[уи]$|^музыку\\s+(?:по)?громче$|^(?:(?:сделай|говори|еще)\\s+)?(?:(?:по)?громче(?:\\s+громче)?|прибавь|добавь\\s+(?:звук|звука|громкость|громкости)|прибавь\\s+(?:звук|громкость)|увеличь\\s+(?:звук|громкость)|(?:сделай\\s+)?(?:звук|громкость)\\s+(?:(?:по)?громче|выше|больше))$|^(?:turn\\s+it\\s+up|volume\\s+up|louder)$")
+    private val VOL_DOWN = re("^сделай\\s+тихо$|^(?:убавь|уменьши|приглуши)\\s+(?:громкость\\s+)?музык[уи]$|^(?:сделай\\s+)?музыку\\s+(?:по)?тише$|^(?:(?:сделай|говори|еще)\\s+)?(?:(?:по)?тише(?:\\s+тише)?|убавь|убавь\\s+(?:звук|громкость)|уменьши\\s+(?:звук|громкость)|(?:сделай\\s+)?(?:звук|громкость)\\s+(?:(?:по)?тише|ниже|меньше))$|^(?:turn\\s+it\\s+down|volume\\s+down|quieter)$")
     private val VOL_SILENT = re("^(?:(?:выключи|отключи)\\s+звук|без\\s+звука|(?:включи\\s+|поставь\\s+(?:телефон\\s+)?(?:(?:на|в)\\s+)?)?(?:беззвучный|бесшумный)(?:\\s+режим)?|(?:включи\\s+)?режим\\s+без\\s+звука|mute|silent\\s+mode)$")
-    private val VOL_VIBRATE = re("^(?:включи\\s+|поставь\\s+на\\s+)?(?:режим\\s+)?(?:вибрацию|вибрация|вибро|виброрежим)$|^vibrate(?:\\s+mode)?$")
+    private val VOL_VIBRATE = re("^(?:включи\\s+|поставь\\s+(?:на\\s+)?)?(?:режим\\s+)?(?:вибрацию|вибрация|вибрации|вибро|виброрежим)$|^vibrate(?:\\s+mode)?$")
     private val VOL_SOUND = re("^(?:включи\\s+звук(?:\\s+(?:обратно|снова|назад))?|верни\\s+звук(?:\\s+обратно)?|(?:выключи|отключи|убери)\\s+(?:беззвучный|бесшумный)(?:\\s+режим)?|unmute|sound\\s+on)$")
 
     fun volume(t: String): QuickIntent? {
@@ -915,7 +939,7 @@ internal object QuickParser {
             "(?:$MESSAGES)|(?:есть\\s+(?:ли\\s+)?)?(?:новые|непрочитанные)\\s+(?:сообщени[а-я]*|$SMS|письма)|" +
             "(?:прочитай\\s+|прочти\\s+)?что\\s+(?:там\\s+)?(?:мне\\s+)?(?:пишут|написали|прислали|нового|пришло)|сколько\\s+(?:у\\s+меня\\s+)?(?:непрочитанных|новых)(?:\\s+сообщений)?|кто\\s+(?:мне\\s+)?(?:написал|писал|пишет)|" +
             "any\\s+new\\s+messages|do\\s+i\\s+have\\s+(?:any\\s+)?new\\s+messages)" +
-            "(?:\\s+(?:в|во|из|на|по|in|on|from)\\s+(?:$WHATSAPP|$TELEGRAM|$MAIL|$SMS))?(?:\\s+(?:$WHATSAPP|$TELEGRAM|$MAIL|$SMS))?$",
+            "(?:\\s+мои)?(?:\\s+(?:в|во|из|на|по|in|on|from)\\s+(?:$WHATSAPP|$TELEGRAM|$MAIL|$SMS))?(?:\\s+(?:$WHATSAPP|$TELEGRAM|$MAIL|$SMS))?$",
     )
 
     fun read(t: String): QuickIntent? {
@@ -1014,7 +1038,7 @@ internal object QuickParser {
     private const val WA_WORD = "ватсап[а-я]*|вацап[а-я]*|вотсап[а-я]*|whatsapp"
     private const val TG_WORD = "телеграм[а-я]*|телег[аеиу]|telegram|тг"
     private const val SMS_WORD = "смс(?:ку|кой)?|смской|эсэмэс(?:ку)?|sms"
-    private val MSG_VERB = re("^(?:напиши|напишите|написать|отправь|отправьте|отправить|скинь|скиньте|пошли|пошлите|передай|передайте|сообщи|сообщите|черкни|набери\\s+сообщение|write|text|send)$E\\s*")
+    private val MSG_VERB = re("^(?:напиши|напишите|написать|отправь|отправьте|отправить|скинь|скиньте|пошли|пошлите|передай|передайте|сообщи|сообщите|черкни|кинь|киньте|скажи|скажите|набери\\s+сообщение|write|text|send)$E\\s*")
     private val MSG_THING = re("^(?:сообщение|сообщеньку|весточку|текст|message|a\\s+message)$E\\s*")
     private val MSG_APP = re("^(?:(?:в|во|по|через|на|in|on|via)\\s+)?(?:($WA_WORD)|($TG_WORD)|($SMS_WORD))$E\\s*")
     private val MSG_APP_LAST = re("\\s(?:в|во|по|через|на)\\s+(?:($WA_WORD)|($TG_WORD))$")
@@ -1048,34 +1072,48 @@ internal object QuickParser {
         val first = words.firstOrNull()?.takeIf { it.range.first == 0 }?.value ?: return null
         if (first in NOT_TO || SELF_WORDS.containsMatchIn(first)) return null
         val names = com.phoneuse.agent.skills.KinNames
-        var end = at + first.length
+        val verb = low.substringBefore(' ')
+        val near = NEAR_WORDS.findAll(low.substring(at)).map { it.value }.toList()
+        // «Ивану Петрову», «Нине Петровне», «дяде Пете», «маме Оли»: how many words the name takes; null: not sure.
+        val length = person(near)
         var sure = names.person(first)
-        // «Нине Петровне», «дяде Пете»: the second word of the name.
-        val second = words.getOrNull(1)?.takeIf { it.range.first == first.length + 1 }?.value
-        if (sure && second != null && (names.patronymic(second) || first.startsWith("тет") || first.startsWith("дяд")) && names.person(second) || second != null && sure && names.patronymic(second)) {
-            end = at + words[1].range.last + 1
-        }
+        var end = at + first.length
+        fun endOf(n: Int): Int = at + (Regex("[а-яa-z-]+").findAll(low.substring(at)).elementAt(n - 1).range.last + 1)
+        fun setOff(from: Int) = re("^\\s*(?:,\\s*что$E|,\\s*чтобы$E|:|что$E|чтобы$E)").containsMatchIn(low.substring(from))
+        if (length.words > 1) end = endOf(length.words)
         // «Ольге Котовой, что …»: a surname, when the text is set off after it.
-        if (sure && second != null && end == at + first.length && re("(?:ой|ей|у|ю|ому)$").containsMatchIn(second)) {
-            val past = at + words[1].range.last + 1
-            if (re("^\\s*(?:,|:|что$E)").containsMatchIn(low.substring(past))) end = past
-        }
-        val who = said.substring(at, end)
-        at = end
+        val second = near.getOrNull(1)
+        if (sure && second != null && length.words == 1 && !length.guess && re("(?:ой|ей|у|ю|ому)$").containsMatchIn(second) && setOff(endOf(2)) && !dative(second)) end = endOf(2)
+        if (length.guess && setOff(endOf(2))) end = endOf(2)
+        val doubt = length.guess && end == at + first.length
+        val who = said.substring(at, if (doubt) endOf(2) else end)
+        at = if (doubt) endOf(2) else end
         while (at < low.length && low[at] == ' ') at++
-        val app1 = skipApp()
-        if (!app1) MSG_THING.find(low.substring(at))?.let { at += it.range.last + 1 }
-        val joint = MSG_JOINT.find(low.substring(at))
+        // K97: the service words after the person are taken off only before «что» or a colon, «в телеграме» right after the name
+        // too; «телеграм не работает», «текст готов» are the text itself.
+        val service = SERVICE.find(low.substring(at))
+        if (service != null) {
+            skipThing()
+        } else if (APP_AFTER.containsMatchIn(low.substring(at))) {
+            skipApp()
+        } else if (OBJECT_VERB.matches(verb)) {
+            // «отправь папе смс …», «кинь Максу сообщение …»: what is sent, the verb needs it.
+            val thing = MSG_THING.find(low.substring(at))
+            if (thing != null) at += thing.range.last + 1 else if (SMS_AFTER.containsMatchIn(low.substring(at))) skipApp()
+        }
+        val joint = MSG_JOINT.find(low.substring(minOf(at, low.length)))
         val set = joint != null && (joint.groupValues[1].isNotEmpty() || ':' in joint.value || ',' in joint.value)
         at += joint?.value?.length ?: 0
+        // «скажи Андрею, что …»: only with «что»: «скажи маме спасибо» is said to people too.
+        if (verb.startsWith("скажи") && joint?.groupValues?.get(1).isNullOrEmpty()) return null
         if (!sure) {
             // Another name only in the dative and set off from the text.
             sure = set && re("[уюеи]$").containsMatchIn(first) && first.length >= 4
             if (!sure) return null
         }
         var text = said.substring(minOf(at, said.length)).trim().trimEnd('.').trim()
-        // «отправь Маше привет в телеграм»: where, said last.
-        if (app == null) MSG_APP_LAST.find(text.lowercase().replace('ё', 'е'))?.let { m ->
+        // «отправь Маше привет в телеграм»: where, said last, and only after a set word: «не пиши мне в телеграм» is the text.
+        if (app == null) MSG_APP_LAST.find(text.lowercase().replace('ё', 'е'))?.takeIf { GREETING.matches(text.lowercase().replace('ё', 'е').substring(0, it.range.first).trim()) }?.let { m ->
             app = if (m.groupValues[1].isNotEmpty()) "whatsapp" else "telegram"
             text = text.substring(0, m.range.first).trim()
         }
@@ -1083,12 +1121,83 @@ internal object QuickParser {
         // «маме, нет, папе …»: which of them is asked again; «маме самому главному», «маме и папе»: not one clear person.
         val lowText = text.lowercase().replace('ё', 'е')
         if (re("^(?:ой$E\\W*)?(?:нет|вернее|точнее|то\\s+есть|лучше)$E\\W+[а-я]+").containsMatchIn(lowText) && re("^\\W*(?:[а-я]+\\W+){1,3}?").findAll(lowText).any { m -> m.value.split(Regex("[^а-я]+")).any(names::person) }) return QuickIntent.SayAgain
+        // K97: «маме, ой, папе привет», «маме папе привет»: another person at once.
+        if ((joint?.groupValues?.get(1).isNullOrEmpty()) && takenBack(lowText)) return QuickIntent.SayAgain
         if (re("^(?:сам[а-я]*|и|или)$E").containsMatchIn(lowText)) return null
         // «отправь маме фото», «скинь жене сто рублей», «передай соль»: a thing or money, not words.
         if (!set && !low.startsWith("напиши") && THING.containsMatchIn(numbers(lowText))) return null
         if (corrected(text) || SELF_CHANGE.containsMatchIn(text.lowercase())) return QuickIntent.SayAgain
+        if (doubt) {
+            val where = when (app) { "whatsapp" -> "в ватсап "; "telegram" -> "в телеграм "; "sms" -> "смс "; else -> "" }
+            return QuickIntent.Maybe("напиши $where$who: $text")
+        }
         return QuickIntent.Message(who, text.replaceFirstChar { it.uppercase() }, app)
     }
+
+    // ---- K97: who is named --------------------------------------------------------------------------------------------------
+
+    private val NEAR_WORDS = Regex("[а-яa-z-]+|\\d+|[,:.;!?]")
+    private val SERVICE = re("^(?:(?:(?:(?:в|во|по|через|на)\\s+)?(?:$WA_WORD|$TG_WORD|$SMS_WORD)|сообщение|сообщеньку|весточку|текст)\\s*)+(?:,\\s*)?(?:что$E|чтобы$E|:)")
+    private val APP_AFTER = re("^(?:в|во|по|через|на)\\s+(?:$WA_WORD|$TG_WORD)$E(?!\\s*$)(?!\\s+(?:не|нет|ничего|никого|никто|нельзя|тебя|меня|нас|вас|у|новост[а-я]*|нов[а-я]*|пусто|тихо)$E)")
+    private val SMS_AFTER = re("^(?:(?:в|по)\\s+)?(?:$SMS_WORD)$E")
+    private val OBJECT_VERB = re("^(?:отправ[а-я]*|скинь(?:те)?|кинь(?:те)?|пошли(?:те)?|передай(?:те)?)$")
+    private val GREETING = re("^(?:всем\\s+)?(?:привет(?:ик)?|здравствуй(?:те)?|спасибо(?:\\s+большое)?|пока|да|нет|ок|окей|хорошо|ладно|поздравляю|целую|обнимаю|люблю|с\\s+(?:днем\\s+рождения|новым\\s+годом|праздником)|добр[а-я]+\\s+(?:утро|день|вечер|ночи)|спокойной\\s+ночи)(?:\\s+(?:тебе|вам|мам|пап|всем))?$")
+
+    /** How many words of a phrase name one person ([words]), or [guess]: the second word may be a surname or not. */
+    class Named(val words: Int, val guess: Boolean = false)
+
+    private val SURNAME = re("^(?:[а-я]{3,}(?:ов|ев)(?:у|ой)|[а-я]{2,}(?:ск|цк)(?:ому|ой)|[а-я]{2,}енко|[а-я]{2,}(?:чуку?|юку?|швили|дзе))$")
+    private val MAYBE_SURNAME = re("^[а-я]{3,}(?:ин|ын)(?:у|ой)$")
+
+    /** Everyday words that end like a surname in the dative («голову», «готовой», «машину»). */
+    private val NOT_SURNAME = re(
+        "^(?:голову|корову|основу|обнову|подкову|королеву|здорову|готову|острову|улову|снов[а-я]*|нов(?:ой|ому)|готовой|здоровой|столов(?:ой|ую)|головой|основой|торговой|бытовой|любой|деловой|дешевой|домовой|годовой|мировой|" +
+            "[а-я]*(?:русск|английск|немецк|французск|городск|детск|женск|мужск|морск|сельск|московск|домашн|школьн|близк|тонк|узк|низк|легк|мягк|громк|жарк|маленьк)[а-я]*|почему|" +
+            "машин[а-я]*|картин[а-я]*|половин[а-я]*|причин[а-я]*|корзин[а-я]*|малин[а-я]*|родин[а-я]*|длин[а-я]*|глин[а-я]*|спин[а-я]*|магазину|бензину|господину|мужчин[а-я]*|женщин[а-я]*|один[а-я]*|резин[а-я]*|витрин[а-я]*|" +
+            "скотин[а-я]*|середин[а-я]*|пружин[а-я]*|дубин[а-я]*|глубин[а-я]*|паутин[а-я]*|вершин[а-я]*|тишин[а-я]*|старин[а-я]*|новин[а-я]*|вакцин[а-я]*|медицин[а-я]*|дисциплин[а-я]*|осин[а-я]*|апельсину|сыну)$",
+    )
+
+    /** The name at the start of [w] (lower case, ё as е), as somebody is written to or answered. */
+    fun person(w: List<String>): Named {
+        val names = com.phoneuse.agent.skills.KinNames
+        val first = w.firstOrNull()?.takeIf(names::person) ?: return Named(0)
+        val second = w.getOrNull(1) ?: return Named(1)
+        if (names.patronymic(second)) return Named(if (w.getOrNull(2)?.let { SURNAME.matches(it) && !NOT_SURNAME.matches(it) } == true) 3 else 2)
+        if ((first.startsWith("тет") || first.startsWith("дяд")) && names.person(second)) return Named(2)
+        // «маме Оли», «брату жены»: whose; or the text begins with it.
+        if (names.family(first) && names.person(second) && re("[ыи]$").containsMatchIn(second) && !dative(second) && !Spoken.nominative(second)) return Named(1, guess = true)
+        if (names.family(first) || NOT_SURNAME.matches(second)) return Named(1)
+        if (SURNAME.matches(second)) return Named(2)
+        return Named(1, guess = MAYBE_SURNAME.matches(second))
+    }
+
+    /** [person] for a contrast («Ивану Петрову, а не …»): the words the name takes, a likely surname among them. */
+    fun personLength(w: List<String>): Int = person(w).let { if (it.guess) 2 else it.words }
+
+    /** A person named in the dative («папе», «Ивану», «Марии»). */
+    private fun dative(w: String): Boolean = com.phoneuse.agent.skills.KinNames.person(w) && !Spoken.nominative(w) && re("(?:[еую]|ии|ови|ери)$").containsMatchIn(w)
+
+    private val BACK_WORDS = re("^(?:(?:ой|ай|а|ну|э+|нет|не|стоп|тьфу|извини(?:те)?|прости(?:те)?|вернее|точнее|то\\s+есть|лучше|подожди|погоди|блин|или|ох)$E[\\s,.…]*)+")
+    private val BACK_APP = re("^(?:(?:ой|нет|вернее|точнее|то\\s+есть|лучше|стоп)$E[\\s,.]*)+(?:в|во|по|через|на)\\s+(?:$WA_WORD|$TG_WORD)$E")
+
+    /** Whether the words right after the person ([after], lower case) name another one: «ой, папе …», «папе …», «нет, в телеграм …». */
+    private fun takenBack(after: String): Boolean {
+        if (BACK_APP.containsMatchIn(after)) return true
+        return dative(after.replace(BACK_WORDS, "").trim(' ', ',').takeWhile { it.isLetter() || it == '-' })
+    }
+
+    /** «ответь маме, ой, папе, что …»: whom to answer is asked again, as for a message. */
+    private fun replyBack(raw: String): Boolean {
+        val t = raw.lowercase().replace('ё', 'е')
+        val m = re("^ответь(?:те)?\\s+").find(t) ?: return false
+        val w = NEAR_WORDS.findAll(t.substring(m.range.last + 1)).toList()
+        val n = personLength(w.map { it.value })
+        if (n == 0) return false
+        return takenBack(t.substring(m.range.last + 1 + w[n - 1].range.last + 1).trim(' ', ','))
+    }
+
+    /** «это что ну что я согласен»: what was said while looking for the word, before the «что» that opens the text. */
+    private val SEEKING_WHAT = Regex("^(?:(?:это|ну|вот|э+м*)\\s+)*что\\s+(?:(?:это|ну|вот|э+м*)\\s+)*что\\s+(?=(?:я|мы|он|она|они|все|всё|уже|скоро|буду|приеду|приду|не)(?![а-яё]))", RegexOption.IGNORE_CASE)
 
     private val THING = re(
         "^(?:эт[уо][тй]?\\s+|мо[юий]\\s+|последн[а-я]*\\s+|нов[а-я]*\\s+|все\\s+|две?\\s+|пару\\s+)?(?:фот[а-я]*|видео[а-я]*|картинк[а-я]*|ссылк[а-я]*|файл[а-я]*|документ[а-я]*|скрин[а-я]*|открытк[а-я]*|голосов[а-я]*|стикер[а-я]*|смайл[а-я]*|" +
@@ -1098,7 +1207,7 @@ internal object QuickParser {
     /** «напиши маме» and no more: a person, and nothing to say yet. */
     fun messageTo(raw: String): Boolean {
         val w = norm(Spoken.core(raw)).split(' ')
-        return w.size in 2..3 && MSG_VERB.matches(w.first()) && w.drop(1).all { com.phoneuse.agent.skills.KinNames.person(it) || com.phoneuse.agent.skills.KinNames.patronymic(it) }
+        return w.size in 2..3 && !w.first().startsWith("скажи") && MSG_VERB.matches(w.first()) && w.drop(1).all { com.phoneuse.agent.skills.KinNames.person(it) || com.phoneuse.agent.skills.KinNames.patronymic(it) }
     }
 
     private val SELF_WORDS = re("^(?:сам[а-я]*|себе|мне|избранн[а-я]*)$")
@@ -1116,20 +1225,26 @@ internal object QuickParser {
         val low = said.lowercase().replace('ё', 'е')
         if (low.length != said.length) return null
         val m = REPLY_TO_LAST.matchEntire(low) ?: SHORT_ANSWER.matchEntire(low) ?: return null
-        val text = said.substring(m.groups[1]!!.range.first).trim()
+        val text = SEEKING_WHAT.replace(said.substring(m.groups[1]!!.range.first).trim(), "")
         return if (text.isEmpty()) null else QuickIntent.ReplyLast(text.replaceFirstChar { it.uppercase() })
     }
 
     private const val HANDSET = "(?:трубку|звонок|вызов|телефон)"
     private val PICK_UP = re("^(?:возьми|бери|сними|подними)\\s+(?:трубку|телефон)$|^(?:ответь|ответить)\\s+на\\s+(?:этот\\s+)?(?:звонок|вызов)$|^прими\\s+(?:звонок|вызов)$|^answer\\s+(?:the\\s+)?(?:call|phone)$")
-    private val HANG_UP = re("^(?:положи|повесь|брось)\\s+(?:трубку|телефон)$|^(?:сбрось|заверши|закончи|прерви|отклони|отбей|скинь)\\s+(?:этот\\s+)?(?:звонок|вызов|разговор)$|^не\\s+бери\\s+трубку$|^hang\\s+up$")
+    private val HANG_UP = re("^(?:положи|повесь|брось)\\s+(?:трубку|телефон)$|^(?:сбрось|заверши|закончи|прерви|отклони|отбей|скинь)\\s+(?:этот\\s+)?(?:звонок|вызов|разговор)$|^hang\\s+up$")
 
     private val PICK_UP_CLAUSE = re("^(?:(?:и|а|ну|потом|пожалуйста|please)\\s+)*(?:(?:возьми|бери|сними|подними)(?:те)?\\s+(?:трубку|телефон)|(?:ответь|ответьте|ответить)\\s+на\\s+(?:этот\\s+)?(?:звонок|вызов)|прими(?:те)?\\s+(?:звонок|вызов)|answer\\s+(?:the\\s+)?(?:call|phone))(?:\\s+(?:пожалуйста|please|сейчас|быстро|скорее))*$")
 
     /** GOLOS K94: whether [said], the user's own words, ask to take the call; «не бери трубку» and «кто звонит» do not. */
     fun asksToAnswer(said: String): Boolean =
         parse(com.phoneuse.agent.intent.Utterance.resolve(said).phrase) == QuickIntent.PhoneCall(answer = true) ||
-            said.lowercase().replace('ё', 'е').split(Regex("[,.;!\\n]+|\\s+и\\s+")).any { PICK_UP_CLAUSE.matches(it.trim()) }
+            // K97: not «Лена, ответь на звонок», not «мама сказала, возьми трубку».
+            !com.phoneuse.agent.intent.Spoken.toOther(said) && said.lowercase().replace('ё', 'е').split(Regex("[,.;!\\n]+|\\s+и\\s+")).let { parts ->
+                val at = parts.indexOfFirst { PICK_UP_CLAUSE.matches(it.trim()) }
+                at >= 0 && parts.take(at).none { p -> p.trim().split(' ').let { w -> Spoken.told(w) || w.any { it in TELLERS || Spoken.nominative(it) } } }
+            }
+
+    private val TELLERS = setOf("говорит", "говорят", "просит", "кричит", "пишет", "велит", "он", "она", "они", "написано", "не")
 
     fun handset(t: String): QuickIntent? = when {
         PICK_UP.matches(t) -> QuickIntent.PhoneCall(answer = true)
@@ -1167,7 +1282,9 @@ internal object QuickParser {
      */
     fun nameForms(said: String): List<String> {
         val words = said.trim().split(Regex("\\s+"))
-        val per = words.map { w -> listOf(w) + endings(w) }
+        // K97: «Николая Сергеевича»: the accusative of a man's name, known by the patronymic after it.
+        val whole = words.size > 1 && words.any { re("(?:вич|ьич)а$").containsMatchIn(it.lowercase()) }
+        val per = words.map { w -> listOf(w) + if (whole && w.length > 3 && w.last() in "ая") man(w) else endings(w) }
         // Every combination, the ones with more words changed first («дяде пете» → «дядя петя» before «дяде петя»).
         var combos = listOf(emptyList<Pair<String, Boolean>>())
         for ((i, forms) in per.withIndex()) {
@@ -1177,8 +1294,14 @@ internal object QuickParser {
         return (listOf(said.trim()) + ranked).distinct().take(MAX_NAMES)
     }
 
+    private fun man(w: String): List<String> = w.dropLast(1).let { if (w.last() == 'а') listOf(it) else listOf(it + "й", it + "ь") }
+
     private fun endings(w: String): List<String> {
         if (w.length < 3 || !w.last().isLetter() || w.first() in 'a'..'z') return emptyList()
+        // K97: «Петровой» → «Петрова», «Достоевскому» → «Достоевский».
+        if (re("(?:ов|ев|ин|ын)ой$").containsMatchIn(w.lowercase())) return listOf(w.dropLast(2) + "а")
+        if (re("(?:ск|цк)ой$").containsMatchIn(w.lowercase())) return listOf(w.dropLast(2) + "ая")
+        if (re("(?:ск|цк)ому$").containsMatchIn(w.lowercase())) return listOf(w.dropLast(3) + "ий", w.dropLast(3) + "ой")
         val stem = w.dropLast(1)
         return when (w.last()) {
             'е' -> listOf(stem + "а", stem + "я")
@@ -1601,7 +1724,7 @@ internal object QuickParser {
         // «вруби», «го в», «мне бы», «дай» are said of other things too: only a name the lists know.
         if (!OPENS.containsMatchIn(t)) name = AppNames.find(name)?.takeIf { it.score >= 1.0 }?.app?.say ?: return null
         // Another order inside is no name of an app («открой рот закрой глаза»).
-        if (name.split(' ').any { IMPERATIVE.matches(it) }) return null
+        if (name.split(' ').any { IMPERATIVE.matches(it) || it in setOf("хочу", "хочется", "надо", "нужно", "чтобы", "я") }) return null
         // «открой контакты мамы»: somebody's part of it, not the app.
         if (name.split(' ').drop(1).any { com.phoneuse.agent.skills.KinNames.known(it) }) return null
         if (name in WHOLE) return QuickIntent.OpenApp(name)

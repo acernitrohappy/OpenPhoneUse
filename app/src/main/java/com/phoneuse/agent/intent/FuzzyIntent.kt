@@ -166,6 +166,8 @@ object FuzzyIntent {
      */
     fun understand(message: String): Guess? {
         if (message.length > MAX_CHARS || '…' in message || "..." in message) return null
+        // K97: «Лена, позвони»: said to her.
+        if (Spoken.toOther(message)) return null
         val norm = SpeechNorm.normalize(message)
         val words = SpeechNorm.words(norm)
         if (words.isEmpty() || words.size > MAX_WORDS || dangerous(words)) return null

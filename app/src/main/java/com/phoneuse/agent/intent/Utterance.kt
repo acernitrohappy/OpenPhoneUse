@@ -2,11 +2,13 @@ package com.phoneuse.agent.intent
 
 import com.phoneuse.agent.LastAnswer
 import com.phoneuse.agent.QuickIntent
+import com.phoneuse.agent.QuickParser
 import com.phoneuse.agent.skills.KinNames
 import com.phoneuse.agent.skills.PathDemo
 import com.phoneuse.agent.skills.PathMatch
 import com.phoneuse.agent.skills.PathPhrases
 import com.phoneuse.agent.skills.Skill
+import com.phoneuse.agent.skills.SkillPhrases
 import com.phoneuse.digest.JournalQuick
 import com.phoneuse.eyesfree.EyesFreeCommand
 
@@ -29,10 +31,33 @@ object Utterance {
 
     fun resolve(message: String, paths: List<Skill> = emptyList()): Reading {
         if (message.length > MAX_CHARS) return Reading(message)
+        // K97: said to somebody else in the room; the rules themselves refuse it too.
+        if (Spoken.toOther(message)) {
+            // «доченька, открой ватсап»: the phone may be called so too; a harmless request is asked about, the rest is left.
+            val rest = Spoken.afterTender(message)?.let { resolve(it, paths) } ?: return Reading(message)
+            return if (reads(rest.phrase, paths) && !grave(QuickIntent.parse(rest.phrase), rest.phrase)) Reading(rest.phrase, ask = true) else Reading(message)
+        }
+        Contrast.reduce(message)?.let { c ->
+            for (p in c.phrases) {
+                val r = resolve(p, paths)
+                if (reads(r.phrase, paths)) return r
+            }
+            if (c.sure) return Reading(message)
+        }
+        // K97: «открой ватсап и напиши Кате …»: the message itself, in that messenger.
+        OPEN_AND_WRITE.matchEntire(Spoken.lead(message))?.let { m ->
+            val whole = "${m.groupValues[2]} в ${m.groupValues[1]} ${m.groupValues[3]}"
+            val app = if (m.groupValues[1].startsWith("тел", ignoreCase = true)) "telegram" else "whatsapp"
+            val q = QuickIntent.parse(whole)
+            if (q == QuickIntent.SayAgain || (q as? QuickIntent.Message)?.app == app) return Reading(whole)
+        }
         FOUND_APP.matchEntire(Spoken.core(message))?.let { return Reading("открой " + it.groupValues[1]) }
         // As said and read by a rule: nothing to add. A pause left in the words is not «as said».
         if (!spoiled(message) && reads(message, paths)) return Reading(message)
-        val plain = fluent(message)
+        // «включи ну на ютубе …», «напиши ну Тане …»: right after the verb it is never a word of the request.
+        val direct = AFTER_VERB.replace(Spoken.lead(message), "$1 ")
+        if (direct != Spoken.lead(message) && !spoiled(direct) && reads(direct, paths)) return Reading(direct)
+        val plain = fluent(direct)
         if (reads(plain, paths)) return Reading(plain)
         if (plain != message && reads(message, paths)) return Reading(message)
         if (words(plain).size > MAX_WORDS) return Reading(plain)
@@ -42,7 +67,14 @@ object Utterance {
         }
         val best = everyday(unstutter(plain))
         corrected(best, paths)?.let { return Reading(it) }
-        part(best, paths)?.let { return it }
+        val forms = Reworded.forms(best).ifEmpty { listOf(best) }
+        for (v in forms) {
+            if (v != best && reads(v, paths)) return Reading(v)
+            verbFirst(v)?.takeIf { reads(it, paths) }?.let { return Reading(it) }
+        }
+        for (v in forms) if (v != best && FuzzyIntent.understand(best) == null && FuzzyIntent.understand(v)?.question != null) return Reading(v)
+        for (v in listOf(best) + forms) part(v, paths)?.let { return it }
+        for (v in forms) Reworded.withoutReason(v) { reads(it, paths) || FuzzyIntent.understand(it)?.question != null }?.let { return Reading(it, ask = QuickIntent.parse(it) is QuickIntent.Alarm) }
         // Not sure enough to do, but enough to ask («вруби музон» → «Открыть «Музыка»?»).
         if (best != plain && FuzzyIntent.understand(plain) == null && FuzzyIntent.understand(best) != null) return Reading(best)
         return Reading(plain)
@@ -63,6 +95,20 @@ object Utterance {
 
     // ---- hesitations and repeats --------------------------------------------------------------------------------------
 
+    private val AFTER_VERB = Regex("^(\\p{L}+(?:-ка)?)\\s*,?\\s+(?:ну|э+м*|вот)\\s*,?\\s+(?!погоди)(?=\\S)", RegexOption.IGNORE_CASE)
+
+    /** K97: [w] as the rules compare it. */
+    internal fun plainWord(w: String): String = low(w)
+
+    /** K97: whether [w] (lower case) is a verb whose words after the person are the user's own text. */
+    internal fun writes(w: String): Boolean = TEXT_VERB.matches(w)
+
+    /** K97: where the words of the request end and the user's own text (a message, a note) starts. */
+    internal fun textAt(all: List<String>): Int {
+        val verb = all.take(5).indexOfFirst { TEXT_VERB.matches(low(it)) }
+        return if (verb < 0) all.size else textStart(all, verb)
+    }
+
     private fun words(s: String): List<String> = s.split(Regex("\\s+")).filter { it.isNotEmpty() }
 
     private fun low(w: String) = w.lowercase().replace('ё', 'е').trim(',', '.', '!', '?', ':', ';', '-', '—')
@@ -79,7 +125,7 @@ object Utterance {
 
     /** Verbs whose words after the person are the user's own text. */
     private val TEXT_VERB = Regex(
-        "^(?:напиш|написа|отправ|ответ|скин|пошли|послат|запиш|сохрани|передай|передать|сообщи$|сообщите|черкни|напомн|скажи$|переда).*",
+        "^(?:напиш|написа|отправ|ответ|скин|кинь|пошли|послат|запиш|сохрани|передай|передать|сообщи$|сообщите|черкни|напомн|скажи$|переда).*",
     )
 
     /** What may be repeated right after such a verb without being the text yet. */
@@ -104,7 +150,8 @@ object Utterance {
         val edge = if (verb < 0) all.size else textStart(all, verb)
         val head = all.take(edge).joinToString(" ")
         val body = all.drop(edge)
-        var h = STALL.replace(TRIPLE.replace(head, "$1"), " ")
+        // The sounds go first: «ааа» cut to «а» would stay as a word.
+        var h = STALL.replace(TRIPLE.replace(words(head).filter { !SOUND.matches(low(it)) }.joinToString(" "), "$1"), " ")
         var list = words(h).filter { !SOUND.matches(low(it)) && low(it) != "то" }
         // «то есть» is a correction, not a particle.
         if (Regex("(?i)(?<![а-я])то\\s+есть(?![а-я])").containsMatchIn(h)) list = words(h).filter { !SOUND.matches(low(it)) }
@@ -125,9 +172,10 @@ object Utterance {
             val again = low(all[i - 1]) == w
             when {
                 w == "что" || w == "чтобы" -> return i
-                SOUND.matches(w) || w in HEAD_WORD || again -> Unit
+                // K97: after the person only the messenger still belongs to the head: «маме мне мне плохо» is the text.
+                SOUND.matches(w) || w in HEAD_WORD && (!person || w !in setOf("мне", "себе", "на", "по")) || again && !(person && w in HEAD_WORD) -> Unit
                 name && !person -> person = true
-                name -> Unit
+                name && KinNames.patronymic(w) -> Unit
                 else -> return i
             }
             if (all[i].endsWith(":")) return i + 1
@@ -210,10 +258,14 @@ object Utterance {
     /** «найди мне приложение госуслуги и открой»: opening it, in two steps. */
     private val FOUND_APP = Regex("^(?:найди|поищи)\\s+(?:мне\\s+)?(?:приложение|программу)\\s+(.+?)\\s+и\\s+(?:открой|запусти|включи)(?:\\s+(?:его|ее|её))?$", RegexOption.IGNORE_CASE)
 
+    private val OPEN_AND_WRITE = Regex(
+        "^(?:открой|запусти|зайди\\s+в|перейди\\s+в)\\s+(телеграм[а-я]*|телегу|ватсап|вотсап|вацап)\\s*,?\\s+(?:и\\s+)?(?:там\\s+)?(напиши|отправь|скинь|кинь)\\s+(.+)$", RegexOption.IGNORE_CASE,
+    )
+
     // ---- the verb said last ---------------------------------------------------------------------------------------------
 
     /** An order in the second person: what a request to the phone starts with. */
-    private val ORDER = setOf(
+    internal val ORDER: Set<String> = setOf(
         "открой", "откройте", "запусти", "зайди", "перейди", "включи", "включите", "выключи", "выключите", "отключи", "поставь", "ставь", "заведи", "установи", "засеки", "разбуди",
         "сделай", "прибавь", "убавь", "увеличь", "уменьши", "позвони", "позвоните", "набери", "перезвони", "соедини", "найди", "поищи", "загугли", "погугли", "узнай",
         "прочитай", "прочти", "читай", "озвучь", "покажи", "скажи", "подскажи", "напомни", "напиши", "отправь", "ответь", "скинь", "листай", "прокрути", "нажми", "вернись", "сверни",
@@ -225,7 +277,7 @@ object Utterance {
         val w = words(said)
         val tail = if (w.size > 2 && low(w.last()) in setOf("мне", "нам", "пожалуйста")) 1 else 0
         val at = w.size - 1 - tail
-        if (at < 1 || low(w[at]) !in ORDER || w.take(at).any { low(it) in ORDER || low(it) == "не" }) return null
+        if (at < 1 || low(w[at]) !in ORDER || w.take(at).any { low(it) in ORDER || low(it) == "не" || Spoken.nominative(low(it)) }) return null
         return (listOf(w[at]) + w.take(at)).joinToString(" ")
     }
 
@@ -246,10 +298,17 @@ object Utterance {
     private fun corrected(said: String, paths: List<Skill>): String? {
         val all = words(said)
         if (all.take(5).any { TEXT_VERB.matches(low(it)) }) return null
-        val m = BACK.findAll(said).lastOrNull() ?: return null
+        val marks = BACK.findAll(said).toList()
+        val m = marks.lastOrNull() ?: return null
         if (Regex("^[\\s,]*не[\\s,]*$", RegexOption.IGNORE_CASE).matches(m.value)) return null
-        val a = words(said.substring(0, m.range.first).trim(',', ' '))
+        // «маме, нет, папе, нет, маме»: the request is what stood before the first change of mind.
+        val a = words(said.substring(0, marks.first().range.first).trim(',', ' '))
         val b = words(said.substring(m.range.last + 1).trim(',', ' '))
+        // K97: «позвони нет не Ире позвони Свете»: the «не» names who is not meant; only an order after that is one.
+        if (words(m.value).any { low(it) == "не" }) {
+            val at = b.indexOfFirst { low(it) in ORDER }
+            return if (at in 1..3) b.drop(at).joinToString(" ").takeIf { reads(it, paths) } else null
+        }
         // «включи фонарик, нет, не надо»: called off.
         if (a.isEmpty() || b.isEmpty() || b.size > 7 || b.any { low(it) in setOf("не", "надо", "нужно", "нет") }) return null
         val end = b.joinToString(" ")
@@ -267,6 +326,8 @@ object Utterance {
             if (first != null && now != first) continue
             // A name in place of a name: as many words, no more («маме нет дома никого»).
             if (now == QuickIntent.Call::class && b.size > a.size - k + 1) continue
+            // K97: «позвони маме нет времени», «… нет связи»: a person or a number, else it is a reason, not another name.
+            if (now == QuickIntent.Call::class && !KinNames.person(low(b.first())) && !NUMBER.matches(low(b.first()))) continue
             if (reads(whole, paths)) return whole
         }
         return null
@@ -343,11 +404,28 @@ object Utterance {
                 // A sure reading, or one to ask about («Открыть «Музыка»?»): the caller asks it as ever.
                 if (!reads(whole, paths) && FuzzyIntent.understand(whole) == null) continue
                 val q = QuickIntent.parse(whole)
+                // K97: what goes to people or to the line needs words known to be the user's own beside it: «реклама позвони по …».
+                // A call for help keeps its own words («сильное кровотечение, вызови скорую»), only not a sign or an advert read aloud.
+                val beside = low.take(i) + low.drop(end)
+                val own = if ((q as? QuickIntent.Call)?.who == QuickParser.RESCUE_NUMBER) beside.none { it in READ_ALOUD } else beside.all { it in OWN_TALK || KinNames.known(it) && !Spoken.nominative(it) }
+                if (grave(q, whole) && !own) continue
                 return Reading(whole, ask = q is QuickIntent.Alarm)
             }
         }
         return null
     }
+
+    private fun grave(q: QuickIntent?, whole: String): Boolean = q is QuickIntent.Call || q is QuickIntent.Message || q is QuickIntent.ReplyLast || q is QuickIntent.PhoneCall || q is QuickIntent.Redial ||
+        q is QuickIntent.SendSelf || q == QuickIntent.ClearNotices || SkillPhrases.parse(whole) is SkillPhrases.Ask.Reply
+
+    private val READ_ALOUD = setOf("реклама", "рекламе", "надпись", "написано", "диктор", "книжке", "газете", "объявление", "объявлении", "плакат", "инструкции", "анекдот", "шутка", "цитата", "фраза", "слова", "песня", "стихи", "игра", "игре")
+
+    private val OWN_TALK = setOf(
+        "темно", "жарко", "холодно", "громко", "тихо", "плохо", "больно", "скучно", "страшно", "срочно", "быстро", "быстрее", "скорее", "ой", "ох", "ах", "все", "так", "мне", "меня", "я", "очень", "уже", "совсем",
+        "помогите", "помоги", "надоело", "надоели", "устал", "устала", "забыл", "забыла", "хочу", "хочется", "поговорить", "с", "со", "нужно", "надо", "сейчас", "теперь", "тогда", "диктую", "скучаю", "соскучился",
+        "соскучилась", "болит", "сердце", "голова", "живот", "горит", "пожар", "тут", "там", "ничего", "не", "слышно", "видно", "вижу", "слышу", "могу", "знаю", "понимаю", "что", "делать", "как", "где", "у", "и", "ну", "же",
+        "подожди", "погоди", "опаздываю", "тороплюсь", "спешу", "мешают", "мешает", "упал", "упала",
+    )
 
     /** «хочу поговорить с леной, позвони ей» → «позвони лена»: the person named just before. */
     private fun pronoun(order: String, before: List<String>): String? {

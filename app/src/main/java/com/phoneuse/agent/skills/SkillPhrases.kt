@@ -175,6 +175,22 @@ object SkillPhrases {
         O,
     )
 
+    /** K97: «этот фильм ирония судьбы», «ну эту песню …»: a pointing word before the kind of thing is not in its name. */
+    private val THIS_THING = Regex("^(?:(?:ну|вот|этот|эту|это)\\s+)+(?=(?:фильм|песн[юи]|сериал|мультик|мультфильм|видео|ролик|клип|передачу)\\s+\\S)", O)
+
+    /** K97: «включи песни Аллы Пугачёвой», «поставь фильм …»: no app is named, YouTube has them all. */
+    private val PLAY_THING = Regex(
+        "^(?:включи(?:те)?|поставь(?:те)?|вруби|заведи|воспроизведи|запусти)\\s+(?:мне\\s+|нам\\s+)?(?:(?:ну|вот|этот|эту|эти)\\s+)?(песн[юи]|песенк[уи]|фильм|кино|сериал|мультик[и]?|мультфильм|клип|видео|концерт|сказку|аудиосказку|аудиокнигу)\\s+(.{3,})$", O,
+    )
+    private val NOT_PLAYED = setOf(
+        "дальше", "вперед", "назад", "снова", "опять", "заново", "громче", "погромче", "тише", "потише", "на", "в", "во", "у", "с", "со", "по", "к", "для", "из", "от", "за", "какую-нибудь", "какой-нибудь", "какую-то", "которую", "который",
+        "которая", "что", "где", "и", "а", "или", "пожалуйста", "следующую", "следующий", "следующее", "предыдущую", "другую", "другой", "эту", "этот", "сначала", "еще", "быстрее", "мне", "нам", "детям",
+    )
+    private val NOT_IN_TITLE = setOf("громче", "погромче", "тише", "потише", "ютуб", "ютубе", "ютьюбе", "youtube", "телевизоре", "компьютере", "вайбере", "телеграме", "ватсапе", "вк", "вконтакте", "спотифай", "яндекс", "музыке", "галерее", "телефоне", "нет", "ой", "вернее")
+
+    /** K97: «найди видео про ремонт крана»: with «про», «как»; «найди видео с внуком» is the gallery. */
+    private val FIND_VIDEO = Regex("^(?:найди|поищи|покажи)\\s+(?:мне\\s+)?(?:видео|ролик|видеоролик)\\s+((?:про|о|об|как)\\s+(?!.*(?:\\s(?:в|на)\\s+(?:телефоне|галерее|интернете|гугле|памяти)))\\S.*)$", O)
+
     /** «погугли пожалуйста рецепт»: a polite word between the verb and what is searched is a pause, not the query. */
     private val POLITE_AFTER_VERB = Regex("^(\\S+(?:\\s+мне)?)\\s*,?\\s+(?:пожалуйста|плиз)\\s*,?\\s+(?=\\S)", O)
 
@@ -247,7 +263,7 @@ object SkillPhrases {
 
     fun parse(message: String): Ask? {
         val t = clean(Spoken.search(message))
-        if (t.isEmpty() || t.length > 200) return null
+        if (t.isEmpty() || t.length > 200 || Spoken.toOther(message)) return null
         SAVE.firstNotNullOfOrNull { it.find(t) }?.let { return Ask.Save(title(it.groupValues[1]) ?: return null) }
         if (LIST.any { it.matches(t) }) return Ask.List
         DELETE.firstNotNullOfOrNull { it.find(t) }?.let { return Ask.Delete(title(it.groupValues[1]) ?: return null) }
@@ -259,7 +275,8 @@ object SkillPhrases {
     fun builtin(message: String): Ask? {
         // K93: the address and the fillers before the request; a reply's text and a search's words stay as said.
         val whole = clean(Spoken.lead(message))
-        if (whole.isEmpty() || whole.length > 200) return null
+        // K97: «Лена, ответь маме …»: said to somebody else.
+        if (whole.isEmpty() || whole.length > 200 || Spoken.toOther(message)) return null
         // K67: a reply keeps its text as said (commas and all), so it is read before anything else.
         val bare = REPLY_BARE.find(whole)?.takeIf { m ->
             val who = m.groupValues[1]
@@ -268,8 +285,21 @@ object SkillPhrases {
         }
         (REPLY.firstNotNullOfOrNull { it.find(whole) } ?: bare)?.let { m ->
             // «ответь на SMS от …», «ответь в чате …»: not a person's name; the model's.
-            val who = m.groupValues[1].trim().takeIf { it.isNotEmpty() && it.split(' ').size <= 3 && it.split(' ').first().lowercase() !in NOT_WHO } ?: return null
-            val text = m.groupValues[2].trim().takeIf { it.length in 1..500 } ?: return null
+            var who = m.groupValues[1].trim().takeIf { it.isNotEmpty() && it.split(' ').size <= 3 && it.split(' ').first().lowercase() !in NOT_WHO } ?: return null
+            var said = m.groupValues[2].trim()
+            // K97: «ответь маме, ой, папе …»: asked again ([com.phoneuse.agent.QuickIntent.SayAgain]), nobody is answered.
+            if (com.phoneuse.agent.QuickIntent.parse(whole) == com.phoneuse.agent.QuickIntent.SayAgain) return null
+            // «ответь Ивану Петрову я на месте»: the surname is his, not the text.
+            if (m === bare) {
+                val words = said.split(' ')
+                val named = com.phoneuse.agent.QuickParser.person((listOf(who) + words).map { it.lowercase().replace('ё', 'е') })
+                if (named.guess) return null
+                if (named.words > 1 && words.size >= named.words) {
+                    who = (listOf(who) + words.take(named.words - 1)).joinToString(" ")
+                    said = words.drop(named.words - 1).joinToString(" ")
+                }
+            }
+            val text = said.takeIf { it.length in 1..500 } ?: return null
             return Ask.Reply(who, text.replaceFirstChar { it.uppercase() })
         }
         val t = POLITE_AFTER_VERB.replace(clean(Spoken.search(message)), "$1 ")
@@ -296,7 +326,14 @@ object SkillPhrases {
             if (words.zipWithNext().any { (a, b) -> a.lowercase() in AND && b.lowercase().replace('ё', 'е') in SECOND }) return null
             return Ask.AppSearch(listOf(m.groupValues[1]) + words, play = m.groupValues[2].lowercase() in setOf("включи", "поставь"))
         }
-        PLAY_IN.find(t)?.let { m -> return Ask.AppSearch(listOf(m.groupValues[1]) + m.groupValues[2].split(' ').filter { it.isNotEmpty() }, play = true) }
+        PLAY_THING.find(t)?.let { m ->
+            val kind = m.groupValues[1]
+            val what = m.groupValues[2].split(' ')
+            val low = what.map { it.lowercase().replace('ё', 'е') }
+            if (low.first() !in NOT_PLAYED && low.none { it in NOT_IN_TITLE } && low.zipWithNext().none { (a, b) -> a in AND && b in SECOND }) return Ask.AppSearch(listOf("ютуб", kind) + what, play = true)
+        }
+        FIND_VIDEO.find(t)?.let { m -> return Ask.AppSearch(listOf("ютуб") + m.groupValues[1].split(' '), play = false) }
+        PLAY_IN.find(t)?.let { m -> return Ask.AppSearch(listOf(m.groupValues[1]) + THIS_THING.replace(m.groupValues[2], "").split(' ').filter { it.isNotEmpty() }, play = true) }
         // «… и включи»: the search part is read as usual, then marked to play.
         PLAY.find(t)?.let { m ->
             val search = builtin(m.groupValues[1]) as? Ask.AppSearch ?: return null

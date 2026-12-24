@@ -1,6 +1,7 @@
 package com.phoneuse.agent.intent
 
 import com.phoneuse.agent.QuickParser
+import com.phoneuse.agent.skills.KinNames
 
 /**
  * GOLOS K93: the one cleaning of a spoken phrase for every reader of the user's words (the quick commands, the screen
@@ -17,7 +18,7 @@ object Spoken {
 
     /** What people call the one they talk to: beside a request, never in it. */
     private const val DEAR = "мил(?:ый|ая|енький|енькая)|дорог(?:ой|ая|уша)|родн(?:ой|ая|енький)|солнышко|дружок|дружище|голубчик|голубушка|братан|бро|чувак|красавчик|умница|зайка|хороший\\s+мой"
-    private const val DEAR_FIRST = "$DEAR|доченька|дочка|сынок|сыночек|внучек|внучка|внученька|бабуль|дедуль|мам|пап|йо|слышь|девушка|друг"
+    private const val DEAR_FIRST = "$DEAR|йо|слышь|друг"
 
     private val LEAD = Regex(
         "^[\\s,.!:;—–-]*(?:(?:эй|хей|hey)[\\s,]+)?(?:$NAME|$POLITE|эй|хей|hey|ну|а|так|вот|слушай(?:те)?|послушай(?:те)?|слышь|окей|ок|ok|okay|алло|" +
@@ -29,6 +30,59 @@ object Spoken {
         O,
     )
     private val TAIL_POLITE = Regex("(?:[\\s,.!;]+)(?:$POLITE)[\\s,.!?;]*$", O)
+
+    // ---- K97: words said to another person ------------------------------------------------------------------------------
+
+    private val BEFORE_NAME = setOf("эй", "хей", "ну", "а", "так", "вот", "слушай", "послушай", "слышь", "ой", "ага", "да", "алло", "пожалуйста", "окей", "ок", "милая", "милый", "дорогая", "дорогой")
+    private val AFTER_NAME = setOf("ну", "ты", "вы", "пожалуйста", "давай", "давайте", "а", "же", "быстро", "скорее", "срочно", "милая", "милый", "дорогая", "дорогой", "слушай", "сейчас", "уже", ",")
+    private val PEOPLE = setOf(
+        "девушка", "женщина", "мужчина", "ребята", "дети", "ребенок", "коллега", "коллеги", "товарищ", "сосед", "соседка", "начальник", "шеф", "доктор", "врач", "водитель", "друзья", "подруга",
+        "учитель", "учительница", "девочки", "девочка", "мальчики", "мальчик", "мужики", "любимый", "любимая", "бабуль", "дедуль", "мамуль", "папуль", "сынуль", "доч", "зая", "зай", "котик", "диктор",
+    )
+    private val NOT_CALLED = setOf("свет", "тем", "пол", "лев", "роз", "вер", "поля", "поле", "мил")
+
+    /** Whether [word] is a person's name or a family word in the nominative («мама», «Лена»): who is spoken to, or who does it. */
+    fun nominative(word: String): Boolean {
+        val w = word.lowercase().replace('ё', 'е')
+        return w !in NOT_CALLED && KinNames.person(w) && KinNames.alternates(w).any { it.lowercase().replace('ё', 'е') == w }
+    }
+
+    /** «Лен», «Вань», «мам»: the short form of a name that is only ever said to that person. */
+    private fun calledShort(w: String): Boolean = w.length in 3..7 && w !in NOT_CALLED && !nominative(w) &&
+        (w.last() !in "аеиоуыэюяь" && (nominative(w + "а") || nominative(w + "я")) || w.endsWith("ь") && nominative(w.dropLast(1) + "я"))
+
+    /**
+     * «Лена, ну ответь на звонок», «мам, положи трубку», «жена, убери уведомления»: an order said to somebody else in the room,
+     * not to the phone. Every reader of the user's words leaves it alone. «Люцирион, …» is the phone's whatever follows.
+     */
+    fun toOther(message: String): Boolean {
+        val w = message.lowercase().replace('ё', 'е').replace(",", " , ").split(Regex("\\s+")).map { it.trim('.', '!', '?', ':', ';', '«', '»', '-', '—', '…') }.filter { it.isNotEmpty() }
+        var i = 0
+        while (i < w.size && (w[i] in BEFORE_NAME || w[i] == ",")) i++
+        val who = w.getOrNull(i) ?: return false
+        val short = calledShort(who)
+        if (!short && who !in PEOPLE && !nominative(who)) return false
+        i++
+        // «Марья Ивановна, …».
+        if (w.getOrNull(i)?.let { nominative(it) || KinNames.patronymic(it) } == true) i++
+        val comma = w.getOrNull(i) == ","
+        while (i < w.size && w[i] in AFTER_NAME) i++
+        val next = w.getOrNull(i)?.replace(Regex("-ка$"), "") ?: return false
+        if (short || comma) return true
+        return next in Utterance.ORDER || next == "не" || next.length > 4 && Regex("(?:ите|йте|ьте)$").containsMatchIn(next) || next in OTHER_ORDERS || w.drop(i).size <= 4 && w.last() in Utterance.ORDER
+    }
+
+    private val TENDER = Regex("^(?:(?:ну|а|эй|слушай)[\\s,]+)*(?:доченька|дочка|дочь|внученька|внучка|сынок|сыночек|внучек)[\\s,]+(?=\\S)", O)
+
+    /** «Доченька, …»: an old person may call the phone so; what follows, or null for any other address. */
+    fun afterTender(message: String): String? = TENDER.find(message.trim())?.let { message.trim().substring(it.range.last + 1) }
+
+    private val OTHER_ORDERS = setOf("возьми", "бери", "положи", "сними", "подними", "повесь", "брось", "удали", "сотри", "очисти", "сбрось", "отбей", "прими", "пиши", "звони", "ответь", "потише", "тише", "громче", "погромче", "вруби", "выруби")
+
+    /** Whether [message] opens with a tender word («дорогая, …»): as likely said to somebody at home. */
+    fun dear(message: String): Boolean = DEAR_AT.containsMatchIn(message.trim())
+
+    private val DEAR_AT = Regex("^(?:(?:ну|а|эй|слушай)[\\s,]+)*(?:$DEAR)(?![а-яё])", O)
 
     /** [message] without the address and the fillers at its start; the rest exactly as said (for a text, a query). */
     fun lead(message: String): String {
