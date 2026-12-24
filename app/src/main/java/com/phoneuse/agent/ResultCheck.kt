@@ -181,7 +181,19 @@ object ResultCheck {
     }
 
     /** GOLOS K89 (S5): whether [summary] says that something was sent («отправлено», "sent"), not that it was not. */
-    fun claimsSent(summary: String): Boolean = CLAIMS_SENT.containsMatchIn(summary.lowercase().replace('ё', 'е'))
+    fun claimsSent(summary: String): Boolean = CLAIMS_SENT.containsMatchIn(summary.lowercase().replace('ё', 'е')) || WROTE_TO.containsMatchIn(summary)
+
+    /**
+     * K94: «Написал Ивану», «Ответила маме», «Сообщение доставлено»: the same claim. Only with someone it went to (a name
+     * in the dative, «ему», «в чат»), so «Написал текст в заметке» claims nothing.
+     */
+    private val WROTE_TO = Regex(
+        "(?<![\\p{L}])(?<![Нн]е )(?:(?:[Нн]а|[Оо]т)?(?:[Пп]исал|[Вв]етил)[аи]?|[Пп]ереслал[аи]?|[Сс]кинул[аи]?|[Пп]ередал[аи]?|[Сс]ообщил[аи]?)\\s+" +
+            "(?:[«\"][^»\"]*[»\"]\\s+|(?:сообщение|смс|СМС|SMS|письмо|ответ)\\s+)*" +
+            "(?:в\\s+(?:чат|группу|ватсап|вотсап|телеграм|WhatsApp|Telegram|Viber)|ему|ей|им|(?:твоей |вашей )?(?:маме|папе|сыну|дочери|дочке|жене|мужу|брату|сестре|бабушке|дедушке|внуку|внучке|другу|подруге|врачу)|" +
+            "[А-ЯЁ][а-яё]+(?:у|ю|е|и|ой|ам|ям))(?!\\p{L})|(?<!не )(?:[Сс]ообщени|[Сс]мс|СМС|SMS|[Пп]исьм)\\p{L}*[^.!?]{0,80}(?<!не )(?:доставлен|послан)[оаы]?(?!\\p{L})",
+        RegexOption.MULTILINE,
+    )
 
     /**
      * GOLOS K89 (S5): why a claimed send is not proven, or null. A run that worked on the screen must have made the send:

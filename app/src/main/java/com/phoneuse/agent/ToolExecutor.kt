@@ -517,7 +517,7 @@ class ToolExecutor(
                     sendConfirmed = true
                 }
                 val submit = args.bool("submit") == true
-                if (submit && !sendConfirmed && !isSearchField(node)) {
+                if (submit && !sendConfirmed && !isSearchField(node, now.packageName)) {
                     val summary = if (RiskGuard.isMessengerPackage(now.packageName)) {
                         screenSend(now, text).summary()
                     } else {
@@ -556,7 +556,7 @@ class ToolExecutor(
                 val gated = allowed(tool, from.index, now, args, x1 to y1, swipe = !asTap)
                 if (gated.gate == Gate.DENIED) return null
                 if (gated.fresh != null && gated.check != null) {
-                    if (!sameContact(x1, y1, now, gated.fresh) || !sameChat(now, gated.fresh) ||
+                    if (!sameContact(x1, y1, now, gated.fresh) || !sameChat(now, gated.fresh, gated.check.category == RiskCategory.SEND) ||
                         !gated.check.same(requiredConfirmation(tool, pointTarget(x1, y1, gated.fresh).index, gated.fresh, args, x1 to y1, swipe = !asTap))
                     ) throw ConfirmedGone(gated.fresh)
                     actedOn = gated.fresh
@@ -740,13 +740,14 @@ class ToolExecutor(
         return SENSITIVE_FIELD.containsMatchIn(hay)
     }
 
-    private fun isSearchField(node: UiNode): Boolean {
+    private fun isSearchField(node: UiNode, packageName: String?): Boolean {
         // K89 (S12): «Сообщение», "Reply": what is typed there goes to someone, whatever the view's id says.
         val named = listOfNotNull(node.contentDescription, node.hint).joinToString(" ").lowercase()
         if (MESSAGE_FIELD.containsMatchIn(named) && !SEARCH_WORDS.containsMatchIn(named)) return false
         val hay = listOfNotNull(node.contentDescription, node.hint, node.viewId, node.className)
             .joinToString(" ").lowercase()
-        return SEARCH_MARKERS.any { it in hay }
+        // K94: the search line of Google and Maps has no id and is named only in the user's language.
+        return SEARCH_MARKERS.any { it in hay } || packageName in SEARCH_APPS && SEARCH_WORDS.containsMatchIn(named)
     }
 
     /** A browser's address bar, by its view id (Chrome's url_bar, Samsung Internet's location_bar, Firefox, Edge). */
@@ -866,12 +867,16 @@ class ToolExecutor(
         screen.elements[index] ?: throw StepFail("no element [$index]")
 
     /** [send]: a messenger's send button (K89): the card names the recipient and the text, never the model's own words. */
-    private data class Confirmation(val category: RiskCategory, val control: String, val effect: String?, val send: ScreenSend? = null) {
+    private data class Confirmation(
+        val category: RiskCategory, val control: String, val effect: String?, val send: ScreenSend? = null,
+        /** K94: a payment's sums on its window ([RiskGuard.sums]): another sum after the yes is another payment. */
+        val sums: List<String> = emptyList(),
+    ) {
         val summary: String get() = send?.summary() ?: effect?.let { "$it\n$control" } ?: control
 
         /** Whether [other], judged on the screen after the yes, is what the user said yes to (the chat: see sameChat). */
         fun same(other: Confirmation?): Boolean =
-            other != null && other.category == category && if (send != null) other.send?.text == send.text else other.control == control
+            other != null && other.category == category && other.sums == sums && if (send != null) other.send?.text == send.text else other.control == control
     }
 
     /** A confirmation's outcome; after a yes, what was asked and the screen read then. */
@@ -888,9 +893,13 @@ class ToolExecutor(
         chat = RiskGuard.isMessengerPackage(screen.packageName) && RiskGuard.rowSwipe(screen.packageName) == null,
     )
 
-    /** K89 (S7): whether the open chat of [before] is still the one of [fresh] (messengers only; other headers tick). */
-    private fun sameChat(before: CompressedScreen, fresh: CompressedScreen): Boolean =
-        !RiskGuard.isMessengerPackage(before.packageName) ||
+    /**
+     * K89 (S7): whether the open chat of [before] is still the one of [fresh] (messengers; other headers tick). K94: also
+     * the page of a browser, when something is sent from it ([send]).
+     */
+    private fun sameChat(before: CompressedScreen, fresh: CompressedScreen, send: Boolean = true): Boolean =
+        if (RiskGuard.isBrowserPackage(before.packageName)) !send || ScreenSend.pageKey(before, ::isAddressBar) == ScreenSend.pageKey(fresh, ::isAddressBar)
+        else !RiskGuard.isMessengerPackage(before.packageName) ||
             ScreenSend.titleKey(ScreenSend.title(before)) == ScreenSend.titleKey(ScreenSend.title(fresh))
 
     /**
@@ -914,7 +923,7 @@ class ToolExecutor(
     private fun confirmedTarget(
         tool: String, t: Target, before: CompressedScreen, fresh: CompressedScreen, args: JsonObject, check: Confirmation, around: Boolean,
     ): Target {
-        if (!sameChat(before, fresh)) throw ConfirmedGone(fresh)
+        if (!sameChat(before, fresh, check.category == RiskCategory.SEND)) throw ConfirmedGone(fresh)
         val now = if (args.int("index") != null && t.index != null) {
             val i = sameAfter(t.index, before, fresh) ?: throw ConfirmedGone(fresh)
             fresh.tapPoint(i).let { (x, y) -> Target(x, y, i) }
@@ -956,7 +965,9 @@ class ToolExecutor(
         if (match == null && point != null && !swipe && PointRisk.callAt(screen, point.first, point.second)) {
             match = RiskMatch(RiskCategory.CALL, true)
         }
-        if (match == null && point != null) {
+        // K94: a chat's row, a video's card only opens: the words around it are not its own.
+        val opens = !swipe && index != null && contentRow(index, screen) != null
+        if (match == null && point != null && !opens) {
             PointRisk.judge(screen, point.first, point.second, swipe)?.let {
                 match = RiskMatch(it.category, it.strong)
                 context = it.context
@@ -1006,7 +1017,28 @@ class ToolExecutor(
             ScreenSend.draft(screen)?.let { return Confirmation(cat, cardControl(tool, name, null, it), judgment?.effect) }
         }
         if (cat == RiskCategory.CALL && !rowSwipe) return Confirmation(cat, "${callLine(screen)}\n$control", judgment?.effect)
-        return Confirmation(cat, control, judgment?.effect)
+        return Confirmation(cat, control, judgment?.effect, sums = if (cat == RiskCategory.MONEY) sums(screen, index) else emptyList())
+    }
+
+    /** K94: the sums on the window of [index] (of the whole screen without one). */
+    private fun sums(screen: CompressedScreen, index: Int?): List<String> {
+        val window = index?.let { screen.elements[it]?.windowId }
+        return RiskGuard.sums(screen.elements.entries.filter { (_, n) -> window == null || n.windowId == window }.mapNotNull { screen.fullLabels[it.key] })
+    }
+
+    /**
+     * K94: what a chat's row or a video's card [index] is judged by ([RiskGuard.contentTitle]), its words told apart when
+     * they are its children's; null when it is an ordinary control.
+     */
+    private fun contentRow(index: Int, screen: CompressedScreen): String? {
+        val n = screen.elements[index] ?: return null
+        if (n.editable) return null
+        if (n.text.isNullOrBlank() && n.contentDescription.isNullOrBlank()) {
+            fun words(of: UiNode): List<String> = of.children.filterNot { it.isActionable }
+                .flatMap { c -> listOfNotNull(c.text?.takeIf { it.isNotBlank() } ?: c.contentDescription?.takeIf { it.isNotBlank() }) + words(c) }
+            return RiskGuard.contentTitle(words(n).joinToString(" | "), screen.packageName)
+        }
+        return RiskGuard.contentTitle(screen.fullLabels[index], screen.packageName)
     }
 
     /** K89 (S7): whether the touch at [index] or [point] is on the messenger's own send button (labelled, by id or a bare icon). */
@@ -1114,7 +1146,9 @@ class ToolExecutor(
         // label too), is always a strong SEND.
         val node = index?.let { screen.elements[it] }
         val own = if (node != null && touch) {
-            RiskGuard.matchControl(label, screen.packageName, node.viewId, node.contentDescription, node.text)
+            val title = if (label.isNullOrBlank()) null else contentRow(index, screen)
+            RiskGuard.matchControl(title ?: label, screen.packageName, node.viewId, node.contentDescription, node.text)
+                ?: RiskMatch(RiskCategory.MONEY, true).takeIf { title == null && node.clickable && pushes(node) && RiskGuard.namesSum(label) }
         } else {
             RiskGuard.match(label, screen.packageName)
         }
@@ -1142,9 +1176,20 @@ class ToolExecutor(
         val around = screen.elements.entries.filter { (i, n) -> i != index && n.windowId == window && !n.editable }
         fun texts(of: List<Map.Entry<Int, UiNode>>) = of.mapNotNull { screen.fullLabels[it.key]?.takeIf(String::isNotBlank) }
         val plain = texts(around.filterNot { it.value.isActionable })
-        val m = RiskGuard.commitContext(texts(around), plain) ?: return null to null
+        // K94: a price counts too, but for a catalogue's cards that open a product; one in the button's own block always.
+        val self = screen.elements.getValue(index)
+        val priced = around.filterNot { (i, n) -> n.clickable && !n.checkable && !n.selected && screen.fullLabels[i]?.let(RiskGuard::isProductCard) == true }
+        val reach = PointRisk.radiusPx(screen.density)
+        val near = priced.filter { (_, n) ->
+            self.path.size > 1 && n.path.size > 1 && n.path.dropLast(1) == self.path.dropLast(1) && !n.isActionable && n.path.size > 2 ||
+                maxOf(self.bounds.top - n.bounds.bottom, n.bounds.top - self.bounds.bottom, 0) <= reach
+        }
+        val m = RiskGuard.commitContext(texts(around), plain, texts(priced), texts(near)) ?: return null to null
         return m to plain.joinToString(" ").ifBlank { texts(around).joinToString(" ") }
     }
+
+    /** A real button by its class; a radio button or a switch only chooses. */
+    private fun pushes(n: UiNode): Boolean = n.className?.let { c -> c.endsWith("Button") && CHOOSES.none { it in c } } == true
 
     /** Describes one touched control under the confirmation card's effect. */
     private fun cardControl(tool: String, name: String, context: String?, typed: String?): String {
@@ -1727,6 +1772,8 @@ class ToolExecutor(
         )
         // K20: a browser's address bar is not a search field (see ADDRESS_BAR_IDS).
         private val SEARCH_MARKERS = listOf("검색", "찾기", "search", "query")
+        private val CHOOSES = listOf("Radio", "Toggle", "Compound")
+        private val SEARCH_APPS = setOf("com.google.android.apps.maps", "com.google.android.googlequicksearchbox")
         private val MESSAGE_FIELD = Regex("""сообщени|коммент|ответ|повідомлен|съобщени|отговор|message|comment|reply|mensaje|coment|responder|메시지|댓글|답장""")
         private val SEARCH_WORDS = Regex("""поиск|искать|найти|пошук|знайти|търс|search|find|buscar|검색|찾기""")
         private val ADDRESS_BAR_IDS = listOf("url_bar", "location_bar", "omnibox", "url_edit", "edit_url", "address_bar", "urlbar", "url_field")

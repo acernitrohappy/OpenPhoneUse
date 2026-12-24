@@ -62,7 +62,14 @@ data class Selector(
     var spareId: String? = null
         private set
 
-    fun withSpare(viewId: String?): Selector = copy().also { it.spareId = viewId?.trim()?.takeIf(String::isNotEmpty) }
+    /** K94: the recorded row went on with a last message after its name ([PathLabel.hasTail]); only the mark, never its words. */
+    var tail: Boolean = false
+        private set
+
+    fun withSpare(viewId: String?, tail: Boolean = this.tail): Selector = copy().also {
+        it.spareId = viewId?.trim()?.takeIf(String::isNotEmpty)
+        it.tail = tail
+    }
 
     enum class Role(val json: String) {
         ANY("any"),
@@ -95,7 +102,7 @@ data class Selector(
     fun with(params: Map<String, String>): Selector = copy(
         text = text.map { fill(it, params) }, desc = desc.map { fill(it, params) },
         id = id.map { fill(it, params) }, any = any.map { fill(it, params) },
-    ).withSpare(spareId)
+    ).withSpare(spareId, tail)
 
     val empty: Boolean get() = text.isEmpty() && desc.isEmpty() && id.isEmpty() && any.isEmpty()
 }
@@ -259,7 +266,7 @@ object SkillJson {
         is JsonObject -> Selector(
             text = list(e["text"]), desc = list(e["desc"] ?: e["description"]), id = list(e["id"] ?: e["view_id"]),
             any = list(e["any"]) + list(e["label"]), role = Selector.Role.of(str(e, "role")),
-        ).withSpare(str(e, "spare_id")).takeIf { !it.empty || it.role != Selector.Role.ANY }
+        ).withSpare(str(e, "spare_id"), tail = bool(e, "tail") == true).takeIf { !it.empty || it.role != Selector.Role.ANY }
         else -> null
     }
 
@@ -324,6 +331,7 @@ object SkillJson {
         if (s.any.isNotEmpty()) put("any", strings(s.any))
         if (s.role != Selector.Role.ANY) put("role", s.role.json)
         s.spareId?.let { put("spare_id", it) }
+        if (s.tail) put("tail", true)
     }
 
     private fun strings(list: List<String>): JsonArray = buildJsonArray { list.forEach { add(JsonPrimitive(it)) } }

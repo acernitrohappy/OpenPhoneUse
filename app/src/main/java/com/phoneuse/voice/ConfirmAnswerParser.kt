@@ -27,7 +27,7 @@ enum class ConfirmAnswer {
  * GOLOS K89 (audit finding S6): only an explicit yes counts: «да», «отправляй», «отправь», «подтверждаю», «конечно» and
  * their like in the other languages. «Так», «ладно», «хорошо», «точно», «угу», «ага», «ок» are said while thinking or to
  * someone else in the room: UNKNOWN, and the question is asked again. «Так» is the Ukrainian yes, so it counts only
- * while the question is asked in Ukrainian.
+ * while the question is asked in Ukrainian. K94: beside a plain «да» they change nothing («да, хорошо», «ну да»).
  */
 object ConfirmAnswerParser {
     /** Longer utterances are not a plain answer. */
@@ -83,6 +83,13 @@ object ConfirmAnswerParser {
         "пожалуйста", "будь", "ласка", "моля", "por", "favor", "please", "it", "now", "сейчас", "зараз", "сега", "ya",
     )
 
+    /** K94: the bare yes. Only beside it do the words of [SOFT] go along («да, хорошо», «ага, да»); alone they are none. */
+    private val PLAIN_YES = words("да", "yes", "sí", "네", "예")
+    private val SOFT = words("хорошо", "ага", "угу", "ок", "окей", "верно", "точно", "правильно", "добре", "ok", "okay")
+
+    /** «Ну да» is a yes, «да ну» is a refusal: only as the first word. */
+    private val LEAD = words("ну")
+
     /** [lang]: the language the question was asked in, when known. */
     fun parse(text: String?, lang: SpeechLang? = null): ConfirmAnswer {
         val tokens = tokens(text ?: return ConfirmAnswer.UNKNOWN)
@@ -94,8 +101,10 @@ object ConfirmAnswerParser {
             tokens.size > MAX_WORDS || text.any { it == '?' || it == '¿' || it == '？' } -> ConfirmAnswer.UNKNOWN
             else -> {
                 // The phrases first («разбира се»), then every word left must be a yes or a filler.
-                val rest = YES_PHRASES.fold(tokens) { left, p -> without(left, p) }
-                val consent = rest.size < tokens.size || rest.any { it in yes }
+                val bare = tokens.any { it in PLAIN_YES || it in YES_IN[lang].orEmpty() }
+                val said = if (!bare) tokens else (if (tokens.first() in LEAD) tokens.drop(1) else tokens).filter { it !in SOFT || it in yes }
+                val rest = YES_PHRASES.fold(said) { left, p -> without(left, p) }
+                val consent = rest.size < said.size || rest.any { it in yes }
                 if (consent && rest.all { it in yes || it in FILLERS }) ConfirmAnswer.YES else ConfirmAnswer.UNKNOWN
             }
         }

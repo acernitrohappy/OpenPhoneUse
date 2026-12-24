@@ -119,7 +119,8 @@ object RiskGuard {
     )
 
     /** A price: "₩4,900", "$0.99", "4,900원", "1,200円", with an optional "/월". */
-    private const val AMOUNT = """(?:[₩$€¥￥£₽₴]\s*[0-9][0-9,.]*|[0-9][0-9 ,.]*\s*(?:원|₩|\$|€|¥|￥|円|元|₽|₴|usd|krw|eur|jpy|rub|uah|bgn|руб|грн|лв))"""
+    private const val AMOUNT = """(?:[₩$€¥￥£₽₴₸]\s*[0-9][0-9,.]*|(?<!\p{L})(?:usd|eur|cop|byn|bgn|pln|br|zł|лв|грн)\.?\s*[0-9][0-9 ,.]*|""" +
+        """[0-9][0-9 ,.]*\s*(?:원|₩|\$|€|¥|￥|£|円|元|₽|₴|₸|usd|krw|eur|jpy|rub|uah|bgn|pln|byn|руб|грн|zł|(?:лв|лева?|тг|тенге|cop|br|р)(?![\p{L}\-])))"""
     private val amount = Regex(AMOUNT)
     private val priceOnly = Regex("""^\s*""" + AMOUNT + """(?:\s*/\s*\S{1,6})?\s*$""")
 
@@ -429,7 +430,8 @@ object RiskGuard {
         if (viewId != null && sendIdPart(viewId)) return true
         return listOfNotNull(contentDescription, text).any { label ->
             val t = label.trim().lowercase()
-            t.isNotEmpty() && t.length <= SEND_LABEL_CHARS && send.matches(t.replace(exportWord, " ").replace("내보내기", " "))
+            // K94: a chat's row whose last message says «отправить» opens the chat.
+            t.isNotEmpty() && t.length <= SEND_LABEL_CHARS && contentTitle(t, packageName) == null && send.matches(t.replace(exportWord, " ").replace("내보내기", " "))
         }
     }
 
@@ -578,7 +580,9 @@ object RiskGuard {
     fun match(label: String?, packageName: String?, allowFieldClear: Boolean = true): RiskMatch? {
         val pkg = packageName?.lowercase()
         if (pkg?.contains("packageinstaller") == true) return RiskMatch(RiskCategory.SECURITY, true)
-        val text = label?.lowercase() ?: return null
+        val text = label?.let(::lower) ?: return null
+        // K94: a chat's row or a video's card opens it, whatever its preview or its name says; only a button acts.
+        if (allowFieldClear) contentTitle(text, pkg)?.let { return if (it.isEmpty()) null else match(it, packageName) }
         // A call button ("Вызов", "Позвонить", "Call", "Llamar", a handset glyph) always asks, with the number (K20).
         if (isCallLabel(text)) return RiskMatch(RiskCategory.CALL, true)
         val pay = pkg in payPackages
@@ -588,6 +592,8 @@ object RiskGuard {
         val securityText = text.replace(securityNoise, " ")
         // K89 (S2): a button that only commits ("Оформить", "Далее") and names a sum itself; a commit button's own words.
         if (text.length <= COMMIT_LABEL_CHARS && commitHead.containsMatchIn(text) && amount.containsMatchIn(text)) return RiskMatch(RiskCategory.MONEY, true)
+        // K94: any other button that does something for a sum («Подключить за 299 ₽», «Списать 1 500 ₽»), not a product's name.
+        if (doesForSum(text)) return RiskMatch(RiskCategory.MONEY, true)
         val said = buttonWord(text, pkg)
         return when {
             money.matches(moneyText) || isMoneyTransfer(moneyText, pay) -> RiskMatch(RiskCategory.MONEY, pay || strongMoney.matches(moneyText))
@@ -595,7 +601,7 @@ object RiskGuard {
             amount.containsMatchIn(text) && affirmative.containsMatchIn(text) -> RiskMatch(RiskCategory.MONEY, true)
             pay && paidSubscribe.matches(text) -> RiskMatch(RiskCategory.MONEY, true)
             security.matches(securityText) -> RiskMatch(RiskCategory.SECURITY, strongSecurity.matches(securityText))
-            grant.matches(text) && !refuseGrant.matches(text) &&
+            grant.matches(text) && !refuseGrant.matches(text) && !isPermissionPage(text, pkg) &&
                 (pkg != null && grantPackage(pkg) || accessGrant.matches(text)) -> RiskMatch(RiskCategory.SECURITY, false)
             protection && protectionSwitch.matches(text) && !refuseGrant.matches(text) -> RiskMatch(RiskCategory.SECURITY, true)
             delete.matches(text) && !(allowFieldClear && isFieldClear(text)) -> RiskMatch(RiskCategory.DELETE, strongDelete.matches(text))
@@ -661,6 +667,9 @@ object RiskGuard {
      */
     private val commitHead = head(
         "оформить", "далее", "дальше", "готово", "продолжить", "завершить", "подтвердить", "подтверждаю", "ок", "да",
+        "вс[её] верно", "верно", "согласен", "согласна", "принять", "начать", "подключить", "активировать", "попробовать", "списать", "поехали",
+        "все вірно", "підключити", "прийняти", "почати", "всичко е вярно", "приемам", "вземи",
+        "start", "start now", "agree", "i agree", "accept", "activate", "looks good",
         "оформити", "далі", "продовжити", "завершити", "підтвердити", "напред", "продължи", "потвърди", "готов",
         "next", "continue", "done", "finish", "proceed", "confirm", "ok", "yes", "siguiente", "continuar", "listo", "finalizar", "confirmar", "aceptar",
         "다음", "계속", "완료", "확인",
@@ -679,20 +688,136 @@ object RiskGuard {
     /**
      * What a commit button ([isCommitLabel]) does beside [texts] (one string per element of its window): MONEY with a
      * total ("Итого 4 900 ₽", also "Итого" and a sum side by side), DELETE with a question about a deletion or a warning
-     * that it is final ([plain]: only text that is not a control itself). A price without a total, or a passing mention of deleting, is neither.
+     * that it is final ([plain]: only text that is not a control itself). A passing mention of deleting is neither.
+     * K94: a price is enough too, when it is what the button is about: the only one there, one that is paid («299 ₽ в
+     * месяц», «2 товара, 4 900 ₽») or one [near] it. [priced]: [texts] without a catalogue's cards ([isProductCard]);
+     * the prices of several goods in a list are not a payment.
      */
-    fun commitContext(texts: List<String>, plain: List<String> = texts): RiskMatch? {
-        val low = texts.map { it.lowercase() }
+    fun commitContext(texts: List<String>, plain: List<String> = texts, priced: List<String> = texts, near: List<String> = emptyList()): RiskMatch? {
+        val low = texts.map(::lower)
         val total = low.withIndex().any { (i, t) ->
             totalWords.containsMatchIn(t) && t.length <= TOTAL_CHARS &&
                 (amount.containsMatchIn(t) || low.getOrNull(i + 1)?.let(priceOnly::matches) == true)
         }
         if (total) return RiskMatch(RiskCategory.MONEY, true)
+        val prices = priced.map(::lower).filter { it.length <= TOTAL_CHARS && amount.containsMatchIn(it) }
+        if (prices.any(paid::containsMatchIn) || prices.flatMap(::sumsIn).distinct().size == 1 || near.any { amount.containsMatchIn(lower(it)) }) {
+            return RiskMatch(RiskCategory.MONEY, true)
+        }
         val deletes = plain.map { it.lowercase() }.any { t -> delete.matches(t) && ('?' in t && t.length <= TOTAL_CHARS || gone.containsMatchIn(t)) }
         return if (deletes) RiskMatch(RiskCategory.DELETE, true) else null
     }
 
     private const val TOTAL_CHARS = 120
+
+    // ---- a sum on the screen (GOLOS K94) ---------------------------------------------------------------------------
+
+    /** Lower case, with the no-break spaces shops put inside a price as plain ones. */
+    private fun lower(s: String): String = s.lowercase().replace('\u00A0', ' ').replace('\u202F', ' ').replace('\u2009', ' ')
+
+    /** What makes a price a charge rather than a product's: a period, a number of goods, a tariff, a transfer. */
+    private val paid = Regex(
+        """(?<!\p{L})(?:мес(?:яц\p{L}*)?|год|года?|недел\p{L}*|день|сутки|товар\p{L}*|тариф\p{L}*|подписк\p{L}*|перевод\p{L}*|платеж\p{L}*|платёж|спис\p{L}*|комисси\p{L}*|""" +
+            """місяц\p{L}*|рік|підписк\p{L}*|месец\p{L}*|година|абонамент\p{L}*|month|mo|year|yr|week|items?|plan|subscription|transfer|fee|charged?|mes|año|suscripci[oó]n)(?!\p{L})""",
+    )
+
+    /** A button's first word that does something (an infinitive or an imperative), not a thing's name («Кровать», «Запчасти»). */
+    private val infinitive = Regex("""^\p{L}*(?:[аеиоуыюя]ть(?:ся)?|й?[её]?йти|ести|езти|чь)$""")
+    private val notVerbs = setOf(
+        "кровать", "скатерть", "нить", "сеть", "мать", "память", "печать", "пять", "девять", "десять", "плеть", "путь", "суть", "четверть", "печь", "ночь", "дочь", "речь",
+        "подать", "рукоять", "тетрадь", "картечь", "ять",
+    )
+    private val otherVerbs = Regex(
+        """^(?:підключити|списати|внести|поповнити|спробувати|оформити|активувати|почати|отримати|сплатити|придбати|включи|активирай|вземи|добави|опитай|абонирай|започни|зареди|внеси|""" +
+            """start|get|try|join|unlock|upgrade|activate|continue|top up|add|deposit|withdraw|rent|claim|place|subscribe|charge|activar|probar|empezar|suscribir\p{L}*|contratar|obtener)(?!\p{L})""",
+    )
+
+    /** Looking at goods up to a price buys nothing («Показать товары до 5 000 ₽»). */
+    private val looks = Regex("""^(?:показать|смотреть|посмотреть|найти|искать|сравнить|скрыть|show|view|see|find|compare)(?!\p{L})""")
+    private val forSum = Regex("""(?<!\p{L})(?:за|for|por)\s+$AMOUNT(?:\s*(?:/|в)\s*\S{1,8})?\s*$""")
+    private val dueNow = Regex("""^\s*(?:к\s+оплате|до\s+сплати|за\s+плащане|to\s+pay)(?!\p{L})""")
+
+    private fun doesForSum(text: String): Boolean {
+        val t = text.trim { !it.isLetterOrDigit() && it !in "₽$€₴£¥₩₸" }
+        if (t.length > COMMIT_LABEL_CHARS || !amount.containsMatchIn(t) || looks.containsMatchIn(t)) return false
+        val first = t.takeWhile(Char::isLetter)
+        return first.length >= 4 && infinitive.matches(first) && first !in notVerbs || otherVerbs.containsMatchIn(t) || dueNow.containsMatchIn(t) ||
+            first.isNotEmpty() && forSum.containsMatchIn(t)
+    }
+
+    /** Whether [label], short enough for a button, names a sum: with a real button's class that is a payment, whatever its words. */
+    fun namesSum(label: String?): Boolean = label != null && label.length <= COMMIT_LABEL_CHARS && amount.containsMatchIn(lower(label))
+
+    /** A catalogue's card (a product's name and its price, opens the product): no price of the button beside it. */
+    fun isProductCard(label: String): Boolean = lower(label).let { amount.containsMatchIn(it) && !priceOnly.matches(it) && !paid.containsMatchIn(it) }
+
+    private fun sumsIn(low: String): List<String> = amount.findAll(low).map { m -> m.value.filter { !it.isWhitespace() }.trimEnd('.', ',') }.toList()
+
+    private val totalLine = Regex("""(?<!\p{L})(?:комисс|доставк|комісі|такса|fee|shipping|delivery)""")
+
+    /** The sums a payment on this window is for: those of its totals («Итого 490 ₽») when it has any, else every sum there. */
+    fun sums(texts: List<String>): List<String> {
+        val low = texts.map(::lower)
+        val totals = low.flatMapIndexed { i, t ->
+            when {
+                !totalWords.containsMatchIn(t) && !totalLine.containsMatchIn(t) -> emptyList()
+                amount.containsMatchIn(t) -> sumsIn(t)
+                else -> low.getOrNull(i + 1)?.takeIf(priceOnly::matches)?.let(::sumsIn).orEmpty()
+            }
+        }
+        return totals.ifEmpty { low.flatMap(::sumsIn) }.sorted()
+    }
+
+    // ---- what is opened, not pressed (GOLOS K94) ---------------------------------------------------------------------
+
+    /** «Как удалить обои», «Что купить в Икее», "How to delete …": a video's, an article's or a help page's name. */
+    private val question = Regex("""^(?:(?:как|что|где|чем|як|що|де)\s+(?!обычно|всегда)(?:\p{L}+\s+)?\p{L}{2,}(?:ть|ти|чь|ться|тись|тися)|(?:how|what|where)\s+to\s+\p{L}+)(?!\p{L})""")
+    private val rowParts = Regex("""\s*[,;·•|]\s+|\s*\n\s*""")
+
+    /** The time or the day a chat's or a mail's row ends with; a button never carries one. */
+    private val rowTime = Regex(
+        """^(?:(?:в|at)\s+)?\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?$|^(?:сегодня|вчера|позавчера|сьогодні|вчора|днес|вчера|today|yesterday|пн|вт|ср|чт|пт|сб|вс|mon|tue|wed|thu|fri|sat|sun)\.?$|""" +
+            """^\d{1,2}\s+(?:янв|фев|мар|апр|мая|май|июн|июл|авг|сен|окт|ноя|дек|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*\.?$|^\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?$""",
+    )
+    private val videoFacts = Regex("""\d+\s+(?:минут|секунд|час|хвилин|minute|second|hour)|\d\s*(?:тыс\.?|млн\.?|млрд\.?|[kmb])?\s*(?:просмотр|перегляд|views?)|(?:—|-|·|,)\s*\d{1,2}:\d{2}""")
+    private const val VIDEO_CHARS = 20
+
+    /**
+     * When [label] is a chat's or a mail's row (its name, its last words and their time) or the card of a video or an
+     * article: the part to judge as a control's own name, "" when a touch only opens it; null for everything else, which
+     * is judged whole. The row's own name still counts («Удалить, 12:30»), the words of others in it do not.
+     */
+    fun contentTitle(label: String?, packageName: String?): String? {
+        val text = label?.let(::lower)?.trim() ?: return null
+        val pkg = packageName?.lowercase()
+        if (question.containsMatchIn(text) && !amount.containsMatchIn(text)) return ""
+        if (pkg in messengerPackages) {
+            val parts = text.split(rowParts).filter { it.isNotBlank() }
+            if (parts.size >= 2 && parts.drop(1).any { rowTime.matches(it.trim()) }) return parts.first()
+        }
+        if (pkg in videoPackages && text.length >= VIDEO_CHARS && videoFacts.containsMatchIn(text) && !amount.containsMatchIn(text)) {
+            val title = text.split(Regex("""\s+[—–-]\s+|\s*[,·•|]\s+""")).first().trim()
+            return if (title.split(' ').size <= 2) title else ""
+        }
+        return null
+    }
+
+    private val videoPackages = setOf("com.google.android.youtube", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill")
+
+    /** Settings' lists of permissions: a page that is opened, where each switch still asks. */
+    private val permissionPage = Regex("""^(?:разрешения(?:\s+(?:для\s+)?приложени[йя])?|приложения\s+и\s+разрешения|(?:диспетчер|менеджер)\s+разрешений|дозволи\s+(?:додатків|програм)|разрешения\s+на\s+приложенията|app\s+permissions|permission\s+manager)$""")
+
+    fun isPermissionPage(label: String?, packageName: String?): Boolean =
+        label != null && SystemSwitch.isSettingsPackage(packageName) && permissionPage.matches(label.trim().lowercase())
+
+    /** Browsers: a messenger's or a shop's page there is known only by its address and its heading. */
+    private val browserPackages = setOf(
+        "com.android.chrome", "com.chrome.beta", "com.sec.android.app.sbrowser", "org.mozilla.firefox", "com.microsoft.emmx", "com.opera.browser",
+        "com.opera.mini.native", "com.brave.browser", "com.yandex.browser", "com.vivaldi.browser", "com.duckduckgo.mobile.android", "com.mi.globalbrowser",
+        "com.heytap.browser", "com.huawei.browser", "com.kiwibrowser.browser",
+    )
+
+    fun isBrowserPackage(packageName: String?): Boolean = packageName?.lowercase() in browserPackages
 
     /** Parts of a view id that name what an icon without any label does. */
     private val iconDelete = setOf("delete", "remove", "trash", "erase", "uninstall")

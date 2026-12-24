@@ -19,16 +19,10 @@ object SecretField {
             """n[uú]mero\s+de\s+(?:la\s+)?tarjeta|(?:серия|номер)\s+(?:и\s+номер\s+)?паспорт|passport\s*(?:number|no)|кодовое\s+слово""",
     )
 
-    /** Codes that are no secret: a discount, a city, a country, a parcel, an entrance, a QR. */
-    private val PLAIN_CODE = Regex(
-        """(?iu)(?:промо|штрих|qr|кьюар|почтовый|post(?:al)?|zip|promo|coupon|discount|country|area|city|region|bar|qr|product|item|invite|invitation|referral|source|dial|voucher|gift)[\s_-]*(?:код[а-я]*|code)|""" +
-            """код[а-я]*\s+(?:город|стран|регион|товар|купон|приглаш|домофон|подъезд|скидк|промо|област|издели|заказ|отслеж|предложен|организац)[а-я]*|código\s+(?:postal|promocional|de\s+(?:descuento|área|pa[ií]s))""",
-    )
-
     private val CAMEL = Regex("""(?<=[a-z0-9])(?=[A-Z])""")
 
     fun named(vararg names: String?): Boolean = names.filterNotNull().any { raw ->
-        val s = PLAIN_CODE.replace(raw, " ")
+        val s = SecretScreen.PLAIN_CODE.replace(raw, " ")
         CARD.containsMatchIn(s) || SecretScreen.secretField(s)
     }
 

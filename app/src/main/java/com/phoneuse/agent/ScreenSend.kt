@@ -46,8 +46,38 @@ data class ScreenSend(val who: String?, val app: String, val text: String?) {
                 )?.let(::name)
         }
 
-        /** [title] without what changes by itself after it («Иван, был(а) недавно» and «Иван, печатает…» are one chat). */
-        fun titleKey(title: String?): String? = title?.let { MessengerGuard.norm(it.split(Regex("[,|•·—]"), limit = 2).first()) }
+        /**
+         * [title] without what changes by itself after it («Иван, был(а) недавно» and «Иван, печатает…» are one chat). K94:
+         * only a status goes; «Мама, работа» and «Мама, дом» are two chats.
+         */
+        fun titleKey(title: String?): String? = title?.let { t ->
+            val parts = t.split(Regex("[,|•·—]")).map { it.trim() }.filter { it.isNotEmpty() }
+            MessengerGuard.norm((parts.take(1) + parts.drop(1).filterNot(::status)).joinToString(" "))
+        }
+
+        private val STATUS = Regex(
+            """(?:был|була|був|бил)[аои]?(?:\(а\))?(?:\s.*)?|(?:не )?в сети.*|онлайн|офлайн|на линия|online|offline|last seen.*|active (?:now|\d.*)|en línea|""" +
+                """(?:печата|записыва|отправля|выбира|пише|друку|пишет).*|(?:typing|recording|sending|choosing|escribiendo).*|""" +
+                """\d[\d ]*\s*(?:участник|подписчик|учасник|підписник|участниц|абонат|member|subscriber|participant|в сети|онлайн|online|нов|непрочит|new|unread).*|""" +
+                """(?:(?:в|at|today|yesterday|сегодня|вчера)\s+)*(?:at\s+)?\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?|сегодня|вчера|today|yesterday|недавно""",
+        )
+
+        private fun status(part: String): Boolean = STATUS.matches(part.lowercase().replace('ё', 'е').replace('\u00A0', ' ').trim())
+
+        /**
+         * K94: what tells a page of a browser from another one: its address and the words at its top (a web messenger's open
+         * chat), without statuses, numbers and buttons known only by their description.
+         */
+        fun pageKey(screen: CompressedScreen, address: (UiNode) -> Boolean): Set<String> {
+            val top = screen.elements.values.filter { n -> address(n) || !n.editable && n.bounds.bottom <= screen.displayHeight * PAGE_HEAD }
+            return top.mapNotNullTo(LinkedHashSet()) { n ->
+                val text = n.text?.takeIf { it.isNotBlank() } ?: return@mapNotNullTo null
+                if (address(n)) return@mapNotNullTo text.trim()
+                if (status(text)) null else titleKey(text)?.replace(Regex("\\d+"), "")?.replace(Regex(" +"), " ")?.trim()?.ifEmpty { null }
+            }
+        }
+
+        private const val PAGE_HEAD = 0.25
 
         private val TITLE_IDS = listOf("title", "name", "conversation_contact", "header")
         private val NOT_A_TITLE = setOf(
