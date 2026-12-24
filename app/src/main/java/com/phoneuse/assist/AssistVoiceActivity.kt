@@ -95,9 +95,13 @@ class AssistVoiceActivity : ComponentActivity() {
             VoiceBridge.deliver(id, text)
         } else if (!text.isNullOrBlank()) {
             val result = AssistSession.sender.submit(text, conversation) {}
+            if (result is SubmitResult.Taken && result.stopped) {
+                com.phoneuse.app.Refusals.tell(applicationContext, com.phoneuse.voice.TaskWords.STOPPED, byVoice = true)
+            }
             // No sheet to keep open here: say why and keep the words visible.
             if (result is SubmitResult.Blocked) {
-                com.phoneuse.app.Refusals.tell(applicationContext, "${result.reason}: $text", byVoice = true)
+                val own = result.reason == AssistSender.BUSY || result.reason == AssistSender.NO_SERVICE
+                com.phoneuse.app.Refusals.tell(applicationContext, if (own) "${result.reason}: $text" else result.reason, byVoice = true)
             }
         }
     }

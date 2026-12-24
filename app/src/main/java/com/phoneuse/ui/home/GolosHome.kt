@@ -112,7 +112,8 @@ fun GolosHome(
     val context = androidx.compose.ui.platform.LocalContext.current
     val voice = rememberVoiceInput(
         onText = { text ->
-            if (text.isNotBlank()) {
+            // K95: «первый» to the task's question and «стоп» are for the running task, not a new one.
+            if (text.isNotBlank() && !com.phoneuse.assist.AssistSession.saidToTask(context, text)) {
                 // GOLOS K66: in headphones (Settings) the answer is read and GOLOS listens again: a conversation.
                 com.phoneuse.assist.ConversationLoop.followAppVoiceTask(context)
                 onVoiceTask(text)

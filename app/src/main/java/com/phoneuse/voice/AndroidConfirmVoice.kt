@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.phoneuse.i18n.AppLanguage
 import com.phoneuse.i18n.Lang
+import com.phoneuse.app.AppVoice
 import com.phoneuse.app.ReadAloud
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -69,6 +70,7 @@ class AndroidConfirmVoice(
             }
         }
         try {
+            AppVoice.awaitReader(context) // K95: TalkBack may still be reading the card
             recognizer.start(lang.tag(device()))
             withTimeoutOrNull(LISTEN_MS) { heard.await() }
         } finally {

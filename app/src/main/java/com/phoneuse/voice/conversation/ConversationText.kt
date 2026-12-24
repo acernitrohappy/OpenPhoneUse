@@ -1,6 +1,7 @@
 package com.phoneuse.voice.conversation
 
 import com.phoneuse.i18n.tr
+import com.phoneuse.voice.OpenQuestion
 
 /** GOLOS K66: what the conversation says aloud and shows. Russian comes from tools/i18n/ru.json. */
 object ConversationText {
@@ -17,6 +18,7 @@ object ConversationText {
         ConversationLine.CARRY_ON -> tr("OK, carrying on.", "네, 계속할게요.")
         ConversationLine.INTERRUPTED -> tr("Recording was interrupted. Press the button and say it again.", "녹음이 중단됐어요. 버튼을 누르고 다시 말해 주세요.")
         ConversationLine.NOT_HEARD -> tr("Didn't catch that. Press the button and say it again.", "잘 못 들었어요. 버튼을 누르고 다시 말해 주세요.")
+        ConversationLine.WHICH_OPTION -> OpenQuestion.again()
         ConversationLine.BYE -> tr("OK. Call me when you need me.", "네. 필요하면 불러 주세요.")
     }
 

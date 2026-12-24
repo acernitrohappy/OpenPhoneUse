@@ -865,6 +865,19 @@ object PathPhrases {
     private fun clean(message: String): String =
         Spoken.core(message).replace(Regex("[«»\"“”„]"), "").replace(Regex("\\s+"), " ").trimEnd('.', '!', '?', ' ')
 
+    /** K95: [message] for a path's name: only what is plainly not a part of it goes («пожалуйста», «Люцирион», «…, голос»). */
+    private fun asNamed(message: String): String {
+        var t = Spoken.search(message)
+        while (true) {
+            val next = Spoken.search(CALLED.replace(t, ""))
+            if (next == t) break
+            t = next
+        }
+        return t.replace(Regex("[«»\"“”„]"), "").replace(Regex("\\s+"), " ").trimEnd('.', '!', '?', ',', ' ')
+    }
+
+    private val CALLED = Regex("(?:\\s+(?:л[юу]цирион|лусирион|lucirion)(?:\\s+(?:войс|voice))?|\\s*[,.;!]\\s*(?:голос|golos|спасибо|давай(?:те)?|ну|блин))[\\s,.!?;]*$", O)
+
     /** K93: «научись говорить быстрее» asks about the helper itself: not a path. */
     private val NOT_A_PATH = Regex("^(?:не\\s|говорить|читать|слушать|слышать|понимать|отвечать|разговаривать|молчать|быть|думать|работать|меня\\s)", O)
 
@@ -888,19 +901,23 @@ object PathPhrases {
             if (plain in NO) return Ask.No
         }
         if (recording && FINISH.matches(t)) return Ask.Finish
+        // K95: the name as it was said («включи голос»); [t] has lost its «голос», «давай», «спасибо».
+        val full = LEAD_YES.takeIf { keep != null }?.replace(asNamed(message), "") ?: asNamed(message)
         TEACH.firstNotNullOfOrNull { it.find(t) }?.let { m ->
-            val name = title(m.groupValues[1].takeIf { it.isNotBlank() })
+            val name = title(m.groupValues[1].takeIf { it.isNotBlank() })?.let { short ->
+                title(TEACH.firstNotNullOfOrNull { it.find(full) }?.groupValues?.get(1)) ?: short
+            }
             if (name != null && NOT_A_PATH.containsMatchIn(name)) return null
             return Ask.Teach(name, m.groupValues[2].isNotBlank())
         }
-        SAVE.firstNotNullOfOrNull { it.find(t) }?.let { m ->
+        SAVE.firstNotNullOfOrNull { it.find(full) ?: it.find(t) }?.let { m ->
             val name = title(m.groupValues[1]) ?: return null
             // «Запомни как навык …» is K59's.
             if (Regex("^(?:навык|skill)(?![а-яёa-z])", O).containsMatchIn(name)) return null
             return Ask.Save(name, m.groupValues[2].isNotBlank())
         }
         if (LIST.any { it.matches(t) }) return Ask.List
-        FORGET.firstNotNullOfOrNull { it.find(t) }?.let { m -> return title(m.groupValues[1])?.let { Ask.Forget(it) } }
+        FORGET.firstNotNullOfOrNull { it.find(full) ?: it.find(t) }?.let { m -> return title(m.groupValues[1])?.let { Ask.Forget(it) } }
         return null
     }
 }
@@ -927,6 +944,7 @@ object PathMatch {
 
     /** The best saved path for [message], or null. */
     fun best(message: String, saved: List<Skill>): Match? {
+        asSaid(message, saved)?.let { return it }
         val said = words(Spoken.core(message))
         if (said.isEmpty()) return null
         var best: Match? = null
@@ -946,6 +964,33 @@ object PathMatch {
         }
         return best
     }
+
+    /**
+     * K95: a path whose own phrase stands in [message] as it was said: «голос мамы», «слушай радио», «давай домой» begin
+     * with words that are an address or a filler elsewhere. Around the phrase only such words may be (or, after it, the
+     * text of its typed step). The longest phrase wins.
+     */
+    private fun asSaid(message: String, saved: List<Skill>): Match? {
+        val said = words(message)
+        for (skill in saved.sortedByDescending { words(it.title).size }) {
+            val own = words(skill.title)
+            if (own.isEmpty() || own.size > said.size) continue
+            for (i in 0..said.size - own.size) {
+                if (said.subList(i, i + own.size) != own) continue
+                if (i > 0 && Spoken.lead(said.take(i).joinToString(" ") + " $MARK") != MARK) break
+                val rest = said.drop(i + own.size)
+                if (rest.isEmpty()) return Match(skill, 1.0, null)
+                if (PathBuild.TEXT in skill.params) {
+                    if (rest[0] in LATER) break
+                    return Match(skill, 1.0, tail(message, i + own.size))
+                }
+                if (Spoken.core("$MARK " + rest.joinToString(" ")) == MARK) return Match(skill, 1.0, null)
+            }
+        }
+        return null
+    }
+
+    private const val MARK = "ъъъ"
 
     /** K93: words of [said] (not of the path's own phrase) that make it anything but the request to do it now. */
     private fun stray(said: List<String>, own: List<String>): Boolean {

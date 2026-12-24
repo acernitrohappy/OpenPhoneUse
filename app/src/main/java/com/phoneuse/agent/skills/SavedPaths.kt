@@ -57,7 +57,8 @@ internal class SavedPaths(
             is PathPhrases.Ask.Forget -> return forget(ask.title)
             PathPhrases.Ask.Yes -> return answer(pending!!, yes = true)
             PathPhrases.Ask.No -> return answer(pending!!, yes = false)
-            null -> if (!modelReady && !PathDemo.open && PathPhrases.parse(message, recording = true) == PathPhrases.Ask.Finish) {
+            // K95: a plain «стоп» is not about a path: the quick commands answer it.
+            null -> if (!modelReady && !PathDemo.open && QuickIntent.parse(message) != QuickIntent.Stop && PathPhrases.parse(message, recording = true) == PathPhrases.Ask.Finish) {
                 return failed(tr("No path is being recorded now. Say «watch and learn» to begin.", "지금은 경로를 기록하고 있지 않아요. 시작하려면 «보고 배워»라고 말해 주세요."))
             }
         }

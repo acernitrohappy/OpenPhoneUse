@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +43,19 @@ object SpeechRules {
      */
     fun question(screenReader: Boolean, wanted: Boolean, locked: Boolean, voiceAsks: Boolean): SpeechChannel =
         if (locked || voiceAsks) SpeechChannel.NONE else line(screenReader, wanted)
+
+    /**
+     * K95: how long the microphone still waits at [now] for a screen reader that was given [last] to read: its end cannot
+     * be known, so it is reckoned from the length. Never under [READER_MIN_MS] (it also names what was just pressed).
+     */
+    fun readerPause(last: Announcement?, now: Long): Long {
+        val need = last?.let { READER_MIN_MS + it.text.length * READER_CHAR_MS - (now - it.at) } ?: 0L
+        return need.coerceIn(READER_MIN_MS, READER_MAX_MS)
+    }
+
+    const val READER_MIN_MS = 700L
+    const val READER_CHAR_MS = 65L
+    const val READER_MAX_MS = 8_000L
 }
 
 /** Whether a screen reader reads the screen by touch (TalkBack and the like). */
@@ -87,6 +101,16 @@ object AppVoice {
                 SpeechChannel.NONE -> Unit
             }
         }
+    }
+
+    /**
+     * K95: before a microphone opens: with a screen reader on, its voice would be heard as the user's. [cut]: the user
+     * pressed to speak, so the reader is asked to fall silent instead of being waited for.
+     */
+    suspend fun awaitReader(context: Context, cut: Boolean = false) {
+        if (!ScreenReader.on(context)) return
+        if (cut) runCatching { context.applicationContext.getSystemService(AccessibilityManager::class.java)?.interrupt() }
+        delay(SpeechRules.readerPause(_announcements.value.takeUnless { cut }, System.currentTimeMillis()))
     }
 
     /** Gives [text] to the live region (a screen reader reads it). */

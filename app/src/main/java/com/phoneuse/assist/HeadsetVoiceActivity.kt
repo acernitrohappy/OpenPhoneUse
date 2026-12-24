@@ -49,6 +49,8 @@ import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.voice.ConversationBar
 import com.phoneuse.ui.voice.VoiceSheet
 import com.phoneuse.ui.voice.rememberVoiceInput
+import com.phoneuse.voice.ConfirmVoiceBusy
+import com.phoneuse.voice.TaskWords
 import com.phoneuse.voice.VoiceCue
 import com.phoneuse.voice.VoiceCues
 import com.phoneuse.voice.VoicePhase
@@ -129,6 +131,13 @@ class HeadsetVoiceActivity : ComponentActivity() {
                 val run by HandsFreeRun.state.collectAsState()
                 val voice = rememberVoiceInput(
                     onText = { text ->
+                        if (HandsFreeRun.state.value is HandsFreeRun.State.Working) {
+                            // K95: said during the task: an answer to its question, a stop, or nothing it can take.
+                            if (!AssistSession.saidToTask(applicationContext, text)) {
+                                VoiceCues.tell(this@HeadsetVoiceActivity, VoiceCue.ERROR, HandsFreeText.STILL_WORKING)
+                            }
+                            return@rememberVoiceInput
+                        }
                         HandsFreeRun.ask(applicationContext, text, locked)
                         // K66: the answer is read, then GOLOS listens again (Settings → Headphones → Conversation).
                         if (HandsFreeRun.state.value is HandsFreeRun.State.Working && ConversationLoop.wanted(this@HeadsetVoiceActivity)) {
@@ -142,7 +151,10 @@ class HeadsetVoiceActivity : ComponentActivity() {
                     HandsFree.setHost(
                         HeadsetVoiceHost {
                             val s = voice.state.phase
-                            if (HandsFreeRun.state.value is HandsFreeRun.State.Working) {
+                            if (HandsFreeRun.state.value is HandsFreeRun.State.Working && !ConfirmVoiceBusy.busy) {
+                                // K95: the task may be told «стоп» or answered; a confirmation keeps the microphone (K66).
+                                voice.toggle()
+                            } else if (HandsFreeRun.state.value is HandsFreeRun.State.Working) {
                                 // K91 (V10): the press is answered, not swallowed.
                                 VoiceCues.tell(this@HeadsetVoiceActivity, VoiceCue.ERROR, HandsFreeText.STILL_WORKING)
                             } else if (s == VoicePhase.IDLE || s == VoicePhase.ERROR) {
@@ -181,6 +193,8 @@ class HeadsetVoiceActivity : ComponentActivity() {
                         LaunchedEffect(s) {
                             // Done: once the answer has been read (or at once when there is nothing to read), close.
                             if (s is HandsFreeRun.State.Done && !conversationHere) {
+                                // K95: a microphone opened during the task does not hear its answer.
+                                voice.cancel()
                                 AnswerWait.untilRead(ReadAloud.speaking, expect = true)
                                 delay(LINGER_MS)
                                 HandsFreeRun.reset()
@@ -292,8 +306,19 @@ internal object HandsFreeRun {
     fun ask(context: Context, text: String, locked: Boolean) {
         val words = text.trim()
         if (words.isEmpty() || _state.value is State.Working) return
-        _state.value = State.Working
         val app = context.applicationContext
+        // K95: another task (from the screen) runs: its answer or its stop, not a new request.
+        AssistSession.forTask(words)?.let { t ->
+            val said = when (t) {
+                TaskWords.Taken.Answered -> HandsFreeText.WORKING
+                TaskWords.Taken.Stopped -> TaskWords.STOPPED
+                is TaskWords.Taken.Unclear -> t.say
+            }
+            VoiceCues.tell(app, VoiceCue.END, said)
+            _state.value = State.Done(said)
+            return
+        }
+        _state.value = State.Working
         scope.launch {
             val startedAt = System.currentTimeMillis()
             // K91 (V10): why it could not start or that there is no answer is said too; before, a refusal was shown for
