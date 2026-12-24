@@ -17,8 +17,10 @@ object QuickRun {
      * Whether [text] will most likely be done without the model: then the paired computer is not waited for (K37 asks
      * it for up to a few seconds), since no model is needed. The quick path may still hand the task to the model.
      */
-    fun likely(allowed: Boolean, text: String): Boolean {
+    fun likely(allowed: Boolean, said: String): Boolean {
         if (!allowed) return false
+        // K93: as the loop reads it (hesitations and talk around the request aside).
+        val text = com.phoneuse.agent.intent.Utterance.resolve(said).phrase
         // K65: a «Глаза закрыты» screen command needs no model; «что на фото» may want the computer's eyes.
         com.phoneuse.eyesfree.EyesFreeCommand.parse(text)?.let {
             return it != com.phoneuse.eyesfree.EyesFreeCommand.Photo && !(it is com.phoneuse.eyesfree.EyesFreeCommand.ReadMore && it.bare)

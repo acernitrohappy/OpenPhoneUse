@@ -122,7 +122,9 @@ object ConversationWords {
     private val NEVERMIND_PAIRS = listOf(listOf("не", "надо"), listOf("never", "mind"), listOf("не", "нужно"))
 
     /** «Хватит», «спасибо, всё», «на сегодня всё», "that's all, thanks": the conversation ends. */
-    fun endsConversation(text: String?): Boolean {
+    fun endsConversation(said: String?): Boolean {
+        // «сто стоп», «э… хватит»: the word that was meant.
+        val text = said?.let { com.phoneuse.agent.intent.Utterance.word(it) }
         // K93: while a path is being shown («смотри и запомни»), «всё» and «хватит» end the recording, not the conversation.
         if (text != null && PathDemo.open && PathPhrases.parse(text, recording = true) == PathPhrases.Ask.Finish) return false
         return onlyOf(text, END + SILENCE) || goodbye(text)
@@ -137,10 +139,10 @@ object ConversationWords {
     private val GOODBYES = listOf("до свидания", "до свиданья", "до встречи", "до завтра", "спокойной ночи").map { ConfirmAnswerParser.tokens(it) }
 
     /** K93: a plain order to stop now («стоп», «замолчи», «хватит»), typed or said to a running task: never an instruction for it. */
-    fun stopsNow(text: String?): Boolean = onlyOf(text, STOP_TASK + SILENCE)
+    fun stopsNow(text: String?): Boolean = onlyOf(text?.let { com.phoneuse.agent.intent.Utterance.word(it) }, STOP_TASK + SILENCE)
 
     /** «Стоп», «отмена», «хватит», «подожди»: the running task stops. An ending phrase stops it too. */
-    fun stopsTask(text: String?): Boolean = onlyOf(text, STOP_TASK + END + SILENCE)
+    fun stopsTask(text: String?): Boolean = onlyOf(text?.let { com.phoneuse.agent.intent.Utterance.word(it) }, STOP_TASK + END + SILENCE)
 
     /** The answer to the question about a new task while one runs. */
     fun choice(text: String?): NewTaskChoice {

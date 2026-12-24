@@ -89,6 +89,10 @@ object HalfPhrase {
         val w = all.subList(0, end)
         if (w.isEmpty()) return null
         val last = w.last()
+        // K93: «напомни сделать уроки» (when?), «напиши маме» (what?).
+        if (com.phoneuse.agent.QuickParser.remindWhen(Spoken.core(raw))) return Cut(raw, tail(w, 4), tr("when should I remind you?", "언제 알려 드릴까요?"))
+        if (com.phoneuse.agent.QuickParser.messageTo(raw)) return Cut(raw, w.joinToString(" "), Verb.WRITE.question())
+        if (w.size == 2 && verbOf(w[0]) in setOf(Verb.WRITE, Verb.SEND) && w[1] in setOf("сообщение", "смс", "письмо")) return Cut(raw, w.joinToString(" "), tr("to whom, and what?", "누구에게, 뭐라고 할까요?"))
         clockless(w)?.let { return Cut(raw, w.joinToString(" ").takeLast(60), it) }
         if (w.size >= 2 && last in DANGLING) return Cut(raw, tail(w, 1), tr("please say the rest.", "나머지를 말해 주세요."))
         val verb = verbOf(last) ?: return null
@@ -147,6 +151,8 @@ object HalfPhrase {
         val aw = words(a)
         if (aw.isEmpty()) return head
         val hw = words(head)
+        // «напомни сделать уроки» + «семь вечера» → «напомни сделать уроки в семь вечера».
+        if (com.phoneuse.agent.QuickParser.remindWhen(head)) return if (aw.first() in setOf("в", "во", "через", "завтра", "сегодня", "на", "к")) "$head $a" else "$head в $a"
         // «поставь будильник» + «семь утра» → «поставь будильник на семь утра».
         if (clockless(hw) != null) return if (aw.first() in setOf("на", "в", "к", "через")) "$head $a" else "$head на $a"
         // A whole request of its own: it starts with an opening verb and names more than the missing part.

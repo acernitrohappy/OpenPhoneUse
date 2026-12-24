@@ -6,6 +6,9 @@ import com.phoneuse.screen.UiNode
 
 enum class GlobalAction { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS }
 
+/** GOLOS K93: the phone line as the sound mode shows it (no permission); [UNKNOWN]: not read. */
+enum class CallState { NONE, RINGING, ACTIVE, UNKNOWN }
+
 /**
  * What the action before a settle was: [ACTION] a touch, key or text (short settle); [APP] an app was opened
  * (a cold start can sit on a quiet splash screen, so it waits longer); [LINK] a link or intent was opened (waits
@@ -78,6 +81,12 @@ interface DeviceController {
 
     /** Whether the phone is playing sound or in a call right now: a run's result can be that the user stays with it. */
     fun playingOrInCall(): Boolean = false
+
+    /** GOLOS K93: whether a call rings or goes on now. */
+    fun callState(): CallState = CallState.UNKNOWN
+
+    /** GOLOS K93: the headset's one button (Android 12+): takes a ringing call, ends the one that goes on. */
+    suspend fun headsetButton(): Boolean = false
 
     /**
      * After an action: waits until the UI settles (first UI event, then a short quiet or a stable tree; capped).

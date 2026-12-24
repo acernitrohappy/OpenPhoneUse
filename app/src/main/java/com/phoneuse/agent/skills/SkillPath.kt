@@ -50,7 +50,7 @@ internal class SkillPath(
         // K86: a close wording of a saved path, where nothing else reads the message.
         val ask = SkillPhrases.parse(message) ?: return with(paths) { close(message) }
         // The quick commands keep their own phrases (K43–K56): a built-in path only where none of them applies.
-        if (ask.isBuiltin() && (QuickIntent.parse(message).let { it != null && it !is QuickIntent.OpenApp } || QuickIntent.compound(message) != null)) return null
+        if (ask.isBuiltin() && (QuickIntent.parse(message).let { it != null && it !is QuickIntent.OpenApp } || ask !is SkillPhrases.Ask.AppSearch && QuickIntent.compound(message) != null)) return null
         // K67: a web search, the map around, a reply from a notification, a document read: the system's own ways.
         if (ask.isSystem()) return with(AnyAppPath(executor, evidence, book, lookWaitMs)) { perform(ask) }
         if (!has("open_app") && ask.isBuiltin()) return null

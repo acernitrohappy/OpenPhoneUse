@@ -303,6 +303,25 @@ class ToolExecutor(
     /** The live screen's hash (see [DeviceController.screenHash]). */
     suspend fun liveScreenHash(): Int? = device.screenHash()
 
+    /** GOLOS K93: a call that rings or goes on now ([DeviceController.callState]). */
+    fun callState(): CallState = device.callState()
+
+    enum class Handset { DONE, FAILED, LOCKED }
+
+    /**
+     * GOLOS K93: the headset's button for the user's own «возьми трубку» / «положи трубку» (never offered to the model): takes
+     * the call that rings or ends the one that goes on, and waits for the line to be [wanted].
+     */
+    suspend fun headsetButton(wanted: CallState): Handset {
+        if (com.phoneuse.voice.headset.LockedHandsFree.isActive) return Handset.LOCKED
+        if (!device.headsetButton()) return Handset.FAILED
+        repeat(HANDSET_LOOKS) {
+            kotlinx.coroutines.delay(HANDSET_WAIT_MS)
+            if (device.callState() == wanted) return Handset.DONE
+        }
+        return Handset.FAILED
+    }
+
     suspend fun observe(): ToolResult {
         markThirdParty()
         return screenResult("", refresh()).also { r -> r.screen?.let { lastScreen = it } }
@@ -1781,6 +1800,8 @@ class ToolExecutor(
         private val SYSTEM_TOUCH_TOOLS = setOf("tap", "long_press", "swipe")
 
         const val TARGET_WAIT_MS = 3000L
+        private const val HANDSET_LOOKS = 10
+        private const val HANDSET_WAIT_MS = 200L
         const val TARGET_POLL_MS = 150L
 
         /**

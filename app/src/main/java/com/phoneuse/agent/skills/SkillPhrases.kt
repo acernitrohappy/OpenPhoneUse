@@ -104,13 +104,14 @@ object SkillPhrases {
     )
 
     /** The web search engine as the app's first word: «в гугле котиков». «В гугл картах …» is the maps app (an app search). */
-    private val GOOGLE = setOf("гугле", "гугл", "гугель", "гугеле", "google", "гугли")
-    private val GOOGLE_APPS = setOf("картах", "карты", "maps", "плей", "play", "фото", "photos", "диске", "drive", "драйве", "переводчике", "translate", "keep")
-    private val WEB = listOf(Regex("^(?:загугли|погугли|google)\\s+(.+)$", O))
+    private val GOOGLE = setOf("гугле", "гугл", "гугель", "гугеле", "google", "гугли", "яндексе", "яндекс", "браузере")
+    private val GOOGLE_APPS = setOf("картах", "карты", "maps", "плей", "play", "фото", "photos", "диске", "drive", "драйве", "переводчике", "translate", "keep", "музыке", "навигаторе", "маркете", "диск", "еде", "такси")
+    private val WEB = listOf(Regex("^(?:загугли|погугли|google)\\s+(.+)$", O),
+        Regex("^(?:узнай|посмотри|глянь|почитай|спроси|проверь)\\s+(?:мне\\s+)?(?:в|у)\\s+(?:интернете|инете|сети|гугле|гугла|яндексе|яндекса|браузере)\\s*,?\\s+(.+)$", O))
 
     private const val NEAR = "(?:рядом(?:\\s+со\\s+мной)?|поблизости|неподал[её]ку|недалеко|около\\s+меня|возле\\s+меня|вокруг)"
     private val NEARBY = listOf(
-        Regex("^(?:найди|покажи|поищи|ищи|где|подскажи)\\s+(?:мне\\s+)?(?:здесь\\s+|тут\\s+)?(?:самую\\s+|самый\\s+|самое\\s+)?ближайш[а-я]*\\s+(.+?)(?:\\s+$NEAR)?$", O),
+        Regex("^(?:(?:найди|покажи|поищи|ищи|подскажи|скажи)\\s+(?:мне\\s+)?где|найди|покажи|поищи|ищи|где|подскажи)\\s+(?:мне\\s+)?(?:(?:есть|находится)\\s+)?(?:здесь\\s+|тут\\s+)?(?:самую\\s+|самый\\s+|самое\\s+)?ближайш[а-я]*\\s+(.+?)(?:\\s+$NEAR)?$", O),
         Regex("^(?:найди|покажи|поищи|ищи|где)\\s+(?:мне\\s+)?(?:здесь\\s+|тут\\s+)?$NEAR\\s+(.+)$", O),
         Regex("^(?:найди|покажи|поищи|ищи|где)\\s+(?:мне\\s+)?(.+?)\\s+$NEAR$", O),
         Regex("^(?:find|show)\\s+(?:me\\s+)?(?:the\\s+)?nearest\\s+(.+)$", O),
@@ -142,7 +143,7 @@ object SkillPhrases {
     /** Whether [said] is a person or somebody's thing, never a place. */
     private fun somebody(said: String): Boolean {
         val w = said.lowercase().replace('ё', 'е').split(' ')
-        return w.any { it in OWNED || PEOPLE.any { p -> it.startsWith(p) } || KinNames.alternates(it).isNotEmpty() }
+        return w.any { it in OWNED || PEOPLE.any { p -> it.startsWith(p) } || KinNames.known(it) }
     }
 
     private val PEOPLE = listOf("друг", "друз", "подруг", "сосед", "ребен", "внук", "внуч", "муж", "жен", "человек", "люд")
@@ -152,6 +153,12 @@ object SkillPhrases {
     )
 
     /** K93: «аптека рядом», «есть рядом аптека», «где здесь магазин», «как дойти до аптеки»: only the places above. */
+    /** «покажи на карте поликлинику»: the map is named, so any place. */
+    private val ON_MAP = Regex("^(?:найди|покажи|поищи|открой|посмотри)\\s+(?:мне\\s+)?(?:(?:на|в)\\s+(?:карте|картах)\\s+(.+)|(.+?)\\s+(?:на|в)\\s+(?:карте|картах))$", O)
+
+    /** «открой ютуб и найди приколы»: one search, in two steps. */
+    private val OPEN_AND_FIND = Regex("^(?:открой|запусти|зайди\\s+(?:в|на)|включи)\\s+(ютуб[а-я]*|youtube)\\s*,?\\s+(?:и\\s+)?(?:там\\s+)?(найди|поищи|включи|поставь)\\s+(?:там\\s+|мне\\s+)?(.+)$", O)
+
     private val NEAR_PLACE = listOf(
         Regex("^(?:(?:есть|какая|какой|какие)\\s+(?:ли\\s+)?)?$NEAR\\s+(?:есть\\s+)?(?:какая-нибудь\\s+|какой-нибудь\\s+)?(\\S+)$", O),
         Regex("^(?:(?:есть|какая|какой|какие)\\s+(?:ли\\s+)?)?(?:ближайш[а-я]*\\s+)?(?:какая-нибудь\\s+|какой-нибудь\\s+)?(\\S+)\\s+(?:(?:тут|здесь|есть)\\s+)*$NEAR$", O),
@@ -256,7 +263,7 @@ object SkillPhrases {
         // K67: a reply keeps its text as said (commas and all), so it is read before anything else.
         val bare = REPLY_BARE.find(whole)?.takeIf { m ->
             val who = m.groupValues[1]
-            who.last().isLetter() && (KinNames.alternates(who).isNotEmpty() || who.first().isUpperCase()) &&
+            who.last().isLetter() && (KinNames.person(who) || who.first().isUpperCase()) &&
                 m.groupValues[2].let { '|' !in it && REPLY.none { r -> r.containsMatchIn(whole) } }
         }
         (REPLY.firstNotNullOfOrNull { it.find(whole) } ?: bare)?.let { m ->
@@ -271,6 +278,10 @@ object SkillPhrases {
         if (READ_DOC.any { it.matches(t) }) return Ask.ReadDocument
         if (READ_MORE.any { it.matches(t) }) return Ask.ReadMore
         val near = clean(Spoken.core(message))
+        ON_MAP.find(near)?.let { m ->
+            val said = m.groupValues[1].ifEmpty { m.groupValues[2] }.trim()
+            if (said.isNotEmpty() && !somebody(said)) return Ask.Nearby(place(said), said)
+        }
         NEAR_PLACE.firstNotNullOfOrNull { r -> r.find(near)?.groupValues?.get(1)?.let(::placeOf) }?.let { return Ask.Nearby(it, it) }
         NEARBY.firstNotNullOfOrNull { it.find(near) }?.groupValues?.get(1)?.trim()
             ?.takeIf { said ->
@@ -279,6 +290,12 @@ object SkillPhrases {
             ?.takeIf { it.isNotEmpty() && it.split(' ').size <= 3 && it.lowercase() !in NOT_PLACES && !it.lowercase().startsWith("в ") }
             ?.let { said -> return Ask.Nearby(place(said), said) }
         WEB.firstNotNullOfOrNull { it.find(t) }?.let { m -> return m.groupValues[1].trim().takeIf { it.isNotEmpty() }?.let { Ask.WebSearch(it) } }
+        OPEN_AND_FIND.find(t)?.let { m ->
+            val words = m.groupValues[3].split(' ').filter { it.isNotEmpty() }
+            // «… найди кофе и поставь лайк»: more than a search is the model's.
+            if (words.zipWithNext().any { (a, b) -> a.lowercase() in AND && b.lowercase().replace('ё', 'е') in SECOND }) return null
+            return Ask.AppSearch(listOf(m.groupValues[1]) + words, play = m.groupValues[2].lowercase() in setOf("включи", "поставь"))
+        }
         PLAY_IN.find(t)?.let { m -> return Ask.AppSearch(listOf(m.groupValues[1]) + m.groupValues[2].split(' ').filter { it.isNotEmpty() }, play = true) }
         // «… и включи»: the search part is read as usual, then marked to play.
         PLAY.find(t)?.let { m ->

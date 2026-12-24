@@ -188,7 +188,7 @@ object FuzzyIntent {
         if (kind == Kind.CALL_WHO) return if (m.score >= HIGH) Guess(kind, "", Level.HIGH, m.score, ASK_WHO) else null
         // «найди расписание врача в телефоне», «открой фото мамы»: not the dialler, not somebody's gallery.
         if (kind == Kind.APP_SEARCH && m.app?.say in PHONE) return null
-        if (kind == Kind.OPEN_APP && words.any { com.phoneuse.agent.skills.KinNames.alternates(it).isNotEmpty() }) return null
+        if (kind == Kind.OPEN_APP && words.any { com.phoneuse.agent.skills.KinNames.known(it) }) return null
         // «поставь музыку на будильник»: nothing is played in the clock or the camera.
         if (kind == Kind.APP_PLAY && m.app?.shown in NO_PLAYER) return null
         val phrase = canonical(m) ?: return null

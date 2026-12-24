@@ -71,6 +71,11 @@ internal class QuickPath(
         is QuickIntent.DateIn, is QuickIntent.Help, QuickIntent.Stop, is QuickIntent.Maybe, QuickIntent.SayAgain -> emptyList()
         is QuickIntent.Media -> listOf("media_control")
         QuickIntent.NextAlarm -> listOf("next_alarm")
+        is QuickIntent.Message -> listOf("find_contact", "open_app", "tap", "type_text", "get_screen")
+        is QuickIntent.ReplyLast -> listOf(MessengerModule.READ, MessengerModule.REPLY)
+        is QuickIntent.PhoneCall -> emptyList()
+        is QuickIntent.Route -> listOf("open_uri")
+        QuickIntent.ClearNotices -> listOf("notifications_recent", "dismiss_notifications")
         is QuickIntent.Remind -> listOf("remind_at")
         is QuickIntent.RecentCalls -> listOf(PeopleModule.RECENT_CALLS)
         is QuickIntent.Redial -> listOf(PeopleModule.RECENT_CALLS, "call")
@@ -98,6 +103,11 @@ internal class QuickPath(
         QuickIntent.Stop -> done(tr("OK, stopped.", "네, 멈췄어요."))
         is QuickIntent.Media -> media(intent)
         QuickIntent.NextAlarm -> nextAlarm()
+        is QuickIntent.Message -> message(intent)
+        is QuickIntent.ReplyLast -> replyLast(intent.text)
+        is QuickIntent.PhoneCall -> handset(intent.answer)
+        is QuickIntent.Route -> route(intent.to)
+        QuickIntent.ClearNotices -> clearNotices()
         is QuickIntent.Remind -> remind(intent)
         is QuickIntent.RecentCalls -> recentCalls(intent.missed)
         is QuickIntent.Redial -> redial(intent.dialled)
@@ -145,8 +155,13 @@ internal class QuickPath(
     private suspend fun FlowCollector<AgentEvent>.remind(intent: QuickIntent.Remind): AgentEvent.Finished {
         val from = now()
         val a = intent.at
-        val at = a.inSeconds?.let { from.plusSeconds(it.toLong()) } ?: from.withHour(a.hour).withMinute(a.minute).withSecond(0).withNano(0).let {
-            if (a.tomorrow || !it.isAfter(from)) it.plusDays(1) else it
+        val at = a.inSeconds?.let { from.plusSeconds(it.toLong()) } ?: from.withHour(a.hour).withMinute(a.minute).withSecond(0).withNano(0).let { t ->
+            when {
+                // «в пятницу»: the next one (today only while the time is still ahead).
+                intent.day != null -> t.with(java.time.temporal.TemporalAdjusters.nextOrSame(intent.day)).let { if (it.isAfter(from)) it else it.plusWeeks(1) }
+                a.tomorrow || !t.isAfter(from) -> t.plusDays(1)
+                else -> t
+            }
         }
         val what = tr("The reminder", "알림")
         val r = tool("remind_at", buildJsonObject { put("time", at.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)); put("text", intent.text) }, tr("Reminder: ${intent.text}", "알림: ${intent.text}"))
@@ -155,7 +170,11 @@ internal class QuickPath(
         evidence.tool("remind_at", r.output, true)
         if (!r.output.startsWith("OK")) return failed(tr("$what did not work.", "$what 하지 못했어요."))
         val clock = at.format(DateTimeFormatter.ofPattern("H:mm"))
-        val whenText = if (at.toLocalDate() == from.toLocalDate()) tr("today at $clock", "오늘 $clock") else tr("tomorrow at $clock", "내일 $clock")
+        val whenText = when (at.toLocalDate()) {
+            from.toLocalDate() -> tr("today at $clock", "오늘 $clock")
+            from.toLocalDate().plusDays(1) -> tr("tomorrow at $clock", "내일 $clock")
+            else -> tr("${dayText(at)} at $clock", "${dayText(at)} $clock")
+        }
         return done(tr("I will remind you $whenText: «${intent.text}».", "$whenText 알려 드릴게요: «${intent.text}»."))
     }
 
@@ -410,7 +429,7 @@ internal class QuickPath(
      * model: the app was [opened] and only the rest needs a model; there is no such app; it is a banking app. Null: only
      * the model is missing, and the caller says so. Nothing is run.
      */
-    suspend fun withoutModel(message: String, opened: Opened?): AgentEvent.Finished? {
+    suspend fun FlowCollector<AgentEvent>.withoutModel(message: String, opened: Opened?): AgentEvent.Finished? {
         if (opened != null) {
             val note = if (opened.reached) {
                 tr("I opened «${opened.label}», but I cannot do the rest without the neural network yet.", "«${opened.label}»은(는) 열었지만 나머지는 신경망 없이는 아직 못 해요.")
@@ -419,6 +438,7 @@ internal class QuickPath(
             }
             return AgentEvent.Finished("", stayInApp = opened.reached, status = TaskStatus.PARTIAL, note = note)
         }
+        if (QuickParser.clockPage(message)) return clockPage()
         val intent = QuickIntent.parse(message) as? QuickIntent.OpenApp ?: QuickIntent.compound(message)?.app ?: return null
         val apps = try {
             executor.installedApps()
@@ -433,7 +453,8 @@ internal class QuickPath(
         val whole = QuickApps.resolve(intent, apps)
         val found = if (whole == QuickApps.Found.None) QuickApps.resolve(intent.copy(name = AppCopy.parse(intent.name).name), apps) else whole
         return when (found) {
-            QuickApps.Found.None -> failed(tr("There is no such app on this phone: «${intent.name}».", "이 휴대폰에 그런 앱이 없어요: «${intent.name}»."))
+            // K93: «такого приложения нет» only of a name surely heard as an app's; else the words were not understood.
+            QuickApps.Found.None -> if (!QuickApps.surelyApp(intent.name)) null else failed(tr("There is no such app on this phone: «${intent.name}».", "이 휴대폰에 그런 앱이 없어요: «${intent.name}»."))
             // K26: with a model a bank is opened on request and never operated; without one it is not opened either.
             is QuickApps.Found.One -> if (BankAppPolicy.isBlocked(found.app.packageName, found.app.label)) {
                 failed(tr("I do not open banking apps without the neural network, and I never operate them. Open «${found.app.label}» yourself.", "신경망 없이는 은행 앱을 열지 않고, 조작은 절대 하지 않아요. «${found.app.label}»은(는) 직접 열어 주세요."))
@@ -510,40 +531,191 @@ internal class QuickPath(
 
     // ---- call --------------------------------------------------------------------------------------------------------
 
-    private suspend fun FlowCollector<AgentEvent>.call(intent: QuickIntent.Call): AgentEvent.Finished {
-        if (intent.number) return dial(intent.who, intent.who)
-        var hits: List<Pair<String, List<String>>> = emptyList()
-        var asked = intent.who
-        // K67: «мамочке» finds «Мама», «маме» finds «Мамочка»: a family word's other names after its own forms.
-        for (form in (QuickParser.nameForms(intent.who) + com.phoneuse.agent.skills.KinNames.alternates(intent.who)).distinct()) {
-            val r = tool("find_contact", buildJsonObject { put("name", form) }, null)
-            val out = r.output.trim()
-            if (out.startsWith("ERROR: LOCKED") || out.startsWith("LOCKED")) return failed(LOCKED)
-            if (out.startsWith("권한 필요") || r.card != null) {
-                return failed(tr("Lucirion Voice cannot read the contacts yet. Allow it on the card below and ask again.", "아직 연락처를 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+    /** Who a name as said is on this phone: the contact ([asked]: the form it was found by), or the end of the run. */
+    private class Person(val asked: String, val name: String, val phones: List<String>)
+
+    private suspend fun FlowCollector<AgentEvent>.person(said: String, question: String): Pair<Person?, AgentEvent.Finished?> {
+        fun end(f: AgentEvent.Finished): Pair<Person?, AgentEvent.Finished?> = null to f
+        val hits = LinkedHashMap<String, Person>()
+        // K67: «мамочке» finds «Мама», «маме» finds «Мамочка»: a family word's other names after its own forms. K93: a
+        // short name («серёге», «саше») is looked up by all its names, and several people are a question.
+        val own = QuickParser.nameForms(said)
+        val others = com.phoneuse.agent.skills.KinNames.alternates(said) - own.toSet()
+        for ((n, forms) in listOf(own, others).withIndex()) {
+            for (form in forms.distinct()) {
+                val r = tool("find_contact", buildJsonObject { put("name", form) }, null)
+                val out = r.output.trim()
+                if (out.startsWith("ERROR: LOCKED") || out.startsWith("LOCKED")) return end(failed(LOCKED))
+                if (out.startsWith("권한 필요") || r.card != null) {
+                    return end(failed(tr("Lucirion Voice cannot read the contacts yet. Allow it on the card below and ask again.", "아직 연락처를 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요.")))
+                }
+                for ((name, phones) in contacts(out)) if (key(name) !in hits) hits[key(name)] = Person(form, name, phones)
+                // The form as said names somebody: the other forms would only add strangers.
+                if (n == 0 && hits.isNotEmpty()) break
             }
-            val list = contacts(out)
-            if (list.isNotEmpty()) {
-                hits = list
-                asked = form
-                break
-            }
+            if (hits.isNotEmpty()) break
         }
-        val said = intent.who
-        if (hits.isEmpty()) return failed(tr("No contact «$said» found on the phone.", "휴대폰에서 «$said» 연락처를 찾지 못했어요."))
+        if (hits.isEmpty()) return end(failed(tr("No contact «$said» found on the phone.", "휴대폰에서 «$said» 연락처를 찾지 못했어요.")))
         // The same choice as the call's own resolver (RecipientResolver): an exact name wins, except over names that
         // start with it («Мама» and «Мама Оля»); anything but one contact with one number is a question.
-        val reachable = hits.filter { it.second.isNotEmpty() }
-        val first = hits.first().first
-        if (reachable.isEmpty()) return failed(tr("The contact «$first» has no phone number.", "«$first» 연락처에 전화번호가 없어요."))
-        val exact = reachable.filter { key(it.first) == key(asked) }
-        val sameStart = reachable.filter { it !in exact && startsWithWord(it.first, asked) }
+        val reachable = hits.values.filter { it.phones.isNotEmpty() }
+        val first = hits.values.first().name
+        if (reachable.isEmpty()) return end(failed(tr("The contact «$first» has no phone number.", "«$first» 연락처에 전화번호가 없어요.")))
+        val exact = reachable.filter { key(it.name) == key(it.asked) }
+        val sameStart = reachable.filter { it !in exact && startsWithWord(it.name, it.asked) }
         val pool = if (exact.isEmpty()) reachable else exact + sameStart
-        val one = pool.singleOrNull()
-        if (one != null && one.second.size == 1) return dial(asked, one.first)
-        val options = pool.flatMap { (name, phones) -> if (phones.size == 1) listOf(name) else phones.map { "$name: $it" } }
+        pool.singleOrNull()?.takeIf { it.phones.size == 1 }?.let { return it to null }
+        val choices = pool.flatMap { p -> if (p.phones.size == 1) listOf(p.name to p) else p.phones.map { "${p.name}: $it" to Person(it, p.name, listOf(it)) } }
+        val options = choices.map { it.first }
         val shown = options.take(MAX_OPTIONS).joinToString(", ") + if (options.size > MAX_OPTIONS) " …" else ""
-        return done(tr("I found several: $shown. Whom should I call?", "여러 명이 있어요: $shown. 누구에게 걸까요?"))
+        val several = tr("I found several: $shown. $question", "여러 명이 있어요: $shown. $question")
+        return end(done(several))
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.call(intent: QuickIntent.Call): AgentEvent.Finished {
+        if (intent.number) return dial(intent.who, intent.who)
+        val (who, end) = person(intent.who, tr("Whom should I call?", "누구에게 걸까요?"))
+        if (who == null) return end!!
+        // Found by another name than the contact's own («серёга» → «Сергей»): dialled by the contact's name.
+        return dial(if (key(who.name).startsWith(key(who.asked))) who.asked else who.name, who.name)
+    }
+
+    // ---- K93: a message to a person ---------------------------------------------------------------------------------------
+
+    /**
+     * «напиши дочке, что я дома»: the contact, then its chat in the messenger named, else the one on the phone (WhatsApp,
+     * Telegram, SMS). The text is typed in that chat only, and the send button asks on its SEND card, which reads out who and
+     * what. The chat not found, or found twice: said so, nothing sent. SMS: the message app opens with the number and the
+     * text, and the sending is the user's (the app has no permission to send by itself).
+     */
+    private suspend fun FlowCollector<AgentEvent>.message(intent: QuickIntent.Message): AgentEvent.Finished? {
+        val (who, end) = person(intent.who, tr("Whom should I write to?", "누구에게 쓸까요?"))
+        if (who == null) return end!!
+        val apps = try {
+            executor.installedApps()
+        } catch (e: ServiceUnavailableException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        val whatsApp = apps.firstOrNull { it.packageName == "com.whatsapp" }
+        val telegram = apps.firstOrNull { MessengerGuard.isTelegram(it.packageName) }
+        return when {
+            intent.app == "sms" -> sms(who, intent.text)
+            intent.app == "telegram" && telegram == null -> failed(tr("Telegram is not installed on this phone. Nothing was sent.", "이 휴대폰에 텔레그램이 없어요. 아무것도 보내지 않았어요."))
+            intent.app == "whatsapp" && whatsApp == null -> failed(tr("WhatsApp is not installed on this phone. Nothing was sent.", "이 휴대폰에 왓츠앱이 없어요. 아무것도 보내지 않았어요."))
+            intent.app != "telegram" && whatsApp != null -> whatsAppMessage(who, intent.text)
+            telegram != null -> sendTo(MessengerGuard.Task.exact(MessengerGuard.App.TELEGRAM, who.name), intent.text, telegram)
+            else -> sms(who, intent.text)
+        }
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.whatsAppMessage(who: Person, text: String): AgentEvent.Finished {
+        val watch = MessengerGuard.Watch(MessengerGuard.Task.exact(MessengerGuard.App.WHATSAPP, who.name))
+        // K59's own path to a chat: the search, the row with this title, the chat checked by its header.
+        val engine = com.phoneuse.agent.skills.SkillEngine(executor, evidence, watch)
+        val out = with(engine) { run(com.phoneuse.agent.skills.SkillBook.Builtin.whatsAppChat, mapOf("name" to who.name, "name2" to who.name, "name3" to who.name)) }
+        val screen = executor.lastScreen
+        if (!out.ok || screen == null || !MessengerGuard.chatOpen(watch.task, screen)) return failed(watch.notFoundNote())
+        return typeAndSend(watch, screen, text, "WhatsApp")
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.sms(who: Person, text: String): AgentEvent.Finished {
+        if (!has("open_uri")) return failed(tr("Could not open the message app. Nothing was sent.", "메시지 앱을 열지 못했어요. 아무것도 보내지 않았어요."))
+        val number = who.phones.first().filter { it.isDigit() || it == '+' }
+        val body = java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+        val name = who.name
+        val r = tool("open_uri", buildJsonObject { put("uri", "smsto:$number?body=$body") }, tr("SMS to $name: «$text»", "${name}에게 SMS: «$text»"))
+        ending(r.output, tr("The message", "메시지"))?.let { return it }
+        return partial("", tr("The message app is open: to $name, «$text». Press send yourself: I may not send SMS.", "메시지 앱을 열었어요: $name, «$text». 보내기는 직접 눌러 주세요. 저는 SMS를 보낼 수 없어요."))
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.replyLast(text: String): AgentEvent.Finished {
+        val read = tool(MessengerModule.READ, JsonObject(emptyMap()), tr("Read the notifications", "알림 읽기"))
+        val out = read.output.trim()
+        if (out.startsWith("권한 필요") || read.card != null) {
+            return failed(tr("Lucirion Voice cannot read notifications yet. Allow it on the card below and ask again.", "아직 알림을 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+        }
+        // The newest chat first (MessengerModule): the one the user has just heard.
+        val chat = try {
+            ((Json.parseToJsonElement(out) as? JsonObject)?.get("items") as? JsonArray)?.mapNotNull { it as? JsonObject }?.firstOrNull()
+        } catch (e: Exception) {
+            null
+        } ?: return failed(tr("There is no new message to answer. Nothing was sent.", "답장할 새 메시지가 없어요. 아무것도 보내지 않았어요."))
+        fun s(k: String) = (chat[k] as? JsonPrimitive)?.content.orEmpty()
+        val name = s("from").ifBlank { s("group") }.ifBlank { s("app") }
+        if (s("can_reply") != "true") {
+            return failed(tr("The notification from $name has no reply button, so I cannot answer without opening the app. Nothing was sent.", "$name 알림에 답장 버튼이 없어서 앱을 열지 않고는 답장할 수 없어요. 아무것도 보내지 않았어요."))
+        }
+        val r = tool(MessengerModule.REPLY, buildJsonObject { put("id", s("id")); put("text", text) }, tr("Reply to $name", "${name}에게 답장"))
+        ending(r.output, tr("Sending", "보내기"))?.let { return it }
+        evidence.tool(MessengerModule.REPLY, r.output, true)
+        if (!r.output.startsWith("OK")) return failed(tr("Not sent: the notification of $name is gone or did not take the reply.", "보내지 못했어요. $name 알림이 사라졌거나 답장을 받지 않았어요."))
+        return done(tr("Handed the reply for $name to the app: «$text».", "${name}에게 보낼 답장을 앱에 넘겼어요: «$text»."))
+    }
+
+    // ---- K93: the handset, the way, the notifications, the clock's own page -------------------------------------------------
+
+    /**
+     * The headset's button does it: it takes a ringing call and ends the one that goes on. It cannot turn a ringing call
+     * down, and with no call it would start the music: so only in the right state, and the state is looked at again after.
+     */
+    private suspend fun FlowCollector<AgentEvent>.handset(answer: Boolean): AgentEvent.Finished {
+        val was = executor.callState()
+        if (answer && was == CallState.ACTIVE) return done(tr("A call is already going on.", "이미 통화 중이에요."))
+        if (!answer && was == CallState.RINGING) return failed(tr("I cannot turn down a ringing call: press the red button, or say «answer the call».", "울리는 전화는 제가 거절할 수 없어요. 빨간 버튼을 누르거나 «전화 받아»라고 말해 주세요."))
+        if (was == CallState.NONE) return failed(tr("There is no call now.", "지금은 전화가 없어요."))
+        if (was == CallState.UNKNOWN) return failed(tr("I cannot see whether there is a call now.", "지금 전화가 있는지 알 수 없어요."))
+        emit(AgentEvent.Acting("⚡ " + if (answer) tr("Answer the call", "전화 받기") else tr("End the call", "전화 끊기")))
+        return when (executor.headsetButton(if (answer) CallState.ACTIVE else CallState.NONE)) {
+            ToolExecutor.Handset.LOCKED -> failed(LOCKED)
+            ToolExecutor.Handset.DONE -> done(if (answer) tr("The call is on.", "전화를 받았어요.") else tr("The call is over.", "통화를 끝냈어요."), stay = true)
+            ToolExecutor.Handset.FAILED -> failed(if (answer) tr("Could not answer the call: press the green button.", "전화를 받지 못했어요. 초록색 버튼을 눌러 주세요.") else tr("Could not end the call: press the red button.", "통화를 끝내지 못했어요. 빨간 버튼을 눌러 주세요."))
+        }
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.route(to: String): AgentEvent.Finished {
+        // «домой»: the address is not known here, and a map asked for «дом» would lead to a stranger's.
+        if (Regex("^(?:дом(?:а|у|ой)?|работ[аыу]|дач[аиу])$").matches(to)) {
+            return done(tr("I do not know that address. Say the street and the house: «directions to Lenin street 10».", "그 주소를 몰라요. 거리와 번지를 말해 주세요."))
+        }
+        val shown = tr("Directions: $to", "길 찾기: $to")
+        val r = tool("open_uri", buildJsonObject { put("uri", "google.navigation:q=" + java.net.URLEncoder.encode(to, "UTF-8")) }, shown)
+        val out = r.output.trim()
+        if (out.startsWith("ERROR") && !out.startsWith("ERROR: LOCKED")) return failed(tr("Could not open the directions: no map app took them.", "길 찾기를 열지 못했어요. 지도 앱이 없어요."))
+        ending(out, shown)?.let { return it }
+        evidence.action(shown, true)
+        val front = r.screen?.packageName
+        return if (r.screen == null || front != null && ("map" in front || "navi" in front)) {
+            done(tr("Opened the directions to «$to». Check the address on the screen.", "«$to»까지 가는 길을 열었어요. 화면에서 주소를 확인해 주세요."), stay = true)
+        } else {
+            partial("", tr("Asked the phone for directions to «$to», but the map did not appear.", "«$to»까지 길을 요청했지만 지도가 보이지 않았어요."))
+        }
+    }
+
+    private suspend fun FlowCollector<AgentEvent>.clearNotices(): AgentEvent.Finished {
+        val r = tool("notifications_recent", JsonObject(emptyMap()), null)
+        if (r.card != null) return failed(tr("Lucirion Voice cannot read notifications yet. Allow it on the card below and ask again.", "아직 알림을 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+        val keys = try {
+            ((Json.parseToJsonElement(r.output) as? JsonObject)?.get("groups") as? JsonArray).orEmpty().flatMap { g ->
+                ((g as? JsonObject)?.get("items") as? JsonArray).orEmpty().mapNotNull { ((it as? JsonObject)?.get("key") as? JsonPrimitive)?.content }
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (keys.isEmpty()) return done(tr("There are no notifications.", "알림이 없어요."))
+        val what = tr("Clearing the notifications", "알림 지우기")
+        val d = tool("dismiss_notifications", buildJsonObject { put("keys", JsonArray(keys.map { JsonPrimitive(it) })) }, what)
+        ending(d.output, what)?.let { return it }
+        evidence.tool("dismiss_notifications", d.output, true)
+        return done(tr("Cleared the notifications.", "알림을 지웠어요."))
+    }
+
+    /** «выключи будильник», «сколько осталось на таймере» with no model: the clock app is opened, and the rest is said to be the user's. */
+    private suspend fun FlowCollector<AgentEvent>.clockPage(): AgentEvent.Finished? {
+        val end = open(QuickIntent.OpenApp("часы")) ?: return null
+        if (end.status != TaskStatus.COMPLETED) return end
+        return partial("", tr("Opened the clock app. I cannot change alarms and timers there without the neural network: do it on the screen, or say «press …» with the button's name.", "시계 앱을 열었어요. 신경망 없이는 알람과 타이머를 바꿀 수 없어요. 화면에서 직접 하거나 버튼 이름으로 «… 눌러»라고 말해 주세요.")).copy(stayInApp = true)
     }
 
     /** The call tool with [to] (as the resolver takes it): the CALL card asks first, whatever was said. */
@@ -637,8 +809,6 @@ internal class QuickPath(
      * нашёл», nothing sent. Done only when the chat shows the text after the send.
      */
     private suspend fun FlowCollector<AgentEvent>.sendSelf(text: String): AgentEvent.Finished? {
-        val watch = MessengerGuard.Watch(MessengerGuard.Task.self())
-        val shown = watch.task.shown
         val apps = try {
             executor.installedApps()
         } catch (e: ServiceUnavailableException) {
@@ -648,6 +818,13 @@ internal class QuickPath(
         }
         val app = apps.firstOrNull { MessengerGuard.isTelegram(it.packageName) }
             ?: return failed(tr("Telegram is not installed on this phone. Nothing was sent.", "이 휴대폰에 텔레그램이 없어요. 아무것도 보내지 않았어요."))
+        return sendTo(MessengerGuard.Task.self(), text, app)
+    }
+
+    /** The Telegram chat of [task] by the search ([sendSelf]'s way), then the text and its send card. */
+    private suspend fun FlowCollector<AgentEvent>.sendTo(task: MessengerGuard.Task, text: String, app: AppInfo): AgentEvent.Finished {
+        val watch = MessengerGuard.Watch(task)
+        val shown = watch.task.shown
         val opened = tool("open_app", buildJsonObject { put("package", app.packageName); put("name", app.label) }, tr("Open app: ${app.label}", "앱 열기: ${app.label}"))
         ending(opened.output, tr("Opening «${app.label}»", "«${app.label}» 열기"))?.let { return it }
         evidence.action(tr("Open app: ${app.label}", "앱 열기: ${app.label}"), !opened.output.startsWith("ERROR"))
@@ -690,7 +867,7 @@ internal class QuickPath(
                 ?: return failed(watch.notFoundNote() + selfDiag("нажатие на поиск не прошло", screen))
             ending(tapped.output, tr("Searching in Telegram", "텔레그램 검색"))?.let { return it }
             screen = tapped.screen ?: return failed(watch.notFoundNote() + selfDiag("после поиска экран не прочитан", screen))
-            val titles = if (Lang.current == AppLanguage.RUSSIAN) MessengerGuard.SELF_TITLES else MessengerGuard.SELF_TITLES.sortedBy { it != "Saved Messages" }
+            val titles = if (!task.self) listOf(task.said) else if (Lang.current == AppLanguage.RUSSIAN) MessengerGuard.SELF_TITLES else MessengerGuard.SELF_TITLES.sortedBy { it != "Saved Messages" }
             var found = false
             for (title in titles.take(2)) {
                 val field = MessengerGuard.searchField(screen) ?: break
@@ -707,6 +884,8 @@ internal class QuickPath(
                     row = MessengerGuard.row(watch.task, screen)
                 }
                 if (row == null) continue
+                // K93: two chats of that very name: which of them is not a guess to make.
+                if (task.exact && MessengerGuard.rows(task, screen) > 1) return failed(tr("There are several chats «$shown». Nothing was sent.", "«$shown» 채팅이 여러 개 있어요. 아무것도 보내지 않았어요."))
                 val opening = step("tap", buildJsonObject { put("index", row) }, tr("Open chat: $shown", "채팅 열기: $shown"), screen) ?: break
                 ending(opening.output, tr("Opening the chat", "채팅 열기"))?.let { return it }
                 screen = opening.screen ?: break
@@ -719,10 +898,23 @@ internal class QuickPath(
                 // K84: a bot or a global result of the same name is never taken; the report says how many there were.
                 val others = MessengerGuard.lookalikes(watch.task, screen)
                 val global = if (MessengerGuard.foreignFrom(screen) != null) "да" else "нет"
-                return failed(watch.notFoundNote() + selfDiag("чат «Избранное» не найден в результатах (глобальный поиск: $global, чужих с тем же именем: $others)", screen))
+                return failed(watch.notFoundNote() + selfDiag("чат не найден в результатах (глобальный поиск: $global, чужих с тем же именем: $others)", screen))
             }
         }
         evidence.action(tr("Open chat: $shown", "채팅 열기: $shown"), true)
+        return typeAndSend(watch, screen, text, "Telegram")
+    }
+
+    /** In the open chat of [watch]'s task: [text] in the message field, then the send button (its SEND card asks first). */
+    private suspend fun FlowCollector<AgentEvent>.typeAndSend(watch: MessengerGuard.Watch, chat: CompressedScreen, text: String, messenger: String): AgentEvent.Finished {
+        val shown = watch.task.shown
+        var screen = chat
+        // A draft the user left there would go out with the text.
+        val left = MessengerGuard.composer(screen)?.let { screen.elements[it]?.text?.trim() }.orEmpty()
+        val hint = MessengerGuard.composer(screen)?.let { screen.elements[it]?.hint?.trim() }.orEmpty()
+        if (!watch.task.self && left.isNotEmpty() && left != hint && left.length > DRAFT_CHARS) {
+            return failed(tr("There is an unsent draft in the chat «$shown». Nothing was sent: finish or erase it first.", "«$shown» 채팅에 보내지 않은 글이 있어요. 아무것도 보내지 않았어요. 먼저 정리해 주세요."))
+        }
         val field = MessengerGuard.composer(screen) ?: return failed(watch.notFoundNote() + selfDiag("поле сообщения не найдено", screen))
         val typed = tool("type_text", buildJsonObject { put("index", field); put("text", text) }, tr("Type: $text", "입력: $text"), screen)
         ending(typed.output, tr("Typing the message", "메시지 입력"))?.let { return it }
@@ -736,9 +928,9 @@ internal class QuickPath(
         val after = sent.screen
         val stillTyped = after?.let { s -> MessengerGuard.composer(s)?.let { s.elements[it]?.text?.trim() == text.trim() } } == true
         return if (after != null && MessengerGuard.chatOpen(watch.task, after) && !stillTyped && after.text.contains(text.trim())) {
-            done(tr("Sent «$text» to «$shown» in Telegram.", "텔레그램 «$shown»에 «$text»을(를) 보냈어요."), stay = true)
+            done(tr("Sent «$text» to «$shown» in $messenger.", "$messenger «$shown»에 «$text»을(를) 보냈어요."), stay = true)
         } else {
-            partial("", tr("Pressed send in «$shown», but could not see the message in the chat. Please look in Telegram.", "«$shown»에서 보내기를 눌렀지만 채팅에서 메시지를 보지 못했어요. 텔레그램에서 확인해 주세요."))
+            partial("", tr("Pressed send in «$shown», but could not see the message in the chat. Please look in $messenger.", "«$shown»에서 보내기를 눌렀지만 채팅에서 메시지를 보지 못했어요. ${messenger}에서 확인해 주세요."))
         }
     }
 
@@ -813,6 +1005,14 @@ internal class QuickPath(
 
     // ---- the date --------------------------------------------------------------------------------------------------------
 
+    /** «в пятницу, 25 декабря». */
+    private fun dayText(d: ZonedDateTime): String = when (Lang.current) {
+        AppLanguage.RUSSIAN -> listOf("в понедельник", "во вторник", "в среду", "в четверг", "в пятницу", "в субботу", "в воскресенье")[d.dayOfWeek.value - 1] +
+            d.format(DateTimeFormatter.ofPattern(", d MMMM,", Locale.forLanguageTag("ru")))
+        AppLanguage.KOREAN -> d.format(DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN))
+        AppLanguage.ENGLISH -> d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH))
+    }
+
     private fun today(days: Int = 0): String {
         val d = now().plusDays(days.toLong())
         val locale = when (Lang.current) {
@@ -877,6 +1077,9 @@ internal class QuickPath(
 
         private const val MAX_OPTIONS = 4
 
+        /** A message field shows its own hint as text in some versions («Сообщение»): longer than this is a draft. */
+        private const val DRAFT_CHARS = 12
+
         /** K93: how many last calls are said. */
         private const val CALLS_SAID = 5
 
@@ -935,6 +1138,8 @@ internal object QuickApps {
         "фоточки" to listOf("gallery", "photos"), "снимки" to listOf("gallery", "photos"),
         "телефонную книгу" to listOf("contacts"), "телефонная книга" to listOf("contacts"), "записную книжку" to listOf("contacts"),
         "магазин приложений" to listOf("vending"), "плэй маркет" to listOf("vending"),
+        "почту гугл" to listOf("gmail"), "гугл почту" to listOf("gmail"), "яндекс карты" to listOf("yandexmaps"), "яндекс навигатор" to listOf("yandexnavi"),
+        "госуслуги" to listOf("rostel", "gosuslugi"),
         "тикток" to listOf("tiktok", "musically"), "спотифай" to listOf("spotify"), "яндекс" to listOf("yandex"), "макс" to listOf("oneme"),
         // GOLOS K73: WhatsApp Business (com.whatsapp.w4b) by its spoken names; plain «вотсап» matches both WhatsApps.
         "бизнес" to listOf("w4b"), "ватсап бизнес" to listOf("w4b"), "вотсап бизнес" to listOf("w4b"), "вацап бизнес" to listOf("w4b"),
@@ -960,13 +1165,17 @@ internal object QuickApps {
         val aliases = forms.flatMap { ALIASES[it].orEmpty() }.distinct()
         // K73: an alias of the whole phrase («вотсап бизнес», «WhatsApp бизнес») outranks a label it only starts with.
         val phrase = forms.filter { ' ' in it }.flatMap { ALIASES[it].orEmpty() }.distinct()
+        val said = forms.first().split(' ')
         val scored = apps.map { app ->
             val label = norm(app.label)
             val pkg = app.packageName.lowercase()
             val score = when {
                 forms.any { it == label } -> 4
                 phrase.any { a -> label.split(' ', '.', '-').any { it == a } || pkg.split('.').any { it == a } } -> 4
-                forms.any { it.length >= 4 && (label.startsWith(it) || it.startsWith(label) && label.length >= 4) } -> 3
+                // «инстаграмм»: one letter more. A longer name than the label is another app («яндекс навигатор» is not «Яндекс»).
+                forms.any { it.length >= 4 && (label.startsWith(it) || it.startsWith(label) && label.length >= 4 && it.length - label.length <= 3 && ' ' !in it.drop(label.length)) } -> 3
+                // «яндекс навигатор» for «Навигатор» of Yandex: every word is in the label or, the maker's, in the package.
+                said.size > 1 && said.any { w -> label.split(' ', '.', '-').any { it == w } } && said.all { w -> label.split(' ', '.', '-').any { it == w } || MAKERS[w]?.let { it in pkg } == true } -> 3
                 aliases.any { a -> label.split(' ', '.', '-').any { it == a } || pkg.split('.').any { it == a } } -> 3
                 aliases.any { a -> a.length >= 4 && (a in label || a in pkg) } -> 2
                 forms.any { it.length >= 3 && it in label } -> 1
@@ -1003,4 +1212,21 @@ internal object QuickApps {
     }
 
     private fun norm(s: String) = s.lowercase().replace('ё', 'е').replace(Regex("\\s+"), " ").trim()
+
+    /** Makers whose name people say before the app's own. */
+    private val MAKERS = mapOf("яндекс" to "yandex", "гугл" to "google", "google" to "google", "самсунг" to "samsung", "майкрософт" to "microsoft", "сбер" to "sber")
+
+    /** Apps people ask for by these names, on the phone or not. */
+    private val WELL_KNOWN = listOf(
+        "госуслуг", "сбер", "тинькофф", "т-банк", "втб", "альфа", "авито", "озон", "ozon", "вайлдберриз", "вайлдберис", "алиэкспресс", "навигатор", "такси", "еда", "маркет", "музык", "самокат", "лавка",
+        "фейсбук", "твиттер", "скайп", "зум", "zoom", "netflix", "нетфликс", "кинопоиск", "иви", "окко", "одноклассник", "дзен", "пинтерест", "дискорд", "роблокс", "майнкрафт", "тиндер", "убер",
+        "2гис", "дубльгис", "мтс", "билайн", "мегафон", "теле2", "аптека", "термометр", "компас", "лупа", "переводчик",
+    )
+
+    /** Whether [name] was surely heard as an app's name: a known one, or a Latin one («такого приложения нет» may be said of it). */
+    fun surelyApp(name: String): Boolean {
+        val n = norm(name)
+        if (n.split(' ').size > 3) return false
+        return forms(n).any { it in ALIASES } || n.all { it in 'a'..'z' || it == ' ' || it.isDigit() } || n.split(' ').any { w -> WELL_KNOWN.any { w.startsWith(it) } || w in MAKERS }
+    }
 }
