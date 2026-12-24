@@ -54,6 +54,11 @@ internal class SavedPaths(
             PathPhrases.Ask.Finish -> return finish()
             is PathPhrases.Ask.Save -> save(ask)?.let { return it }
             PathPhrases.Ask.List -> return done(list())
+            PathPhrases.Ask.Again -> {
+                val last = book.saved().lastOrNull() ?: return done(list())
+                FuzzyAsk.askPhrase(RUN_WORD + last.title)
+                return done(tr("Repeat the path «${last.title}»? Yes or no.", "«${last.title}» 경로를 다시 할까요? 예 또는 아니요."))
+            }
             is PathPhrases.Ask.Forget -> return forget(ask.title)
             PathPhrases.Ask.Yes -> return answer(pending!!, yes = true)
             PathPhrases.Ask.No -> return answer(pending!!, yes = false)

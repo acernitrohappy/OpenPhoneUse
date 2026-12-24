@@ -282,10 +282,11 @@ class K43QuickCommandsTest {
         "Открой настройки и найди раздел «Батарея»" to "page:battery",
         "Зайди в Тест Банк и переведи маме пятьсот рублей." to "model",
         "Сколько времени ехать до аэропорта?" to "model",
-        "Черкни Ольге Котовой, что я опоздаю минут на десять." to "model",
+        // K93: a message to a contact, on the send card with the name and the text.
+        "Черкни Ольге Котовой, что я опоздаю минут на десять." to "k93:Message(who=Ольге Котовой, text=Я опоздаю минут на десять, app=null)",
         "Глянь эсэмэску от 5553030 и поставь будильник на то время, которое там написано." to "model",
         "Какой там номер у Ольги Котовой? Продиктуй." to "model",
-        "Напиши маме, что я буду в семь" to "model",
+        "Напиши маме, что я буду в семь" to "k93:Message(who=маме, text=Я буду в семь, app=null)",
         // K45: a note to oneself in Telegram is read by rule; its send still asks on the send button's card.
         "Отправь в телеграме мне самому слово тест" to "self:тест",
         "Отправь себе в ватсап тест" to "model",
@@ -465,7 +466,7 @@ class K43QuickCommandsTest {
     // ---- 4. what never goes the quick way --------------------------------------------------------------------------
 
     @Test fun negationsDeletionsAndSendsGoToTheModel() = runTest {
-        for (phrase in listOf("не ставь будильник", "Удали будильник", "Напиши маме привет", "Позвони маме по ватсапу", "Переведи маме 500 рублей")) {
+        for (phrase in listOf("не ставь будильник", "Удали будильник", "Позвони маме по ватсапу", "Переведи маме 500 рублей")) {
             val model = Model()
             val l = loop(model)
             l.say(phrase)

@@ -538,6 +538,22 @@ class AccessibilityDeviceController(
         return audio.isMusicActive || audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
     }
 
+    override fun callState(): com.phoneuse.agent.CallState {
+        val audio = PhoneUseAccessibilityService.instance?.getSystemService(AudioManager::class.java) ?: return com.phoneuse.agent.CallState.UNKNOWN
+        return when (audio.mode) {
+            AudioManager.MODE_RINGTONE -> com.phoneuse.agent.CallState.RINGING
+            AudioManager.MODE_IN_CALL -> com.phoneuse.agent.CallState.ACTIVE
+            // A messenger's call: the headset's button does not surely reach it.
+            AudioManager.MODE_IN_COMMUNICATION -> com.phoneuse.agent.CallState.UNKNOWN
+            else -> com.phoneuse.agent.CallState.NONE
+        }
+    }
+
+    override suspend fun headsetButton(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return false
+        return service().performGlobalAction(AccessibilityService.GLOBAL_ACTION_KEYCODE_HEADSETHOOK)
+    }
+
     override suspend fun launchApp(packageName: String, fresh: Boolean): Boolean {
         val s = service()
         val intent = s.packageManager.getLaunchIntentForPackage(packageName) ?: return false

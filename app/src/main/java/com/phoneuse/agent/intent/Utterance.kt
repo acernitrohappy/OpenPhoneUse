@@ -1,0 +1,358 @@
+package com.phoneuse.agent.intent
+
+import com.phoneuse.agent.LastAnswer
+import com.phoneuse.agent.QuickIntent
+import com.phoneuse.agent.skills.KinNames
+import com.phoneuse.agent.skills.PathDemo
+import com.phoneuse.agent.skills.PathMatch
+import com.phoneuse.agent.skills.PathPhrases
+import com.phoneuse.agent.skills.Skill
+import com.phoneuse.digest.JournalQuick
+import com.phoneuse.eyesfree.EyesFreeCommand
+
+/**
+ * GOLOS K93, the second round: how people really speak, before any rule reads the words. The rules know requests; this
+ * layer knows speech: hesitations and repeats («открой э э телеграм», «сто стоп», «позвони по позвони саше»), the everyday
+ * forms («скок», «чё»), the verb said last («фонарь вруби»), a word taken back («позвони папе, нет, лучше маме») and a
+ * request with something said around it («ничего не слышно, сделай громче»).
+ *
+ * [resolve] tries them in that order, the mildest first, and stops at the first reading the rules ([reads]) accept; it
+ * never decides what a request means by itself. Nothing read: the words as cleaned, and the caller goes on as before
+ * (the model, or an honest «не понял»). The text of a message, a note or a reminder is never touched ([fluent]).
+ */
+object Utterance {
+    /** [phrase]: what the rules are to read. [ask]: it was guessed from a part of the words, so it is asked «да / нет» first. */
+    data class Reading(val phrase: String, val ask: Boolean = false)
+
+    private const val MAX_CHARS = 220
+    private const val MAX_WORDS = 24
+
+    fun resolve(message: String, paths: List<Skill> = emptyList()): Reading {
+        if (message.length > MAX_CHARS) return Reading(message)
+        FOUND_APP.matchEntire(Spoken.core(message))?.let { return Reading("открой " + it.groupValues[1]) }
+        // As said and read by a rule: nothing to add. A pause left in the words is not «as said».
+        if (!spoiled(message) && reads(message, paths)) return Reading(message)
+        val plain = fluent(message)
+        if (reads(plain, paths)) return Reading(plain)
+        if (plain != message && reads(message, paths)) return Reading(message)
+        if (words(plain).size > MAX_WORDS) return Reading(plain)
+        for (v in listOf(unstutter(plain), everyday(plain), everyday(unstutter(plain)))) {
+            if (v != plain && reads(v, paths)) return Reading(v)
+            verbFirst(v)?.takeIf { reads(it, paths) }?.let { return Reading(it) }
+        }
+        val best = everyday(unstutter(plain))
+        corrected(best, paths)?.let { return Reading(it) }
+        part(best, paths)?.let { return it }
+        // Not sure enough to do, but enough to ask («вруби музон» → «Открыть «Музыка»?»).
+        if (best != plain && FuzzyIntent.understand(plain) == null && FuzzyIntent.understand(best) != null) return Reading(best)
+        return Reading(plain)
+    }
+
+    /** A word or two for the conversation itself («сто стоп» → «стоп»), without the hesitations; longer phrases as said. */
+    fun word(message: String): String = if (words(message).size > 6) message else unstutter(fluent(message))
+
+    /** Whether some rule reads [phrase] surely. */
+    fun reads(phrase: String, paths: List<Skill> = emptyList()): Boolean {
+        if (phrase.isBlank()) return false
+        if (JournalQuick.parse(phrase) != null || LastAnswer.asked(phrase)) return true
+        if (PathPhrases.parse(phrase, recording = PathDemo.open) != null) return true
+        if (paths.isNotEmpty() && (PathMatch.best(phrase, paths)?.score ?: 0.0) >= 1.0) return true
+        if (FuzzyIntent.byRules(phrase)) return true
+        return FuzzyIntent.understand(phrase)?.level == FuzzyIntent.Level.HIGH
+    }
+
+    // ---- hesitations and repeats --------------------------------------------------------------------------------------
+
+    private fun words(s: String): List<String> = s.split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+    private fun low(w: String) = w.lowercase().replace('ё', 'е').trim(',', '.', '!', '?', ':', ';', '-', '—')
+
+    /** «э», «эм», «ммм», «хм», «ааа»: a voice looking for the word. */
+    private val SOUND = Regex("^(?:э+|э+м+|м{1,}|м+м|хм+|гм+|а{2,}|э-э(?:-э)*|м-м(?:-м)*|ы+|у{2,})$")
+
+    /** Said while looking for the word; none of them is a part of a request. */
+    private val STALL = Regex(
+        "(?<![а-яёa-z0-9])(?:как\\s+(?:там\\s+)?(?:его|ее|её|их|это)(?:\\s+(?:там|зовут|называется))?|(?:это\\s+)?(?:самое|само)|это\\s+самое|так\\s+сказать|как\\s+бы|в\\s+общем|" +
+            "короче(?:\\s+говоря)?|типа|значит|ну\\s+это)(?![а-яёa-z0-9])",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Verbs whose words after the person are the user's own text. */
+    private val TEXT_VERB = Regex(
+        "^(?:напиш|написа|отправ|ответ|скин|пошли|послат|запиш|сохрани|передай|передать|сообщи$|сообщите|черкни|напомн|скажи$|переда).*",
+    )
+
+    /** What may be repeated right after such a verb without being the text yet. */
+    private val HEAD_WORD = setOf("мне", "себе", "в", "во", "на", "по", "сообщение", "смс", "что", "телеграм", "ватсап", "вотсап", "избранное", "через")
+
+    private val NUMBER = Regex("^(?:\\d+|ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|[а-я]+надцать|[а-я]*дцать|сорок|[а-я]+десят|девяносто|сто|двести|триста|четыреста|[а-я]+сот)$")
+
+    private fun spoiled(message: String): Boolean {
+        val w = words(message).map(::low)
+        return w.any(SOUND::matches) || w.zipWithNext().any { (a, b) -> a == b && a.isNotEmpty() && !NUMBER.matches(a) } || TRIPLE.containsMatchIn(message) || STALL.containsMatchIn(message)
+    }
+
+    private val TRIPLE = Regex("([а-яёА-ЯЁ])\\1{2,}")
+
+    /**
+     * [message] without the sounds of hesitation, the words of a stall and the repeats of a word or of two words; a pause
+     * («…») is a space. After a verb of writing only the words up to the person are cleaned: the text stays as it was said.
+     */
+    fun fluent(message: String): String {
+        val all = words(Spoken.lead(message.replace("…", " ").replace(Regex("\\.{2,}"), " ").replace("- ", " ")))
+        val verb = all.take(5).indexOfFirst { TEXT_VERB.matches(low(it)) }
+        val edge = if (verb < 0) all.size else textStart(all, verb)
+        val head = all.take(edge).joinToString(" ")
+        val body = all.drop(edge)
+        var h = STALL.replace(TRIPLE.replace(head, "$1"), " ")
+        var list = words(h).filter { !SOUND.matches(low(it)) && low(it) != "то" }
+        // «то есть» is a correction, not a particle.
+        if (Regex("(?i)(?<![а-я])то\\s+есть(?![а-я])").containsMatchIn(h)) list = words(h).filter { !SOUND.matches(low(it)) }
+        list = unrepeat(list, body.firstOrNull())
+        h = list.joinToString(" ")
+        val text = body.dropWhile { SOUND.matches(low(it)) }.joinToString(" ")
+        val out = Spoken.lead(listOf(h, text).filter { it.isNotEmpty() }.joinToString(" "))
+        return out.ifBlank { message.trim() }
+    }
+
+    /** Where the user's own text starts: after the verb, the person and the messenger. */
+    private fun textStart(all: List<String>, verb: Int): Int {
+        var i = verb + 1
+        var person = false
+        while (i < all.size && i < verb + 9) {
+            val w = low(all[i])
+            val name = KinNames.known(w)
+            val again = low(all[i - 1]) == w
+            when {
+                w == "что" || w == "чтобы" -> return i
+                SOUND.matches(w) || w in HEAD_WORD || again -> Unit
+                name && !person -> person = true
+                name -> Unit
+                else -> return i
+            }
+            if (all[i].endsWith(":")) return i + 1
+            i++
+        }
+        return i
+    }
+
+    /** «найди найди», «включи свет включи свет»: said once; numbers are never joined («один один два» is a number). */
+    private fun unrepeat(said: List<String>, next: String?): List<String> {
+        val out = ArrayList<String>()
+        for (w in said) {
+            out += w
+            var again = true
+            while (again) {
+                again = false
+                for (n in 1..3) {
+                    if (out.size < 2 * n) continue
+                    val a = out.subList(out.size - 2 * n, out.size - n).map(::low)
+                    val b = out.subList(out.size - n, out.size).map(::low)
+                    // Short words are repeated on purpose too («ла ла»), but never in a request's own words.
+                    if (a == b && a.none { NUMBER.matches(it) } && a.any { it.isNotEmpty() }) {
+                        repeat(n) { out.removeAt(out.size - 1) }
+                        again = true
+                        break
+                    }
+                }
+            }
+        }
+        if (next != null && out.size > 1 && low(out.last()) == low(next) && !NUMBER.matches(low(next))) out.removeAt(out.size - 1)
+        return out
+    }
+
+    /**
+     * «сто стоп», «вай вайфай», «по позвони по позвони саше», «таймер де десять минут»: the start of a word, then the
+     * word. «По», «на», «от» are words too, so this is only tried when the phrase as said was not read.
+     */
+    private val PREPOSITIONS = setOf("в", "с", "к", "о", "у", "и", "а", "я", "на", "по", "до", "от", "за", "из", "со", "во", "ко", "об", "про", "под", "над", "без", "для", "при")
+
+    private fun unstutter(said: String): String {
+        val all = words(said)
+        val verb = all.take(5).indexOfFirst { TEXT_VERB.matches(low(it)) }
+        val edge = if (verb < 0) all.size else textStart(all, verb)
+        val out = ArrayList<String>()
+        for ((i, w) in all.withIndex()) {
+            val next = all.getOrNull(i + 1)?.let(::low)
+            val s = low(w).trimEnd('-')
+            if (i < edge && next != null && s.length in 1..4 && next.length > s.length && next.startsWith(s) &&
+                // «в ватсапе», «по почте», «до дома» are whole words: a stutter only before an order or at the very start.
+                (s !in PREPOSITIONS || s.length > 1 && (next in ORDER || i == 0))
+            ) {
+                continue
+            }
+            out += w
+        }
+        return unrepeat(out, null).joinToString(" ")
+    }
+
+    // ---- everyday forms ------------------------------------------------------------------------------------------------
+
+    /** What people say for the words the rules know. */
+    private val EVERYDAY: List<Pair<Regex, String>> = listOf(
+        "ч[её]|чо|шо|што|чего|че" to "что", "скок|скока|скоко|сколька|сколь" to "сколько", "щас|щя|ща|счас" to "сейчас",
+        "вруби(?:те)?|врубай|заведи-ка" to "включи", "выруби(?:те)?|вырубай|потуши|гаси" to "выключи", "брякни|маякни|дрынькни|звякни|набирай|звони" to "позвони",
+        "глянь|чекни|зырь|покажь" to "покажи", "музон|музло|музычку|песенку" to "музыку", "телефончик|мобильник|мобилка|мобилу|тел" to "телефон",
+        "инет" to "интернет", "вайфайчик" to "вайфай", "видосик|видос|видосики|видосы" to "видео", "погромчее|громчее" to "громче", "потишее" to "тише",
+        "ваще|вообще|вообще-то" to "", "уже|же|ка|давай-ка|ну|вот" to "", "запускай|открывай|отворяй" to "открой", "сообщеньки|сообщенья|сообщухи|сообщалки" to "сообщения",
+        "прочитай-ка|почитай|читани|зачти" to "прочитай", "батарейка|батарейке|батарейкой|батареечка" to "батарея", "нету" to "нет",
+    ).map { (from, to) -> Regex("(?<![а-яёa-z0-9-])(?:$from)(?![а-яёa-z0-9-])", RegexOption.IGNORE_CASE) to to }
+
+    private fun everyday(said: String): String {
+        val all = words(said)
+        val verb = all.take(5).indexOfFirst { TEXT_VERB.matches(low(it)) }
+        val edge = if (verb < 0) all.size else textStart(all, verb)
+        var h = all.take(edge).joinToString(" ")
+        for ((from, to) in EVERYDAY) h = from.replace(h, to)
+        return words(listOf(h, all.drop(edge).joinToString(" ")).joinToString(" ")).joinToString(" ")
+    }
+
+    /** «найди мне приложение госуслуги и открой»: opening it, in two steps. */
+    private val FOUND_APP = Regex("^(?:найди|поищи)\\s+(?:мне\\s+)?(?:приложение|программу)\\s+(.+?)\\s+и\\s+(?:открой|запусти|включи)(?:\\s+(?:его|ее|её))?$", RegexOption.IGNORE_CASE)
+
+    // ---- the verb said last ---------------------------------------------------------------------------------------------
+
+    /** An order in the second person: what a request to the phone starts with. */
+    private val ORDER = setOf(
+        "открой", "откройте", "запусти", "зайди", "перейди", "включи", "включите", "выключи", "выключите", "отключи", "поставь", "ставь", "заведи", "установи", "засеки", "разбуди",
+        "сделай", "прибавь", "убавь", "увеличь", "уменьши", "позвони", "позвоните", "набери", "перезвони", "соедини", "найди", "поищи", "загугли", "погугли", "узнай",
+        "прочитай", "прочти", "читай", "озвучь", "покажи", "скажи", "подскажи", "напомни", "напиши", "отправь", "ответь", "скинь", "листай", "прокрути", "нажми", "вернись", "сверни",
+        "останови", "продолжи", "переключи", "посвети", "погаси", "зажги", "вызови", "помоги", "повтори", "проложи", "построй", "убери", "отмени", "закрой", "верни", "замолчи",
+    )
+
+    /** «фонарь включи», «уведомления прочитай мне», «восемь девятьсот … набери» → the verb first. */
+    private fun verbFirst(said: String): String? {
+        val w = words(said)
+        val tail = if (w.size > 2 && low(w.last()) in setOf("мне", "нам", "пожалуйста")) 1 else 0
+        val at = w.size - 1 - tail
+        if (at < 1 || low(w[at]) !in ORDER || w.take(at).any { low(it) in ORDER || low(it) == "не" }) return null
+        return (listOf(w[at]) + w.take(at)).joinToString(" ")
+    }
+
+    // ---- a word taken back ---------------------------------------------------------------------------------------------
+
+    /** «нет», «ой», «ой нет», «то есть», «вернее», «лучше» between what was said first and what is meant. */
+    private val BACK = Regex(
+        "(?:[\\s,]+)(?:(?:ой|а|ну|э)[\\s,]+)*(?:нет|не|ой|то\\s+есть|вернее|точнее|лучше|стоп)(?:[\\s,]+(?:ой|нет|не|давай|лучше|вернее|точнее|то\\s+есть|стоп|а|погоди|подожди))*[\\s,]+",
+        RegexOption.IGNORE_CASE,
+    )
+    private val AT = setOf("в", "во", "на", "через", "к", "до", "с", "по")
+
+    /**
+     * «позвони папе нет лучше маме» → «позвони маме», «на семь ой нет на восемь» → the last value of the same kind: the
+     * words before the correction give the request, the words after it take the place of the ones taken back. Only when
+     * the rules read the result as the same kind of request as the first words (or the end is a whole request itself).
+     */
+    private fun corrected(said: String, paths: List<Skill>): String? {
+        val all = words(said)
+        if (all.take(5).any { TEXT_VERB.matches(low(it)) }) return null
+        val m = BACK.findAll(said).lastOrNull() ?: return null
+        if (Regex("^[\\s,]*не[\\s,]*$", RegexOption.IGNORE_CASE).matches(m.value)) return null
+        val a = words(said.substring(0, m.range.first).trim(',', ' '))
+        val b = words(said.substring(m.range.last + 1).trim(',', ' '))
+        // «включи фонарик, нет, не надо»: called off.
+        if (a.isEmpty() || b.isEmpty() || b.size > 7 || b.any { low(it) in setOf("не", "надо", "нужно", "нет") }) return null
+        val end = b.joinToString(" ")
+        if (low(b.first()) in ORDER) return end.takeIf { reads(it, paths) }
+        val first = kind(a.joinToString(" "))
+        if (first == null && a.none { low(it) in ORDER }) return null
+        val cuts = LinkedHashSet<Int>()
+        // «на семь … на восемь»: from the same preposition; else as many words as were said instead.
+        if (low(b.first()) in AT) a.indexOfLast { low(it) == low(b.first()) }.takeIf { it > 0 }?.let { cuts += it }
+        if (a.size - b.size > 0) cuts += a.size - b.size
+        for (k in a.size - 1 downTo 1) cuts += k
+        for (k in cuts) {
+            val whole = (a.take(k) + b).joinToString(" ")
+            val now = kind(whole) ?: continue
+            if (first != null && now != first) continue
+            // A name in place of a name: as many words, no more («маме нет дома никого»).
+            if (now == QuickIntent.Call::class && b.size > a.size - k + 1) continue
+            if (reads(whole, paths)) return whole
+        }
+        return null
+    }
+
+    private fun kind(s: String): Any? = QuickIntent.parse(s)?.let { it::class } ?: FuzzyIntent.understand(s)?.kind
+
+    // ---- a request with something said around it ----------------------------------------------------------------------------
+
+    private val QUESTION = Regex("^(?:который\\s+час|сколько\\s+(?:сейчас\\s+)?(?:времени|время|заряда|процентов|памяти)|какое\\s+(?:сегодня\\s+)?число|какой\\s+(?:сегодня\\s+)?день|что\\s+(?:тут\\s+|там\\s+)?на\\s+экране)")
+
+    /** Words that make what stands around the request a story, somebody's words, a condition or another request. */
+    private val OTHERS = setOf(
+        "если", "бы", "чтобы", "когда", "пока", "кто", "почему", "зачем", "разве", "ли", "или", "вчера", "завтра", "потом", "раньше", "никогда", "никому", "только",
+        "говорит", "говорят", "кричит", "пишет", "просит", "просят", "велит", "поет", "поется", "спрашивает", "орет", "шепчет", "твердит", "повторяет", "требует", "советует",
+        "предлагает", "командует", "напоминает", "отвечает", "обещает", "жалуется", "фильме", "песне", "книге", "сериале", "сне", "телевизору", "радио", "урок", "уроке",
+        "он", "она", "они", "ты", "вы", "мама", "папа", "друг", "подруга", "сосед", "соседка", "внук", "внучка", "учительница", "врач", "доктор",
+    )
+
+    /** «не слышно», «ничего не вижу», «не знаю что говорить»: a complaint is a reason, not a refusal. */
+    private val COMPLAINT = Regex(
+        "(?<![а-я])(?:(?:я|мне|ничего|совсем|вообще|плохо|так|тут|уже|никак)\\s+)*не\\s+(?:слышно|слышу|слыхать|видно|вижу|разберу|понимаю|понятно|знаю|помню|могу|получается|успеваю|разбираюсь|хватает)" +
+            "(?:\\s+(?:ничего|что|как|где|куда|его|ее|тут|там|это|делать|говорить|сказать|нажать|нажимать|спросить|читать|быть))*",
+    )
+
+    /** What may follow a request without being a part of it: why it is wanted, how the user feels. */
+    private val AFTER = Regex(
+        "^(?:(?:а|и|уже|так|очень|слишком|больно|там|тут|мне|меня|совсем)\\s+)*(?:надоел[аои]?|мешает|мешаешь|темно|громко|тихо|скучно|срочно|быстрее|скорее|болит|страшно|плохо|холодно|хватит|устал[а]?|" +
+            "опаздываю|тороплюсь|спешу|сплю|голова\\s+болит|уши\\s+болят|глаза\\s+болят|спать\\s+хочу|хочу\\s+спать)(?:\\s+(?:уже|очень|тут|мне|так|он[аи]?|голова|что-то))*$",
+    )
+
+    private val NOT_BEFORE = Regex("^(?:[а-я]+(?:ит|ет|ят|ут|ют|ат)(?:ся)?)$")
+    private const val VERB_CHARS = 4
+    private val STATE = setOf("болит", "болят", "мешает", "мешают", "хватает", "гудит", "звенит", "нет", "привет", "свет", "интернет", "раздражает", "надоедает", "бесит", "бесят")
+
+    /** Whether [side] (lower case) is only what people say beside a request. [after]: it stands after it. */
+    private fun aside(side: List<String>, after: Boolean): Boolean {
+        if (side.isEmpty()) return true
+        if (side.size > 8) return false
+        val text = side.joinToString(" ")
+        val rest = words(COMPLAINT.replace(text, " "))
+        if (after) return rest.isEmpty() || AFTER.matches(rest.joinToString(" "))
+        if (rest.any { it in OTHERS || it in ORDER || it == "не" || it == "нет" || it == "нельзя" }) return false
+        if (rest.any { it.length >= VERB_CHARS && NOT_BEFORE.matches(it) && it !in STATE }) return false
+        // «скажи, что …», a place or a time in front belongs to the request («в семь …», «на кухне …»).
+        if (rest.lastOrNull() in AT || rest.any { NUMBER.matches(it) }) return false
+        return rest.none { Spoken.past(it) && it !in setOf("устал", "устала", "надоел", "надоела", "надоело", "забыл", "забыла", "стало", "села", "сел") }
+    }
+
+    /**
+     * The one part of [said] that is a request by itself, when everything around it is only talk ([aside]): «темно, включи
+     * фонарик», «выключи эту музыку, надоела». A call goes to its card as ever; an alarm is asked about first.
+     */
+    private fun part(said: String, paths: List<Skill>): Reading? {
+        val all = words(said)
+        val low = all.map(::low)
+        val starts = low.indices.filter { i -> low[i] in ORDER || QUESTION.containsMatchIn(low.drop(i).joinToString(" ")) }
+        // Two orders: two requests, or somebody's words with one inside.
+        if (starts.isEmpty() || low.count { it in ORDER } > 2) return null
+        for (i in starts) {
+            // «скажи, милая, сколько времени»: the asking word belongs to the question.
+            val asks = QUESTION.containsMatchIn(low.drop(i).joinToString(" "))
+            if (!aside(low.take(i).filterNot { asks && it in setOf("скажи", "подскажи") }, after = false)) continue
+            if (i > 0 && low[i - 1] == "не") continue
+            val writes = TEXT_VERB.matches(low[i])
+            for (end in all.size downTo i + 1) {
+                if (i == 0 && end == all.size) continue
+                // The words after a verb of writing are its text, whatever they are.
+                if (writes && end < all.size) break
+                if (end < all.size && !aside(low.subList(end, low.size), after = true)) continue
+                val inner = all.subList(i, end).joinToString(" ")
+                if (inner.contains(Regex("(?i)(?<![а-я])не(?![а-я])")) && !writes) continue
+                val whole = pronoun(inner, all.take(i)) ?: inner
+                // A sure reading, or one to ask about («Открыть «Музыка»?»): the caller asks it as ever.
+                if (!reads(whole, paths) && FuzzyIntent.understand(whole) == null) continue
+                val q = QuickIntent.parse(whole)
+                return Reading(whole, ask = q is QuickIntent.Alarm)
+            }
+        }
+        return null
+    }
+
+    /** «хочу поговорить с леной, позвони ей» → «позвони лена»: the person named just before. */
+    private fun pronoun(order: String, before: List<String>): String? {
+        val m = Regex("^(позвони|набери|перезвони)\\s+(?:ей|ему|им)$", RegexOption.IGNORE_CASE).matchEntire(order.trim()) ?: return null
+        val names = before.map(::low).filter { KinNames.known(it) }.distinct()
+        return names.singleOrNull()?.let { "${m.groupValues[1]} $it" }
+    }
+}

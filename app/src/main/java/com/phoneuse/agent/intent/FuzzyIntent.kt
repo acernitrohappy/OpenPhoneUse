@@ -63,6 +63,7 @@ object FuzzyIntent {
     /** Kinds of a few fixed words, asked about only when every word fits. */
     private val EXACT = setOf(Kind.TIME, Kind.DATE, Kind.LOUDER, Kind.QUIETER, Kind.BACK, Kind.HOME)
     private const val EXACT_SCORE = 0.8
+    private const val NAME_SCORE = 0.75
 
     // ---- the words of the examples -------------------------------------------------------------------------------------
 
@@ -186,9 +187,13 @@ object FuzzyIntent {
         if ((kind == Kind.TIMER || kind == Kind.ALARM) && !ClockWords.asked(message)) return null
         // «позвони» with no one named: a question, nothing is looked up or called.
         if (kind == Kind.CALL_WHO) return if (m.score >= HIGH) Guess(kind, "", Level.HIGH, m.score, ASK_WHO) else null
+        // «открой яндекс такси» is another app than «Яндекс»: a word left over is a part of the name.
+        if (kind == Kind.OPEN_APP && m.score < NAME_SCORE) return null
+        // «мама звонит»: told, not asked.
+        if (kind == Kind.CALL && words.any { it.startsWith("звонит") || it.startsWith("звонят") || it.startsWith("звонок") }) return null
         // «найди расписание врача в телефоне», «открой фото мамы»: not the dialler, not somebody's gallery.
         if (kind == Kind.APP_SEARCH && m.app?.say in PHONE) return null
-        if (kind == Kind.OPEN_APP && words.any { com.phoneuse.agent.skills.KinNames.alternates(it).isNotEmpty() }) return null
+        if (kind == Kind.OPEN_APP && words.any { com.phoneuse.agent.skills.KinNames.known(it) }) return null
         // «поставь музыку на будильник»: nothing is played in the clock or the camera.
         if (kind == Kind.APP_PLAY && m.app?.shown in NO_PLAYER) return null
         val phrase = canonical(m) ?: return null

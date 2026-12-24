@@ -357,7 +357,8 @@ class AgentLoop(
             }
             null -> Unit
         }
-        val cut = half.cut(message) ?: return message
+        // K93: the hesitations at the end are not the end of the request.
+        val cut = half.cut(com.phoneuse.agent.intent.Utterance.fluent(message)) ?: return message
         if (TRACE_ON) TRACE.info("quick=half tail=${cut.tail}")
         if ("ask_user" in executor.unavailable || executor.specs.none { it.name == "ask_user" }) {
             quick = true
@@ -538,8 +539,16 @@ class AgentLoop(
                     }
                 }
             }
+            // K93: how it was really said (hesitations, repeats, a word taken back, talk around the request) → the request itself.
+            val heard = com.phoneuse.agent.intent.Utterance.resolve(message, skills?.saved().orEmpty())
+            val spoken = heard.phrase
+            if (heard.ask) {
+                quick = true
+                emit(with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(QuickIntent.Maybe(spoken)) } ?: return)
+                return
+            }
             // K65: «что на экране», «прочитай всё», «нажми …», «открой третий», «назад»: the screen by voice, no model.
-            val seen = eyesFree?.takeIf { brokenPath == null }?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(message) } }
+            val seen = eyesFree?.takeIf { brokenPath == null }?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(spoken) } }
             if (seen != null) {
                 quick = true
                 eyesFreeDone = true
@@ -549,7 +558,7 @@ class AgentLoop(
             // K59: a skill's words («найди в ютубе …», «навык …», «запомни как навык …») are done by the skill engine.
             // K86: and the owner's saved paths, by their phrase; one that broke on the way goes on with the model.
             val skillPath = skills?.takeIf { brokenPath == null }?.let { book -> com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null) }
-            val skilled = skillPath?.let { p -> with(p) { perform(message) } }
+            val skilled = skillPath?.let { p -> with(p) { perform(spoken) } }
             if (skilled != null) {
                 quick = true
                 if (TRACE_ON) TRACE.info("quick=skill status=${skilled.status}")
@@ -558,7 +567,7 @@ class AgentLoop(
             }
             val handoff = brokenPath ?: skillPath?.handoff
             if (handoff != null) goOn(handoff)
-            val intent = if (handoff == null) QuickIntent.parse(message) else null
+            val intent = if (handoff == null) QuickIntent.parse(spoken) else null
             if (intent != null) {
                 val done = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(intent) }
                 if (done != null) {
@@ -568,7 +577,7 @@ class AgentLoop(
                     return
                 }
             } else if (handoff == null) {
-                val compound = QuickIntent.compound(message)
+                val compound = QuickIntent.compound(spoken)
                 if (compound != null) {
                     opened = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { openFirst(compound) }
                     // K56: the rest is a quick command of its own («открой камеру и включи фонарик»): the code does it
@@ -600,7 +609,7 @@ class AgentLoop(
             }
             // K71: live speech the exact rules missed («найди в ю тубе кофе», «открой инстограм»), understood without the
             // model; never two requests in one (K54 above), a send, a payment or a deletion (FuzzyIntent).
-            val guess = if (opened == null && handoff == null) com.phoneuse.agent.intent.FuzzyIntent.understand(message) else null
+            val guess = if (opened == null && handoff == null) com.phoneuse.agent.intent.FuzzyIntent.understand(spoken) else null
             if (guess != null) {
                 if (TRACE_ON) TRACE.info("quick=fuzzy kind=${guess.kind} level=${guess.level} score=${"%.2f".format(guess.score)}")
                 val asked = guess.question
@@ -623,7 +632,11 @@ class AgentLoop(
         // K90: what stopped it may be another thing than the model (no such app, a bank): then that is said.
         noModel?.let { why ->
             val honest = if (quickCommands && images.isEmpty()) {
-                with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { withoutModel(message, opened) }
+                val heard = com.phoneuse.agent.intent.Utterance.resolve(message, skills?.saved().orEmpty()).phrase
+                // K93: a lone «дальше» with nothing being read and no model to take it: the screen goes on.
+                val on = com.phoneuse.eyesfree.EyesFreeCommand.parse(heard)
+                (if (on is com.phoneuse.eyesfree.EyesFreeCommand.ReadMore && on.bare) quickOf("листай вниз") else null)
+                    ?: with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { withoutModel(heard, opened) }
             } else {
                 null
             }

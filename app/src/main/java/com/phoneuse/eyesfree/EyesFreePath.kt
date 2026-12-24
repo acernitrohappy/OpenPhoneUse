@@ -50,7 +50,13 @@ internal class EyesFreePath(
         if (needs(command).any { !has(it) }) return null
         return when (command) {
             EyesFreeCommand.Describe -> look { s, r -> remember(s, r); done(ScreenDescriber.describe(r)) }
-            EyesFreeCommand.Where -> look { _, r -> done(ScreenDescriber.whereText(r)) }
+            // K93: «где я нахожусь», «какой это адрес»: the app is told, and that the place itself is not known here (an address
+            // needs the internet and the map's server).
+            EyesFreeCommand.Where -> look { _, r ->
+                val place = PLACE.containsMatchIn(message.lowercase())
+                val app = if ("адрес" in message.lowercase()) "" else ScreenDescriber.whereText(r)
+                done(app + if (place) " " + tr("I cannot tell your address without the neural network: open the maps for that.", "신경망 없이는 주소를 알 수 없어요. 지도를 열어 보세요.") else "")
+            }
             EyesFreeCommand.ReadAll -> read(restart = true)
             is EyesFreeCommand.ReadMore -> read(restart = false)
             is EyesFreeCommand.Scroll -> scroll(command.down)
@@ -270,6 +276,8 @@ internal class EyesFreePath(
     }
 
     companion object {
+        private val PLACE = Regex("нахожусь|улиц|адрес")
+
         /** Entries per portion of «прочитай всё». */
         const val PORTION = 5
 

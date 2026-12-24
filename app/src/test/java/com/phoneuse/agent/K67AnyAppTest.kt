@@ -130,7 +130,9 @@ class K67AnyAppTest {
         assertTrue("мама" in KinNames.alternates("матери"))
         assertTrue("папа" in KinNames.alternates("отцу"))
         assertTrue("мама" in KinNames.alternates("моей маме"))
-        assertTrue(KinNames.alternates("Ивану").isEmpty())
+        // K93: a first name has its short ones; a surname or a thing has none.
+        assertTrue("Ваня" in KinNames.alternates("Ивану"))
+        assertTrue(KinNames.alternates("Самойловой").isEmpty())
         assertTrue(KinNames.matches("мамочке", "Мама"))
     }
 

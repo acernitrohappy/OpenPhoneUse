@@ -56,7 +56,7 @@ object MessengerGuard {
      * A send task: [app], the recipient as the user said it ([said]) and the chat titles that are the recipient
      * ([names], normalized). [self]: the user's own Saved Messages.
      */
-    data class Task(val app: App, val said: String, val names: List<String>, val self: Boolean = false) {
+    data class Task(val app: App, val said: String, val names: List<String>, val self: Boolean = false, val exact: Boolean = false) {
         /** The recipient for the user: «Избранное» in Russian, «Saved Messages» in English. */
         val shown: String get() = if (self) tr("Saved Messages", "저장된 메시지") else said
 
@@ -66,11 +66,14 @@ object MessengerGuard {
             val whole = norm(label)
             val first = norm(label.split(PARTS, limit = 2).first())
             return names.any { n ->
-                whole == n || first == n || (!self && n.length >= 3 && first.startsWith("$n "))
+                whole == n || first == n || (!self && !exact && n.length >= 3 && first.startsWith("$n "))
             }
         }
 
         companion object {
+            /** K93: the chat with exactly this title ([name], a contact's): «Мама» is not «Мама Оля», nor a bot or a channel of that name. */
+            fun exact(app: App, name: String) = Task(app, name, listOf(norm(name)), exact = true)
+
             fun self(app: App = App.TELEGRAM) = Task(app, SELF_TITLES.first(), SELF_TITLES.map(::norm), self = true)
         }
     }
@@ -168,7 +171,7 @@ object MessengerGuard {
         if (screen == null || !task.app.owns(screen.packageName)) return false
         val header = screen.elements.filter { (_, n) -> !n.editable && FixedSend.isHeader(n.bounds.bottom, n.viewId, screen.displayHeight) }
         val titled = header.any { (i, n) -> (listOfNotNull(labelOf(screen, i), n.text, n.contentDescription) + title(n)).any(task::matches) }
-        if (task.self && header.any { (i, n) -> foreignRow(screen, i, n) || listOfNotNull(n.text, n.contentDescription).any(::foreignMark) }) return false
+        if ((task.self || task.exact) && header.any { (i, n) -> foreignRow(screen, i, n) || listOfNotNull(n.text, n.contentDescription).any(::foreignMark) }) return false
         return titled && composer(screen) != null
     }
 
@@ -227,9 +230,13 @@ object MessengerGuard {
         val names = listOfNotNull(labelOf(screen, index), n.text, n.contentDescription) + title(n)
         if (names.none(task::matches)) return false
         foreignFrom(screen)?.let { if (n.bounds.top >= it) return false }
-        if (task.self && foreignRow(screen, index, n)) return false
+        if ((task.self || task.exact) && foreignRow(screen, index, n)) return false
         return true
     }
+
+    /** K93: how many separate rows of [screen] are the recipient's (a row and the texts inside it are one). */
+    fun rows(task: Task, screen: CompressedScreen): Int = screen.elements.entries.filter { (i, _) -> isRecipient(task, screen, i) }
+        .map { it.value.bounds.top / (screen.displayHeight / 40).coerceAtLeast(1) }.distinct().size
 
     /** K84: an element on [screen] that goes by the recipient's name but is not the recipient's row ([isRecipient]). */
     fun lookalike(task: Task, screen: CompressedScreen): Boolean = lookalikes(task, screen) > 0

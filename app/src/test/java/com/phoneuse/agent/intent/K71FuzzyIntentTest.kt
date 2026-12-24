@@ -174,7 +174,8 @@ class K71FuzzyIntentTest {
         "позвони в такси" to Model,
         "позвони маме по ватсапу" to Model,
         // ---- never guessed: sends, payments, deletions, banks, negations, two requests -----------------------------------
-        "напиши маме привет" to Model,
+        // K93: the exact rule (a contact, the send card); the fuzzy layer still never guesses a send.
+        "напиши маме привет" to Exact,
         "отправь маме фото" to Model,
         "переведи маме 500 рублей" to Model,
         "оплати мобильную связь" to Model,
