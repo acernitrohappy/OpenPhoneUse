@@ -201,8 +201,17 @@ internal object SlowSpeech {
 
     // ---- the user's own text ---------------------------------------------------------------------------------------------
 
-    /** The voice looking for the word, and nothing else: «м», «а», «у» may be words. */
-    private val SOUND = Regex("^(?:э+|э+м+|м{2,}|э-э(?:-э)*|м-м(?:-м)*)$")
+    /**
+     * The voice looking for the word, and nothing else. K104: «эм» is a size, «мм» millimetres, «м», «а», «у», «в» may be words or
+     * letters: in the user's own text they always stay.
+     */
+    private val SOUND = Regex("^(?:э+|э{2,}м+|эм{2,}|э-э(?:-э)*)$")
+
+    /** Whether [w] is surely no word of a text. */
+    fun sound(w: String): Boolean = SOUND.matches(w)
+
+    /** What a letter comes after: «витамин в в аптеке», «корпус э». */
+    private val LABEL = Regex("^(?:витамин[а-я]*|групп[а-я]*|букв[а-я]*|литер[а-я]*|корпус[а-я]*|подъезд[а-я]*|секци[а-я]*|дом[а-я]{0,2}|квартир[а-я]*|размер[а-я]*|класс[а-я]*|код[а-я]{0,2}|сери[а-я]*|номер[а-я]*|блок[а-я]*|вариант[а-я]*|тип[а-я]{0,2}|категори[а-я]*|пункт[а-я]*|маршрут[а-я]*|план[а-я]{0,2}|резус[а-я]*|вход[а-я]{0,2}|ряд[а-я]{0,2}|кабинет[а-я]*)$")
 
     /** «код эм эл пять»: letters read out. */
     private val LETTER = Regex("^(?:эм|эл|эн|эр|эс|эф|бэ|вэ|гэ|дэ|пэ|тэ|ка|ха|цэ|че|ша|буква|букву|буквы|код|\\d+)$")
@@ -220,7 +229,12 @@ internal object SlowSpeech {
      * stumble it stays: the words are the user's. [own]: the user's own reminder, where «выключить выключить» is said once.
      */
     fun text(body: List<String>, own: Boolean = false): List<String> {
-        fun sound(i: Int): Boolean = SOUND.matches(low(body[i])) && listOf(i - 1, i + 1).none { k -> body.getOrNull(k)?.let { LETTER.matches(low(it)) } == true }
+        fun sound(i: Int): Boolean {
+            val s = low(body[i])
+            if (!SOUND.matches(s)) return false
+            // A lone «э» may be a letter: not beside other letters and numbers, not after «корпус», not at the end.
+            return s != "э" || i < body.size - 1 && listOf(i - 1, i + 1).none { k -> body.getOrNull(k)?.let { x -> LETTER.matches(low(x)) || QuickParser.numbers(low(x)).any(Char::isDigit) } == true } && body.getOrNull(i - 1)?.let { LABEL.matches(low(it)) } != true
+        }
         // «я я тебя очень очень люблю»: who repeats a word on purpose may repeat them all so.
         val plain = body.map(::low)
         if (!own && body.indices.none(::sound) && plain.zipWithNext().any { (a, b) -> a == b && a !in SMALL }) return body
@@ -240,6 +254,7 @@ internal object SlowSpeech {
                 if (a.map { low(it.word) } != b.map { low(it.word) } || a.last().word.last().let { !it.isLetter() } || b.any { QuickParser.numbers(low(it.word)).any(Char::isDigit) }) continue
                 // «что что купить» asks what; «что что я дома» is one word begun twice.
                 if (word == "что" && n == 1 && body.getOrNull(i + 1)?.let { low(it) in AFTER_THAT } != true) continue
+                if (word.length == 1 && out.getOrNull(out.size - 2 * n - 1)?.let { LABEL.matches(low(it.word)) || LETTER.matches(low(it.word)) } == true) continue
                 if (b[0].paused || n == 1 && i + 1 < body.size && (word in SMALL || own && INFINITIVE.matches(word))) {
                     repeat(n) { out.removeAt(out.size - 1) }
                     break

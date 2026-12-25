@@ -52,6 +52,8 @@ internal object OtherMessenger {
     private val NAMES = OTHERS.joinToString("|") { it.second }
     private val MAIL = Regex("^(?:на\\s+(?:электронную\\s+)?почту|по\\s+(?:электронной\\s+)?почте|на\\s+(?:емейл|имейл|e-?mail)|по\\s+(?:емейлу|имейлу|e-?mail))$E")
     private val IN = "(?:в|во|на|по|через|in|on|via)\\s+"
+    /** K104: «на почту сходи», «на почту пришло письмо»: the post office or the box, not the way to write. */
+    private val TO_THE_POST = Regex("^на\\s+почту\\s+(?:\\p{L}{2,}(?:и|й|ь|те)|\\p{L}+л(?:о|а|и)?|надо|нужно|не|нет|бы|уже|опять|снова|завтра|сегодня)$E")
     private val HERE = Regex("^(?:$IN)(?:$NAMES)$E")
 
     /** «напиши вайбер маме …»: the recogniser lost the «в»: only a name that is nothing else. */
@@ -69,9 +71,9 @@ internal object OtherMessenger {
     private val SECOND = Regex("\\s(?:открой|откройте|запусти|зайди|напиши|отправь|включи|поставь|найди|open)$E")
 
     /** What makes a messenger's name at the end a part of the text: «меня нет в вайбере», «я писала тебе в вайбере». */
-    private val ABOUT = Regex("$B(?:не|нет|ни|пи[шс]\\p{L}*|напи[шс]\\p{L}*|ответ\\p{L}*|посмотр\\p{L}*|проверь\\p{L}*|зайд\\p{L}*|зайт\\p{L}*|скину\\p{L}*|отправил\\p{L}*|прислал\\p{L}*|звони\\p{L}*|сижу|есть|жду)$E")
+    private val ABOUT = Regex("$B(?:не|нет|ни|пи[шс]\\p{L}*|напи[шс]\\p{L}*|ответ\\p{L}*|посмотр\\p{L}*|проверь\\p{L}*|зайд\\p{L}*|зайт\\p{L}*|скину\\p{L}*|отправил\\p{L}*|прислал\\p{L}*|(?:по|со)?звони\\p{L}*|(?:по|со)?звоним\\p{L}*|сижу|есть|жду|будет|будем|лежит|теперь)$E")
     /** Whether [text] (lower case) speaks of being, writing or looking in a messenger: its name after that is the text's own. */
-    fun toldAbout(text: String): Boolean = ABOUT.containsMatchIn(text)
+    fun toldAbout(text: String): Boolean = ABOUT.containsMatchIn(text) || text.split(Regex("[^\\p{L}-]+")).any(com.phoneuse.agent.intent.Spoken::past)
 
     /** «в вайбере нет никого»: only of the place («в вайбере»); «в вайбер не звони мне» says where to write (K103). */
     private val NOT_THE_PLACE = Regex("^\\s+(?:не|нет|ничего|никого|никто|нельзя)$E")
@@ -126,17 +128,21 @@ internal object OtherMessenger {
             if (OURS.containsMatchIn(rest)) return null
             rest = keep
         }
+        // K104: «напиши маме, что нашла рецепт в инстаграме»: after «что» all of it is the text.
+        if (Regex("^[\\p{L}-]+(?:\\s+[\\p{L}-]+)?\\s*,?\\s*(?:что|чтобы)$E").containsMatchIn(rest)) return null
         // Said last: «напиши маме привет в вайбере»; a text set off by a colon is all text.
         if (':' in rest) return null
         val tail = TAIL.find(rest) ?: return null
         val text = rest.substring(near[0].range.last + 1, tail.range.first)
-        return if (ABOUT.containsMatchIn(text)) null else Ask(Kind.MESSAGE, label(tail.groupValues[1]), rest)
+        return if (toldAbout(text)) null else Ask(Kind.MESSAGE, label(tail.groupValues[1]), rest)
     }
 
     private fun here(rest: String, bare: Boolean): Ask? {
+        MAIL.find(rest)?.let { m -> if (TO_THE_POST.containsMatchIn(rest)) return null else m }
         if (MAIL.containsMatchIn(rest)) return Ask(Kind.MESSAGE, tr("mail", "메일"), rest)
         val m = HERE.find(rest) ?: (if (bare) BARE.find(rest) else null) ?: return null
         if (m.value.trimEnd().last() in "еах" && NOT_THE_PLACE.containsMatchIn(rest.substring(m.range.last + 1))) return null
+        if (Regex("^\\s+(?:зайди|зайдите|заходи|загляни|зайти|вступи)$E").containsMatchIn(rest.substring(m.range.last + 1))) return null
         return Ask(Kind.MESSAGE, label(m.value.replace(Regex("^$IN"), "")), rest)
     }
 

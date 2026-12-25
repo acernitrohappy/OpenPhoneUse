@@ -102,13 +102,13 @@ object Utterance {
 
     // ---- hesitations and repeats --------------------------------------------------------------------------------------
 
-    private val AFTER_VERB = Regex("^(\\p{L}+(?:-ка)?)\\s*,?\\s+(?:ну|э+м*|вот)\\s*,?\\s+(?!погоди)(?=\\S)", RegexOption.IGNORE_CASE)
+    private val AFTER_VERB = Regex("^(\\p{L}+(?:-ка)?)\\s*,?\\s+(?:ну|э+|э{2,}м*|эм{2,}|вот)\\s*,?\\s+(?!погоди)(?=\\S)", RegexOption.IGNORE_CASE)
 
     /** K100: «позвони извини папе»: an apology after the verb of an order without a text. */
     private val SORRY = Regex("^(позвони|набери|открой|запусти|включи|выключи|поставь|найди)\\s*,?\\s+(?:извини(?:те)?|прости(?:те)?|тьфу)\\s*,?\\s+(?=\\S)", RegexOption.IGNORE_CASE)
 
     /** K100: «найди в ютубе ну песни …»: the stumble between the place and what to look for («ну погоди» is a film). */
-    private val AFTER_PLACE = Regex("^((?:найди|поищи|ищи)\\s+(?:мне\\s+)?(?:в|на)\\s+\\p{L}+)\\s+(?:ну|э+м*|вот)\\s+(?!погоди)(?=\\S)", RegexOption.IGNORE_CASE)
+    private val AFTER_PLACE = Regex("^((?:найди|поищи|ищи)\\s+(?:мне\\s+)?(?:в|на)\\s+\\p{L}+)\\s+(?:ну|э+|э{2,}м*|эм{2,}|вот)\\s+(?!погоди)(?=\\S)", RegexOption.IGNORE_CASE)
 
     /** K97: [w] as the rules compare it. */
     internal fun plainWord(w: String): String = low(w)
@@ -116,9 +116,13 @@ object Utterance {
     /** K97: whether [w] (lower case) is a verb whose words after the person are the user's own text. */
     internal fun writes(w: String): Boolean = TEXT_VERB.matches(w)
 
+    /** The word after which the user's own text comes: a verb of writing, or (K104) «заметка» of «сделай заметку …»; -1: none. */
+    private fun textVerb(all: List<String>): Int =
+        all.take(5).indexOfFirst { TEXT_VERB.matches(low(it)) }.takeIf { it >= 0 } ?: all.take(4).indexOfFirst { low(it) == "заметку" || low(it) == "заметка" }
+
     /** K97: where the words of the request end and the user's own text (a message, a note) starts. */
     internal fun textAt(all: List<String>): Int {
-        val verb = all.take(5).indexOfFirst { TEXT_VERB.matches(low(it)) }
+        val verb = textVerb(all)
         return if (verb < 0) all.size else textStart(all, verb)
     }
 
@@ -159,7 +163,7 @@ object Utterance {
      */
     fun fluent(message: String): String {
         val all = begunAgain(words(SlowSpeech.asReminder(Spoken.lead(message.replace("…", " ").replace(Regex("\\.{2,}"), " ").replace("- ", " ")))))
-        val verb = all.take(5).indexOfFirst { TEXT_VERB.matches(low(it)) }
+        val verb = textVerb(all)
         val edge = if (verb < 0) all.size else textStart(all, verb)
         val head = all.take(edge).joinToString(" ")
         val body = all.drop(edge)
@@ -171,7 +175,7 @@ object Utterance {
         list = unrepeat(list, body.firstOrNull())
         h = list.joinToString(" ")
         // K100: the text keeps every word of it, only the stumbling of the voice goes.
-        val text = SlowSpeech.text(body.dropWhile { SOUND.matches(low(it)) }, own = verb >= 0 && low(all[verb]).startsWith("напомн")).joinToString(" ")
+        val text = SlowSpeech.text(body.dropWhile { SlowSpeech.sound(low(it)) }, own = verb >= 0 && low(all[verb]).startsWith("напомн")).joinToString(" ")
         // «ну это напиши маме …»: nothing is told by «это» before an order.
         while (h.substringBefore(' ').let { low(it) in setOf("это", "вот", "ну") } && low(h.substringAfter(' ', "").substringBefore(' ')) in ORDER) h = h.substringAfter(' ')
         val out = AFTER_PLACE.replace(Spoken.lead(listOf(h, text).filter { it.isNotEmpty() }.joinToString(" ")), "$1 ")
@@ -197,8 +201,9 @@ object Utterance {
             val again = low(all[i - 1]) == w
             when {
                 w == "что" || w == "чтобы" -> return i
+                // K104: «эм», «мм» are a stumble only on the way to the person; in the text they are a size or a unit.
                 // K97: after the person only the messenger still belongs to the head: «маме мне мне плохо» is the text.
-                SOUND.matches(w) || w in HEAD_WORD && (!person || w !in setOf("мне", "себе", "на", "по")) || again && !(person && w in HEAD_WORD) -> Unit
+                SOUND.matches(w) && (SlowSpeech.sound(w) || all.getOrNull(i + 1)?.let { low(it) == "что" || low(it) == "чтобы" } == true || !person && all.drop(i + 1).take(3).any { KinNames.known(low(it)) || low(it) in HEAD_WORD }) || w in HEAD_WORD && (!person || w !in setOf("мне", "себе", "на", "по")) || again && !(person && w in HEAD_WORD) -> Unit
                 name && !person -> person = true
                 name && KinNames.patronymic(w) -> Unit
                 else -> return i
@@ -242,7 +247,7 @@ object Utterance {
 
     private fun unstutter(said: String): String {
         val all = words(said)
-        val verb = all.take(5).indexOfFirst { TEXT_VERB.matches(low(it)) }
+        val verb = textVerb(all)
         val edge = if (verb < 0) all.size else textStart(all, verb)
         val out = ArrayList<String>()
         for ((i, w) in all.withIndex()) {
@@ -273,7 +278,7 @@ object Utterance {
 
     private fun everyday(said: String): String {
         val all = words(said)
-        val verb = all.take(5).indexOfFirst { TEXT_VERB.matches(low(it)) }
+        val verb = textVerb(all)
         val edge = if (verb < 0) all.size else textStart(all, verb)
         var h = all.take(edge).joinToString(" ")
         for ((from, to) in EVERYDAY) h = from.replace(h, to)
@@ -324,7 +329,7 @@ object Utterance {
      */
     private fun corrected(said: String, paths: List<Skill>): String? {
         val all = words(said)
-        if (all.take(5).any { TEXT_VERB.matches(low(it)) }) return null
+        if (textVerb(all) >= 0) return null
         val marks = BACK.findAll(said).toList()
         val m = marks.lastOrNull() ?: return null
         if (Regex("^[\\s,]*не[\\s,]*$", RegexOption.IGNORE_CASE).matches(m.value)) return null
