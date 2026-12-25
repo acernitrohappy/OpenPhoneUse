@@ -142,6 +142,7 @@ object AppGraph {
         val startedAt = System.currentTimeMillis()
         scope.launch {
             var interrupted = false
+            var newest: Pair<Long, Long>? = null // K101: the conversation and the time of the newest request cut short
             try {
                 interrupted = ConversationStart.markInterrupted(
                     sqliteChats, startedAt,
@@ -149,7 +150,8 @@ object AppGraph {
                         "This request was interrupted (the app stopped) and may not have finished.",
                         "앱이 멈춰서 이 요청이 중간에 끊겼어요. 끝나지 않았을 수 있어요.",
                     ),
-                ).isNotEmpty()
+                ) { id, askedAt -> if (askedAt > (newest?.second ?: 0L)) newest = id to askedAt }.isNotEmpty()
+                newest?.let { (id, askedAt) -> if (InterruptedTask.fresh(askedAt, startedAt)) InterruptedTask.tell(app, id) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

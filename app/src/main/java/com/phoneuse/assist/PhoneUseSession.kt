@@ -98,6 +98,7 @@ import com.phoneuse.ui.theme.PlexSans
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.isDark
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.voice.OpenQuestion
 import com.phoneuse.voice.TaskWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -207,7 +208,8 @@ class PhoneUseSession(context: Context) : VoiceInteractionSession(context) {
 
     /** Returns the reason voice input cannot run (the sheet stays open), or null once it started. */
     private fun startVoice(conversation: Long?): String? {
-        AssistSession.currentBlocker()?.let { return it }
+        // K101: a task waiting for the user's word is answered from here too; before, the mic said «уже выполняется».
+        assistMicBlocker(AssistSession.currentBlocker(), OpenQuestion.open)?.let { return it }
         launch(
             Intent(context, AssistVoiceActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)

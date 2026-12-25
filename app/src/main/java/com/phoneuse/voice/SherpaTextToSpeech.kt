@@ -54,7 +54,11 @@ class SherpaTextToSpeech(
             val said = say(id, text, locale)
             val other = fallback
             // Not after a stop: the voice may have taken seconds to fail (K91, V1).
-            if (said == null && other != null) main.post { if (reading.isCurrent(id)) other().speak(text, locale) }
+            if (said == null && other != null) {
+                main.post { if (reading.isCurrent(id)) other().speak(text, locale) }
+            } else if (said != true && reading.isCurrent(id)) {
+                VoiceCues.play(VoiceCue.ERROR) // K101: it could not be read (no sound output, a broken voice): not silence
+            }
         }
     }
 

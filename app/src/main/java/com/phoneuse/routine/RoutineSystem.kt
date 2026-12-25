@@ -26,6 +26,7 @@ import com.phoneuse.notify.Taps
 import com.phoneuse.phone.AndroidCalendarSource
 import com.phoneuse.phone.PhoneUseNotificationListener
 import com.phoneuse.service.PhoneUseAccessibilityService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +92,17 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         }
         // Deferred runs go once the runner is free (persisted in the store, so they survive a process death).
         scope.launch {
-            AppGraph.runner.running.collect { running -> if (!running) drainDeferred() }
+            AppGraph.runner.running.collect { running ->
+                if (running) return@collect
+                // K101: one failure (a full disk) must not end the watching: no waiting routine would run any more.
+                try {
+                    drainDeferred()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "deferred routines failed: ${e.javaClass.simpleName}")
+                }
+            }
         }
         // Not forced: geofences survive a process death, and re-adding them here would make the crossing that
         // started this process look like Play services' "already inside" report.
@@ -309,7 +320,7 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
     /** [checkAs] is what the decision looks at; the run itself (its prompt, its trust) always uses [event]. */
     private suspend fun decide(r: Routine, event: RoutineEvent, checkAs: RoutineEvent = event) {
         when (RoutineEngine.shouldRun(r, checkAs, ZonedDateTime.now(), state())) {
-            Decision.RUN -> execute(r, event)
+            Decision.RUN -> executeOrTell(r, event)
             Decision.DEFER -> defer(r, event)
             Decision.NOTIFY_LOCKED -> {
                 // The tap runs it with what triggered it, so a notification-started run keeps its limits. One
@@ -364,6 +375,18 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
                 if (next.event != RoutineEvent.Manual && !RoutineEngine.conditionsStillHold(r, ZonedDateTime.now(), state())) return@withLock
                 decide(r, next.event, checkAs = RoutineEvent.Manual)
             }
+        }
+    }
+
+    /** K101: a routine that could not start is told, and does not take the others due at the same moment with it. */
+    private suspend fun executeOrTell(r: Routine, event: RoutineEvent) {
+        try {
+            execute(r, event)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "routine did not start: ${e.javaClass.simpleName}")
+            post(r, tr("This routine did not start because of an error", "오류 때문에 이 루틴을 시작하지 못했어요"))
         }
     }
 

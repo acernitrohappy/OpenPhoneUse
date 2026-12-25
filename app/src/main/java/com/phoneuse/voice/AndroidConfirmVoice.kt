@@ -33,6 +33,7 @@ class AndroidConfirmVoice(
 
     override suspend fun language(): SpeechLang? {
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
+        if (CallNow.on(context)) return null // K101: the card alone decides during a call
         val engines = VoiceEngines.of(context)
         val system by lazy { VoiceRecognizer.detectEngine(context) != VoiceEngine.Dialog }
         return withContext(Dispatchers.Main) {
@@ -71,6 +72,7 @@ class AndroidConfirmVoice(
         }
         try {
             AppVoice.awaitReader(context) // K95: TalkBack may still be reading the card
+            if (CallNow.on(context)) throw VoiceUnavailableException(VoiceError.BUSY) // K101: it began meanwhile
             recognizer.start(lang.tag(device()))
             withTimeoutOrNull(LISTEN_MS) { heard.await() }
         } finally {

@@ -154,7 +154,8 @@ class ToolExecutor(
         val state = device.callState()
         val pkg = screen.packageName
         val dialer = RiskGuard.isDialerPackage(pkg)
-        if (state != CallState.RINGING && !(state == CallState.UNKNOWN && dialer) || userAskedToAnswer()) return
+        // K101: in the phone app whatever the state: before K101 it was always UNKNOWN on a phone, and knowing it must not allow more.
+        if (state != CallState.RINGING && !dialer || userAskedToAnswer()) return
         val under = screen.elements.entries.filter { (i, n) -> i == index || n.bounds.containsPoint(point.first, point.second) }
         val answers = under.any { (i, n) -> listOf(screen.fullLabels[i], n.text, n.contentDescription).any { RiskGuard.answersCall(it, null) } || RiskGuard.answersCall(null, n.viewId) }
         val callScreen = state == CallState.RINGING && (dialer || RiskGuard.isCallPackage(pkg) || pkg == SystemSwitch.SYSTEM_UI)

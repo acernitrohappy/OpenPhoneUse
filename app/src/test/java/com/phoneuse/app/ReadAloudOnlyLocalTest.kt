@@ -64,7 +64,8 @@ class ReadAloudOnlyLocalTest {
         val e = engines()
         assertFalse(v.canSpeak(e, ru))
         assertFalse(v.speakAndWait(e, "Привет", ru))
-        v.speak(e, "Привет", ru)
+        // K101: told, so that the app signals it instead of staying silent.
+        assertFalse(v.speak(e, "Привет", ru))
         assertNull(v.engineFor(e, ru))
         assertEquals(0, systemMade)
         assertTrue(system.said.isEmpty())

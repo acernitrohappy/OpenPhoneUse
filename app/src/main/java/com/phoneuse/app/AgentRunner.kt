@@ -624,7 +624,7 @@ class AgentRunner(
             val runGate = RunGates.build(
                 // K92: the task's own questions are said too, not only shown.
                 SpokenQuestionGate(
-                    RoutingUserGate(overlay.gate, chatGate) { overlay.active },
+                    patient(source, RoutingUserGate(overlay.gate, chatGate) { overlay.active }),
                     AndroidQuestionVoice(context, settings, source, listening::someoneCanHear, listening::locked),
                     locked = listening::locked,
                     onStop = { stop() },
@@ -815,7 +815,9 @@ class AgentRunner(
             st.outcome = if (lost) RunOutcome.SERVICE_LOST else RunOutcome.CANCELLED
             overlay.update(if (lost) AgentEvent.Failed(msg.serviceLost) else AgentEvent.Cancelled)
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // K101: an Error too (no memory for a picture, a model library that does not load): the run then ended with no
+            // reply at all, neither shown nor said.
             // The class only: a model error's message can quote the request or the answer.
             Log.e(TAG, "agent run failed: ${e.javaClass.simpleName}")
             finishing = true
@@ -1145,13 +1147,20 @@ class AgentRunner(
         val usedDevice = e.deviceUsed && !uiVisible.value
         val shouldReturn = ReturnPolicy.shouldReturn(e.source, usedDevice, e.stayInApp, e.outcome)
         // Finish any open dictation before bringing another activity forward or reading the reply aloud.
-        val last = e.overlay.release(if (e.cancelled || shouldReturn) 0 else RESULT_LINGER_MS, runJob)
-        if (id != null && answer != null && !e.cancelled && e.source != Source.ROUTINE) {
+        // K101: who hears the answer does not wait two seconds for a line that only the eyes need.
+        val tells = id != null && answer != null && EndSpeech.due(e.source, e.cancelled, e.serviceLost)
+        var eyesMode = false
+        var aloud = false
+        guarded("read aloud settings") {
+            // K65: «Без экрана» turns reading aloud on with it; the words are cleaned for the ear (no marks, emoji, links).
+            eyesMode = settings.eyesFree.first()
+            aloud = tells && (settings.readAloud.first() || eyesMode)
+        }
+        val last = e.overlay.release(if (e.cancelled || shouldReturn || aloud) 0 else RESULT_LINGER_MS, runJob)
+        if (tells && answer != null) {
             com.phoneuse.agent.LastAnswer.said(answer) // K93
             guarded("read aloud") {
-                // K65: «Без экрана» turns reading aloud on with it; the words are cleaned for the ear (no marks, emoji, links).
-                val eyesMode = settings.eyesFree.first()
-                if (settings.readAloud.first() || eyesMode) {
+                if (aloud) {
                     ReadAloud.speak(context, if (eyesMode) com.phoneuse.eyesfree.SpeechText.clean(answer) else answer, settings.voiceLanguage.first().tag)
                 }
             }
@@ -1300,6 +1309,17 @@ class AgentRunner(
 
     /** K92 (UX-10): why nothing started, shown and said; a request from the voice sheet is always answered aloud. */
     private fun refuse(message: String, source: Source) = Refusals.tell(context, message, byVoice = source == Source.ASSIST)
+
+    /** K101: a task the user started does not wait on a card for ever; a routine has its own limit ([TimedUserGate]). */
+    private fun patient(source: Source, cards: com.phoneuse.agent.UserGate): com.phoneuse.agent.UserGate =
+        if (source == Source.ROUTINE) {
+            cards
+        } else {
+            PatientGate(cards) {
+                Refusals.tell(context, PatientGate.GAVE_UP, byVoice = source == Source.ASSIST)
+                stop()
+            }
+        }
 
     /** Why the phone cannot be operated: the service is off, or on and silent (K92, UX-03). */
     private fun noService(): String =

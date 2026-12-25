@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.AppVoice
 import com.phoneuse.app.FontSize
 import com.phoneuse.app.ReadAloud
 import com.phoneuse.app.Source
@@ -280,6 +281,7 @@ internal object HandsFreeText {
     val LOCKED_NOTE: String get() = tr("The phone is locked: I only answer questions. Unlock it for anything else.", "휴대폰이 잠겨 있어요. 질문에만 답해요. 다른 일은 잠금을 풀어 주세요.")
     val STILL_WORKING: String get() = tr("I'm still working on it.", "아직 처리하고 있어요.")
     val NOT_STARTED: String get() = tr("The task did not start. Try again.", "작업이 시작되지 않았어요. 다시 해 보세요.")
+    val TOO_LONG: String get() = tr("The task took more than five minutes, so I stopped it.", "작업이 5분을 넘어서 멈췄어요.")
     val NO_ANSWER: String get() = tr("No answer this time.", "이번에는 답이 없어요.")
 }
 
@@ -326,7 +328,7 @@ internal object HandsFreeRun {
             var problem: String? = null
             val answer = try {
                 problem = send(words, locked)
-                if (problem == null) awaitAnswer(startedAt) else null
+                if (problem == null) awaitAnswer(startedAt) { problem = HandsFreeText.TOO_LONG } else null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -335,7 +337,7 @@ internal object HandsFreeRun {
                 if (locked) LockedHandsFree.end()
             }
             if (answer != null) {
-                if (!AppGraph.settings.readAloud.first()) {
+                if (!AppVoice.wanted()) { // K101: the runner reads it with «Без экрана» too
                     ReadAloud.speak(app, answer, AppGraph.settings.voiceLanguage.first().tag ?: Lang.tag)
                 }
                 _state.value = State.Done(answer)
@@ -361,9 +363,10 @@ internal object HandsFreeRun {
     }
 
     /** Waits for the run to end and returns its answer, the newest assistant message since [startedAt]. */
-    private suspend fun awaitAnswer(startedAt: Long): String? {
+    private suspend fun awaitAnswer(startedAt: Long, tooLong: () -> Unit): String? {
         withTimeoutOrNull(MAX_RUN_MS) { AppGraph.runner.running.first { !it } } ?: run {
             AppGraph.runner.stop()
+            tooLong()
             return null
         }
         return answerSince(startedAt)
