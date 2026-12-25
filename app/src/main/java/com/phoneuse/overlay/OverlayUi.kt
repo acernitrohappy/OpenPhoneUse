@@ -29,17 +29,20 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,17 +76,15 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.phoneuse.ui.chat.CardHeader
+import com.phoneuse.ui.chat.ConfirmButtons
 import com.phoneuse.ui.chat.ConfirmDetails
 import com.phoneuse.ui.chat.OptionButtons
 import com.phoneuse.ui.chat.confirmCopy
 import com.phoneuse.ui.chat.look
 import com.phoneuse.ui.home.AnnouncerNode
 import com.phoneuse.ui.home.HomeText
-import com.phoneuse.ui.theme.ButtonKind
-import com.phoneuse.ui.theme.ButtonPair
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PlexSans
-import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.SendCircle
 import com.phoneuse.ui.theme.pu
@@ -236,6 +237,8 @@ fun DockContent(
                 .clip(shape)
                 .background(if (card == null) c.surface.copy(alpha = 0.96f) else c.surface)
                 .border(1.dp, border, shape)
+                // A long question at a large font: its buttons are reached by scrolling, never cut off.
+                .then(if (card != null) Modifier.verticalScroll(key(card.id) { rememberScrollState() }) else Modifier)
                 .padding(
                     start = if (card == null) 12.dp else 16.dp,
                     end = if (card == null) 12.dp else 16.dp,
@@ -264,7 +267,8 @@ fun DockContent(
                 StatusHeader(state.phase, onStop)
                 LogLines(state)
                 input(tr("Add instruction…", "지시 추가…"), false)
-                Row(
+                // Once the task ended the screen is the user's again (OverlaySession.releaseTouches).
+                if (state.phase != AgentPhase.IDLE) Row(
                     Modifier.align(Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -273,7 +277,7 @@ fun DockContent(
                     Text(tr("Screen touch is locked while I work", "작업 중에는 화면 터치가 잠겨요"), fontSize = 11.5.sp, color = c.textSub)
                 }
             } else {
-                CardBody(card) { result -> onCardResult(card.id, result) }
+                key(card.id) { CardBody(card) { result -> onCardResult(card.id, result) } }
                 input(if (card is DockCard.Ask) tr("You can type another answer", "다른 답을 써도 돼요") else tr("Tell me if you want it different", "다르게 하려면 말해 주세요"), true)
             }
             if (sendRefused) {
@@ -352,7 +356,7 @@ private fun LogLines(state: AgentUiState) {
                 fontSize = 13.sp,
                 lineHeight = 19.5.sp,
                 color = if (i == lines.lastIndex) c.text else c.textSub,
-                maxLines = 1,
+                maxLines = logLineMax(i == lines.lastIndex, state.phase),
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -427,15 +431,11 @@ private fun ColumnScope.CardBody(card: DockCard, onResult: (String) -> Unit) {
             CardHeader(look.icon, look.fg, look.soft, copy.kicker, copy.question)
             ConfirmDetails(copy)
             copy.note?.let { Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub) }
-            ButtonPair {
-                PuButton(tr("Deny", "거부"), { onResult(OverlayUserGate.CONFIRM_NO) }, Modifier.weight(1f), ButtonKind.OUTLINE)
-                PuButton(
-                    copy.allowLabel,
-                    { onResult(OverlayUserGate.CONFIRM_YES) },
-                    Modifier.weight(1f),
-                    if (look.danger) ButtonKind.DANGER else ButtonKind.PRIMARY,
-                )
-            }
+            ConfirmButtons(
+                copy.allowLabel, look.danger,
+                onDeny = { onResult(OverlayUserGate.CONFIRM_NO) },
+                onAllow = { onResult(OverlayUserGate.CONFIRM_YES) },
+            )
         }
         is DockCard.Ask -> {
             CardHeader(PuIcons.Question, c.accentText, c.accentSoft, null, card.question)

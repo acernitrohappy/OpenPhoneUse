@@ -59,6 +59,12 @@ object HomeText {
         return tr("Step $n: $what", "${n}단계: $what")
     }
 
+    /**
+     * K99: whether the running task's panel shows. [live]: its answer is still being made; [wasLive]: it was, in this
+     * run. After the answer is stored the run still tidies up for a moment: the panel must not say "Working…" under it.
+     */
+    fun showStatus(runningHere: Boolean, live: Boolean, wasLive: Boolean): Boolean = runningHere && (live || !wasLive)
+
     /** One line of at most [max] characters, ending in "…" when cut. */
     fun shorten(text: String, max: Int = 90): String {
         val one = text.replace(Regex("\\s+"), " ").trim()

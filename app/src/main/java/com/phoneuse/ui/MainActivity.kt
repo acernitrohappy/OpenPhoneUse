@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.Refusals
 import com.phoneuse.app.ModelProviders
 import com.phoneuse.app.ReasoningEffort
 import com.phoneuse.app.SettingsStore
@@ -524,7 +525,7 @@ private fun AppRoot(
     val posture = rememberPosture()
     val multiWindow = rememberMultiWindow()
     val onResultAction = rememberCardActionRunner { text ->
-        if (!vm.sendCardPrompt(text)) Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+        if (!vm.sendCardPrompt(text)) Refusals.tell(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"))
     }
 
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -651,7 +652,7 @@ private fun AppRoot(
         }
         if (!started) {
             if (p.typed) ConversationDrafts.state(vm.current.value).value = TextFieldValue(p.text)
-            Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+            Refusals.tell(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"))
         }
     }
     // The picker and import scope survive even when a fold layout temporarily has no chat pane.
@@ -813,7 +814,7 @@ private fun AppRoot(
                         if (started) {
                             screen = Screen.CHAT
                         } else {
-                            Toast.makeText(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+                            Refusals.tell(context, tr("You can do that when the current task finishes", "지금 작업이 끝나면 할 수 있어요"))
                         }
                         started
                     },
@@ -921,7 +922,7 @@ private fun AppRoot(
                         runningHere = runningHere,
                         liveSteps = liveSteps,
                         onVoice = { spoken ->
-                            if (!com.phoneuse.assist.AssistSession.saidToTask(context, spoken) && !vm.send(spoken)) Toast.makeText(context, tr("You can speak when the task in the other chat finishes", "다른 대화의 작업이 끝나면 말할 수 있어요"), Toast.LENGTH_SHORT).show()
+                            if (!com.phoneuse.assist.AssistSession.saidToTask(context, spoken) && !vm.send(spoken)) Refusals.tell(context, tr("You can speak when the task in the other chat finishes", "다른 대화의 작업이 끝나면 말할 수 있어요"), byVoice = true)
                         },
                         onStop = { vm.stop() },
                         modifier = Modifier.fillMaxSize().windowInsetsPadding(topInsets),

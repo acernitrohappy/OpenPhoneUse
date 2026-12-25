@@ -98,7 +98,7 @@ fun PlacesCardView(card: PlacesCard, onAction: (CardAction) -> Unit, modifier: M
                 Modifier
                     .align(Alignment.TopEnd)
                     .padding(10.dp)
-                    .size(40.dp)
+                    .size(48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(pu.surface)
                     .border(1.dp, pu.inputBorder, RoundedCornerShape(12.dp))
@@ -152,7 +152,7 @@ private fun PlaceRow(index: Int, place: Place, selected: Boolean, onSelect: () -
                     when (action) {
                         is CardAction.Dial -> Box(
                             Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(pu.surface)
                                 .border(1.dp, pu.inputBorder, RoundedCornerShape(12.dp))
@@ -208,10 +208,10 @@ private val OPEN_WORDS = listOf("영업 중", "영업중", "24시간", "open", "
 @Composable
 private fun NumberBadge(n: Int, highlighted: Boolean) {
     Box(
-        Modifier.size(24.dp).clip(CircleShape).background(if (highlighted) pu.accent else pu.primary),
+        Modifier.size(24.dp).clip(CircleShape).background(if (highlighted) pu.accentText else pu.primary),
         contentAlignment = Alignment.Center,
     ) {
-        Text("$n", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = if (highlighted) androidx.compose.ui.graphics.Color.White else pu.onPrimary)
+        Text("$n", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = pu.onPrimary)
     }
 }
 
@@ -286,7 +286,7 @@ fun PinMap(
     onPinClick: (Int) -> Unit = {},
 ) {
     val dark = pu.dark
-    val accent = pu.accent.toArgb()
+    val accent = pu.accentText.toArgb() // the number on it is read in both themes
     val ink = pu.primary.toArgb()
     val onInk = pu.onPrimary.toArgb()
     val dot = pu.agentDot.toArgb()
@@ -328,7 +328,7 @@ fun PinMap(
                 if (!valid(p.lat, p.lng)) continue
                 map.overlays += Marker(map).apply {
                     position = GeoPoint(p.lat, p.lng)
-                    icon = BitmapDrawable(ctx.resources, pin(ctx, i + 1, if (i == selected) accent else ink, if (i == selected) android.graphics.Color.WHITE else onInk))
+                    icon = BitmapDrawable(ctx.resources, pin(ctx, i + 1, if (i == selected) accent else ink, onInk))
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                     setInfoWindow(null)
                     title = p.name

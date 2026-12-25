@@ -26,9 +26,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,6 +61,8 @@ fun CardShell(
     modifier: Modifier = Modifier,
     border: Color = pu.line,
     radius: Dp = 22.dp,
+    /** Scrolls inside itself; only where its height is bounded (never in a scrolling list). */
+    scrolls: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(radius)
@@ -71,6 +73,7 @@ fun CardShell(
             .clip(shape)
             .background(pu.surface)
             .border(1.dp, border, shape)
+            .then(if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
@@ -103,7 +106,7 @@ fun ConfirmDetails(copy: ConfirmCopy) {
     Column(
         Modifier
             .fillMaxWidth()
-            .heightIn(max = 160.dp)
+            .heightIn(max = 160.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))
             .clip(RoundedCornerShape(12.dp))
             .background(pu.sunken)
             .verticalScroll(rememberScrollState())
@@ -116,8 +119,7 @@ fun ConfirmDetails(copy: ConfirmCopy) {
                     style = MonoStyle,
                     fontSize = 12.5.sp,
                     color = pu.text2,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    // Whole: the end of a path is the name of the file being agreed to.
                     modifier = Modifier.padding(vertical = 3.dp),
                 )
             } else {
@@ -136,27 +138,23 @@ fun ChatCardView(card: ChatCard, onAnswer: (Long, String) -> Unit, modifier: Mod
         is ChatCard.Confirm -> {
             val look = card.category.look(c)
             val copy = confirmCopy(card.category, card.summary)
-            CardShell(modifier, border = look.border) {
+            CardShell(modifier, border = look.border, scrolls = true) {
                 CardHeader(look.icon, look.fg, look.soft, copy.kicker, copy.question)
                 ConfirmDetails(copy)
                 copy.note?.let { Text(it, fontSize = 12.5.sp, lineHeight = 18.sp, color = c.textSub) }
-                ButtonPair {
-                    PuButton(tr("Deny", "거부"), { onAnswer(card.id, ChatUserGate.CONFIRM_NO) }, Modifier.weight(1f), ButtonKind.OUTLINE)
-                    PuButton(
-                        copy.allowLabel,
-                        { onAnswer(card.id, ChatUserGate.CONFIRM_YES) },
-                        Modifier.weight(1f),
-                        if (look.danger) ButtonKind.DANGER else ButtonKind.PRIMARY,
-                    )
-                }
+                ConfirmButtons(
+                    copy.allowLabel, look.danger,
+                    onDeny = { onAnswer(card.id, ChatUserGate.CONFIRM_NO) },
+                    onAllow = { onAnswer(card.id, ChatUserGate.CONFIRM_YES) },
+                )
             }
         }
-        is ChatCard.Ask -> CardShell(modifier) {
+        is ChatCard.Ask -> CardShell(modifier, scrolls = true) {
             CardHeader(PuIcons.Question, c.accentText, c.accentSoft, null, card.question)
             OptionButtons(card.options) { onAnswer(card.id, it) }
             Text(tr("You can also type another answer below", "다른 답은 아래 입력창에 써도 돼요"), fontSize = 12.5.sp, color = c.textSub)
         }
-        is ChatCard.HandOff -> CardShell(modifier) {
+        is ChatCard.HandOff -> CardShell(modifier, scrolls = true) {
             CardHeader(PuIcons.Lock, c.secure, c.secureSoft, tr("Please enter it yourself", "직접 입력해 주세요"), card.reason)
             Text(
                 tr("Tap Done when you finish and I'll continue.", "다 하고 완료를 누르면 이어서 할게요."),
@@ -169,19 +167,29 @@ fun ChatCardView(card: ChatCard, onAnswer: (Long, String) -> Unit, modifier: Mod
     }
 }
 
-/** Short answers sit side by side; the most options in one row. */
-private const val ROW_MAX_OPTIONS = 3
-private const val ROW_MAX_CHARS = 8
-
-/** True when [options] are few and short enough to share one row; otherwise each gets a full-width button. */
-fun optionsFitOneRow(options: List<String>): Boolean =
-    options.size in 1..ROW_MAX_OPTIONS && options.all { it.trim().length <= ROW_MAX_CHARS }
+/** A confirmation's two buttons, whole labels: side by side, or one under the other when the font is large. */
+@Composable
+fun ConfirmButtons(allowLabel: String, danger: Boolean, onDeny: () -> Unit, onAllow: () -> Unit) {
+    val deny = tr("Deny", "거부")
+    val allowKind = if (danger) ButtonKind.DANGER else ButtonKind.PRIMARY
+    if (stackCardButtons(LocalDensity.current.fontScale)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PuButton(deny, onDeny, Modifier.fillMaxWidth(), ButtonKind.OUTLINE, maxLines = Int.MAX_VALUE)
+            PuButton(allowLabel, onAllow, Modifier.fillMaxWidth(), allowKind, maxLines = Int.MAX_VALUE)
+        }
+    } else {
+        ButtonPair {
+            PuButton(deny, onDeny, Modifier.weight(1f), ButtonKind.OUTLINE, maxLines = Int.MAX_VALUE)
+            PuButton(allowLabel, onAllow, Modifier.weight(1f), allowKind, maxLines = Int.MAX_VALUE)
+        }
+    }
+}
 
 /** An ask card's answers as big one-tap buttons (at least 52dp tall): one row when short, else stacked. */
 @Composable
 fun OptionButtons(options: List<String>, onPick: (String) -> Unit) {
     if (options.isEmpty()) return
-    if (optionsFitOneRow(options)) {
+    if (optionsFitOneRow(options, LocalDensity.current.fontScale)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (option in options) OptionPill(option, Modifier.weight(1f)) { onPick(option) }
         }
@@ -210,8 +218,6 @@ fun OptionPill(text: String, modifier: Modifier = Modifier, onClick: () -> Unit)
             fontSize = 15.5.sp,
             fontWeight = FontWeight.Medium,
             color = pu.text,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

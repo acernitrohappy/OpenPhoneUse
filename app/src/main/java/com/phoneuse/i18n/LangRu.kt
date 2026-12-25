@@ -848,7 +848,7 @@ internal object LangRuData {
         m["Move panel to the opposite edge"] = "Переместить панель к другому краю"
         m["Move to trash"] = "В корзину"
         m["Move to trash: "] = "В корзину: "
-        m["Moves them to the app's trash folder (.PhoneUseTrash). You can restore them later."] = "Перемещает их в папку корзины приложения (.PhoneUseTrash). Позже их можно восстановить."
+        m["Moves them to the app's trash folder (.PhoneUseTrash). You can restore them later."] = "Файлы уйдут в корзину приложения. Позже их можно вернуть."
         m["My computer"] = "Мой компьютер"
         m["My computer: with \"Trust my computer\" on, the screens of ordinary apps go to it without a card; banking and payment apps, password managers, text messages, the notification shade and screens with password or code fields never go. Without the trust each app is asked for on a card."] = "Мой компьютер: при включённом «Доверять моему компьютеру» экраны обычных приложений уходят на него без карточки; банковские и платёжные приложения, менеджеры паролей, SMS, шторка уведомлений и экраны с полями паролей и кодов не уходят никогда. Без доверия каждое приложение спрашивается карточкой."
         m["My location"] = "Моё местоположение"
@@ -1360,7 +1360,7 @@ internal object LangRuData {
         m["Status: not done."] = "Статус: не выполнено."
         m["Status: partly done, the result is not confirmed."] = "Статус: выполнено частично, результат не подтверждён."
         m["Step limit exceeded"] = "Превышен лимит шагов"
-        m["Still here. Send again when the task finishes"] = "Я здесь. Отправьте снова, когда задача закончится"
+        m["Still here. Send again when the task finishes"] = "Текст остался здесь. Отправьте снова, когда задача закончится"
         m["Stop"] = "Стоп"
         m["Stop listening"] = "Остановить прослушивание"
         m["Stop reading"] = "Остановить чтение"
@@ -1584,6 +1584,7 @@ internal object LangRuData {
         m["The sandbox task with the model at every step and with code without the model; the model's first token and tokens per second. Nothing on the phone is touched."] = "Задача песочницы с моделью на каждом шаге и кодом без модели; первый токен модели и токенов в секунду. Телефон не трогается."
         m["The screen changed, reading from the top."] = "Экран сменился, читаю сначала."
         m["The search did not open"] = "Поиск не открылся"
+        m["The self-check is over. The report is below."] = "Проверка закончена. Отчёт ниже."
         m["The server address is invalid"] = "Неверный адрес сервера"
         m["The server refused the download. Try again later."] = "Сервер отказал в загрузке. Попробуйте позже."
         m["The server's auth info doesn't match its address"] = "Данные авторизации сервера не совпадают с его адресом"
@@ -1635,10 +1636,10 @@ internal object LangRuData {
         m["This file is empty"] = "Этот файл пуст"
         m["This is a banking app. Lucirion Voice does not operate it — the user takes it from here."] = "Это банковское приложение. Lucirion Voice не управляет им — дальше сам пользователь."
         m["This is not a Lucirion Voice PC pairing link (it starts with golos-pc://pair)"] = "Это не строка спаривания Lucirion Voice PC (она начинается с golos-pc://pair)"
-        m["This is not a home network address. Lucirion Voice talks to the computer only on your Wi-Fi (192.168.…, 10.…, 172.16–31.…)."] = "Это не адрес домашней сети. Lucirion Voice связывается с компьютером только в вашей Wi-Fi (192.168.…, 10.…, 172.16–31.…)."
     }
 
     private fun exact13(m: HashMap<String, String>) {
+        m["This is not a home network address. Lucirion Voice talks to the computer only on your Wi-Fi (192.168.…, 10.…, 172.16–31.…)."] = "Это не адрес домашней сети. Lucirion Voice связывается с компьютером только в вашей Wi-Fi (192.168.…, 10.…, 172.16–31.…)."
         m["This language isn't available for voice input"] = "Этот язык недоступен для голосового ввода"
         m["This leads to a payment. Continue?"] = "Это приведёт к оплате. Продолжить?"
         m["This link is from a newer Lucirion Voice PC: update Lucirion Voice on the phone"] = "Ссылка от более новой версии Lucirion Voice PC: обновите Lucirion Voice на телефоне"
@@ -1758,10 +1759,10 @@ internal object LangRuData {
         m["Voice"] = "Голос"
         m["Voice confirmation"] = "Голосовое подтверждение"
         m["Voice input"] = "Голосовой ввод"
-        m["Voice input is busy. Try again in a moment"] = "Голосовой ввод занят. Попробуйте чуть позже"
     }
 
     private fun exact14(m: HashMap<String, String>) {
+        m["Voice input is busy. Try again in a moment"] = "Голосовой ввод занят. Попробуйте чуть позже"
         m["Voice input isn't available on this device"] = "Голосовой ввод недоступен на этом устройстве"
         m["Voice models"] = "Голосовые модели"
         m["Voice on recordings"] = "Голос по записи"
@@ -1844,6 +1845,7 @@ internal object LangRuData {
         m["Working"] = "Работаю"
         m["Working in another chat"] = "Работаю в другом чате"
         m["Working on it…"] = "Выполняю…"
+        m["Working out what you said…"] = "Разбираю, что вы сказали…"
         m["Working…"] = "Выполняю…"
         m["Wrapping up"] = "Завершаю"
         m["Write reply"] = "Написать ответ"
@@ -1880,11 +1882,11 @@ internal object LangRuData {
         m["Your parcel is ready for pickup"] = "Посылка готова к выдаче"
         m["Your remaining usage is shown in ChatGPT settings."] = "Остаток лимита показан в настройках ChatGPT."
         m["Your requests while a task runs will go to the servers of the model provider (OpenAI, Anthropic, Google, xAI or the server you set), and so will the screen of each app you allow on its card, and notifications, messages, contacts, calendar, files and memory each time you confirm it on a card. The screens of messengers, text messages, phone, contacts, gallery, mail, banking apps and the notification shade are never sent. The provider's own rules apply to what it gets. Background features (notification analysis, the widget brief, side-button suggestions, the weather line, routines started by notifications) still run only on the local model."] = "Пока выполняется задача, ваши запросы будут уходить на серверы поставщика модели (OpenAI, Anthropic, Google, xAI или указанного вами сервера), а также экран каждого приложения, которое вы разрешите на карточке, и уведомления, сообщения, контакты, календарь, файлы и память — каждый раз, когда вы подтвердите это на карточке. Экраны мессенджеров, SMS, телефона, контактов, галереи, почты, банковских приложений и шторки уведомлений не отправляются никогда. К полученному применяются правила поставщика. Фоновые функции (анализ уведомлений, сводка виджета, подсказки боковой кнопки, строка погоды, рутины по уведомлениям) по-прежнему работают только на локальной модели."
-        m["Your turn"] = "Ваша очередь"
-        m["Yours"] = "Ваши"
     }
 
     private fun exact15(m: HashMap<String, String>) {
+        m["Your turn"] = "Ваша очередь"
+        m["Yours"] = "Ваши"
         m["[Routine '"] = "[Рутина '"
         m["[attachment]"] = "[вложение]"
         m["a message changed"] = "сообщение изменилось"
@@ -2003,11 +2005,11 @@ internal object LangRuData {
         m["note to Saved Messages"] = "заметка в Избранное"
         m["nothing heard"] = "ничего не услышано"
         m["noticeable to the user"] = "заметно пользователю"
-        m["off"] = "выкл."
-        m["off in Settings"] = "выключено в настройках"
     }
 
     private fun exact16(m: HashMap<String, String>) {
+        m["off"] = "выкл."
+        m["off in Settings"] = "выключено в настройках"
         m["on"] = "вкл."
         m["on a step with a picture"] = "на шаге с картинкой"
         m["on screen"] = "на экране"
@@ -2126,11 +2128,11 @@ internal object LangRuData {
         m["wrong way"] = "путь неверный"
         m["yes"] = "да"
         m["you did not confirm it"] = "вы не подтвердили"
-        m["your Google Drive files"] = "ваши файлы Google Диска"
-        m["your calendar"] = "ваш календарь"
     }
 
     private fun exact17(m: HashMap<String, String>) {
+        m["your Google Drive files"] = "ваши файлы Google Диска"
+        m["your calendar"] = "ваш календарь"
         m["your call history"] = "ваш журнал звонков"
         m["your contacts"] = "ваши контакты"
         m["your files and their names"] = "ваши файлы и их названия"

@@ -59,6 +59,7 @@ import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.pu
 import com.phoneuse.ui.voice.VoiceCaption
+import com.phoneuse.ui.voice.VoiceCaptionText
 import com.phoneuse.ui.voice.VoiceInput
 import com.phoneuse.ui.voice.VoiceWave
 import com.phoneuse.ui.voice.rememberVoiceInput
@@ -203,7 +204,11 @@ fun BigMic(voice: VoiceInput, modifier: Modifier = Modifier, size: Int = GolosSi
     val c = pu
     val state = voice.state
     val listening = state.listening
-    val name = if (listening) HomeText.MIC_LISTENING else label
+    val name = when {
+        listening -> HomeText.MIC_LISTENING
+        state.phase == VoicePhase.PROCESSING -> VoiceCaptionText.line(state)
+        else -> label
+    }
     Box(
         modifier
             .size((size + 20).dp)

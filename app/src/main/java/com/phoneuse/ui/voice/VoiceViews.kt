@@ -95,7 +95,7 @@ fun VoiceWave(level: Float, color: Color, modifier: Modifier = Modifier, bars: I
  */
 internal fun announcedWhileVoice(phase: VoicePhase): Boolean = phase == VoicePhase.PROCESSING || phase == VoicePhase.ERROR
 
-private fun Modifier.announced(phase: VoicePhase): Modifier =
+internal fun Modifier.announced(phase: VoicePhase): Modifier =
     if (announcedWhileVoice(phase)) semantics { liveRegion = LiveRegionMode.Polite } else this
 
 /**
@@ -127,9 +127,9 @@ fun VoiceBar(state: VoiceState, onCancel: () -> Unit, onDone: () -> Unit, onRetr
                     color = if (state.phase == VoicePhase.PROCESSING) c.textSub else c.accent,
                     modifier = Modifier.fillMaxWidth().height(if (state.partial.isEmpty()) 30.dp else 18.dp),
                 )
-                if (state.partial.isNotEmpty()) {
+                if (state.partial.isNotEmpty() || state.phase == VoicePhase.PROCESSING) {
                     Text(
-                        state.partial,
+                        VoiceCaptionText.line(state),
                         Modifier.announced(state.phase),
                         fontSize = 16.sp,
                         lineHeight = 22.sp,
@@ -145,7 +145,7 @@ fun VoiceBar(state: VoiceState, onCancel: () -> Unit, onDone: () -> Unit, onRetr
 }
 
 @Composable
-private fun VoiceDoneButton(state: VoiceState, onDone: () -> Unit, onRetry: () -> Unit, size: Dp = 44.dp) {
+private fun VoiceDoneButton(state: VoiceState, onDone: () -> Unit, onRetry: () -> Unit, size: Dp = 48.dp) {
     val c = pu
     val error = state.phase == VoicePhase.ERROR
     val processing = state.phase == VoicePhase.PROCESSING
@@ -261,8 +261,7 @@ fun VoiceCaption(state: VoiceState, idleTitle: String, idleHint: String, modifie
             VoicePhase.ERROR -> VoiceErrorText(state, fontSize = 14.5f, align = align)
             else -> {
                 Text(
-                    // GOLOS K73: until the microphone is really open, "one moment", so the first word is not said too early.
-                    state.partial.ifEmpty { if (state.phase == VoicePhase.STARTING) tr("One moment…", "잠시만요…") else tr("Listening…", "듣고 있어요…") },
+                    VoiceCaptionText.line(state),
                     Modifier.fillMaxWidth().announced(state.phase),
                     fontSize = 15.sp,
                     lineHeight = 21.sp,
@@ -272,13 +271,15 @@ fun VoiceCaption(state: VoiceState, idleTitle: String, idleHint: String, modifie
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    if (state.phase == VoicePhase.PROCESSING) tr("Finishing…", "마무리하는 중…") else tr("Tap the mic again when you're done", "다 말했으면 마이크를 다시 누르세요"),
-                    Modifier.fillMaxWidth(),
-                    fontSize = 13.5.sp,
-                    color = c.textSub,
-                    textAlign = align,
-                )
+                if (state.phase != VoicePhase.PROCESSING || state.partial.isNotEmpty()) {
+                    Text(
+                        if (state.phase == VoicePhase.PROCESSING) tr("Finishing…", "마무리하는 중…") else tr("Tap the mic again when you're done", "다 말했으면 마이크를 다시 누르세요"),
+                        Modifier.fillMaxWidth(),
+                        fontSize = 13.5.sp,
+                        color = c.textSub,
+                        textAlign = align,
+                    )
+                }
             }
         }
     }

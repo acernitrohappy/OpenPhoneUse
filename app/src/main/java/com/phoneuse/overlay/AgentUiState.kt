@@ -24,6 +24,16 @@ data class AgentUiState(
     val card: DockCard? = null,
 )
 
+/**
+ * K99: how many lines of the screen one progress line may take. The last one of a task that ended is its result, or the
+ * reason it failed: it gets the most room.
+ */
+fun logLineMax(newest: Boolean, phase: AgentPhase): Int = when {
+    !newest -> 1
+    phase == AgentPhase.IDLE -> 5
+    else -> 2
+}
+
 /** Sends to the displayed question or running task. A refused submission stays in the composer. */
 fun submitDockText(
     card: DockCard?,

@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -153,6 +154,8 @@ fun ChatScreen(
     }
 
     val home = current == null && messages.isEmpty()
+    val wasLive = remember(runningHere, current) { booleanArrayOf(false) }
+    if (live) wasLive[0] = true
     val listState = paneState.listState(current)
     // Newest content is item 0 of the reversed list. The list keeps its position by item key, so a new
     // message would land below the screen: follow new messages and the start/end of a live answer.
@@ -254,6 +257,7 @@ fun ChatScreen(
                     if (progress) FoldLayoutPolicy.latestExchange(messages) else messages,
                     live, streaming, liveSteps, listState, Modifier.fillMaxSize(),
                     liveSearches = liveSearches,
+                    asking = card != null,
                     memoryIds = memoryIds,
                     onForgetMemory = onForgetMemory,
                     memoryTexts = memoryTexts,
@@ -277,18 +281,20 @@ fun ChatScreen(
         ) {
             AnimatedVisibility(
                 visible = card != null,
+                // Never taller than what the composer leaves: at a large font the card scrolls inside itself.
+                modifier = Modifier.weight(1f, fill = false),
                 enter = fadeIn() + slideInVertically { it / 3 },
                 exit = fadeOut() + slideOutVertically { it / 3 },
             ) {
                 // Keep showing the last card while it animates out.
                 var shown by remember { mutableStateOf<ChatCard?>(null) }
                 card?.let { shown = it }
-                shown?.let { ChatCardView(it, onAnswer = { id, text -> vm.answer(id, text) }) }
+                shown?.let { key(it.id) { ChatCardView(it, onAnswer = { id, text -> vm.answer(id, text) }) } }
             }
             // GOLOS K66: the voice conversation (listening, answering, interrupt, end), only while one is on.
             com.phoneuse.ui.voice.ConversationBar()
             // GOLOS K36: what the task is doing now (TalkBack reads it as it changes) and a large Stop.
-            if (runningHere && !progress && card == null) {
+            if (HomeText.showStatus(runningHere, live, wasLive[0]) && !progress && card == null) {
                 TaskStatusPanel(HomeText.status(liveSteps, asking = false), onStop = { vm.stop() })
             }
             // GOLOS K46: what was typed while the agent works waits here until its next step takes it.
@@ -412,12 +418,12 @@ private fun TopBar(
 private fun ProgressHeader(onStop: () -> Unit) {
     val c = pu
     Row(
-        Modifier.fillMaxWidth().height(56.dp).padding(start = 18.dp, end = 12.dp, top = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 18.dp, end = 12.dp, top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AgentDot()
         Spacer(Modifier.width(10.dp))
-        Text(tr("Operating another app", "다른 앱 조작 중"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1)
+        Text(tr("Operating another app", "다른 앱 조작 중"), Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         Row(
             Modifier
                 .heightIn(min = 48.dp)

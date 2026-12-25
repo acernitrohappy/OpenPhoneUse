@@ -24,6 +24,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.phoneuse.app.AppGraph
+import com.phoneuse.app.StopTold
 import com.phoneuse.app.ThemeMode
 import com.phoneuse.assist.AssistVoiceActivity
 import com.phoneuse.assist.VoiceBridge
@@ -163,7 +164,10 @@ class OverlayManager(private val service: PhoneUseAccessibilityService) : Overla
                 draft = draft.value,
                 onDraftChange = { draft.value = it },
                 focusClears = clears,
-                onStop = { onStop() },
+                onStop = {
+                    onStop()
+                    StopTold.tell(service)
+                },
                 onSubmit = { card ->
                     shown && !closing && card == state.value.card && draft.submit { text ->
                         submitDockText(card, text, onCardResult, onSteer)
