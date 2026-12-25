@@ -107,6 +107,12 @@ class PhoneUseNotificationListener : NotificationListenerService() {
         )
     }
 
+    /** K103: who calls now, by the phone app's own call notification; null: none, or no name on it. Nothing is kept. */
+    fun caller(): String? = runCatching {
+        activeNotifications.orEmpty().firstOrNull { it.notification?.category == Notification.CATEGORY_CALL && it.packageName != packageName }
+            ?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
     private fun label(pkg: String): String = labels.getOrPut(pkg) {
         try {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
@@ -123,6 +129,9 @@ class PhoneUseNotificationListener : NotificationListenerService() {
         )
 
         @Volatile private var instance: PhoneUseNotificationListener? = null
+
+        /** K103: [PhoneUseNotificationListener.caller] of the running listener; null without access to notifications. */
+        fun callerNow(): String? = instance?.caller()
 
         /** True while the user has given GOLOS notification access. */
         fun enabled(context: Context): Boolean =

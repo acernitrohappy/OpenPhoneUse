@@ -125,6 +125,15 @@ class RoutineSystem private constructor(private val app: Context) : RoutineHost 
         return alarms.exactAllowed()
     }
 
+    /** K103: the reminders still to come, the nearest first. */
+    fun reminders(): List<Reminder> = store.reminders().sortedBy { it.at }
+
+    /** K103: the user's own «удали напоминание …», after their «да». */
+    fun removeReminders(ids: Set<Long>) {
+        store.removeReminders(ids)
+        setNextAlarm()
+    }
+
     /**
      * Handles everything due, reads the calendar, registers geofences when the place routines changed (or
      * [force]: after a reboot, an update, or location coming back) and sets the next alarm.

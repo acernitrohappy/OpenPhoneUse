@@ -9,6 +9,8 @@ import android.media.AudioManager
 import android.provider.AlarmClock
 import com.phoneuse.agent.ExtraDevice
 import com.phoneuse.agent.QuickExtras
+import com.phoneuse.routine.Reminder
+import com.phoneuse.routine.RoutineSystem
 import com.phoneuse.voice.SpeechPace
 import java.time.Instant
 import java.time.ZoneId
@@ -39,6 +41,14 @@ class AndroidExtras private constructor(private val context: Context) : ExtraDev
         }
         return open(intent)
     }
+
+    override fun reminders(): List<Reminder> = RoutineSystem.get(context).reminders()
+
+    override fun removeReminders(ids: Set<Long>) = RoutineSystem.get(context).removeReminders(ids)
+
+    override fun caller(): String? = PhoneUseNotificationListener.callerNow()
+
+    override fun phoneRings(): Boolean = context.getSystemService(AudioManager::class.java)?.mode == AudioManager.MODE_RINGTONE
 
     override fun openNote(text: String): String? {
         // The «create a note» intent of Android's common intents (NoteIntents); Google Keep and others take it.

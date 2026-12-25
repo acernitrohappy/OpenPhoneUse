@@ -85,6 +85,14 @@ internal object SlowSpeech {
         return all.singleOrNull { it !in EMPTY && it !in WISH }?.takeIf(AppNames::listed)?.let { "открой $it" }
     }
 
+    /** K103: «мне нужен сбербанк, открой»: a bank is not opened, but it must be read, so that the refusal says why. */
+    fun bank(said: String): String? {
+        val all = said.replace(",", " ").split(' ').map(::low).filter { it.isNotEmpty() }
+        if (all.size !in 2..7 || all.any { it in STOPS } || all.none { it in setOf("открой", "запусти", "включи", "зайди") }) return null
+        return all.singleOrNull { it !in EMPTY && it !in WISH && it !in setOf("открой", "запусти", "включи", "зайди", "в") }
+            ?.takeIf { com.phoneuse.risk.BankAppPolicy.isBlocked("", it) }?.let { "открой $it" }
+    }
+
     /** The one form of [forms] that [reads] takes; null when none does or two of them would be different requests. */
     fun read(said: String, reads: (String) -> Boolean): String? {
         val good = forms(said).filter { plain(it) && reads(it) }
@@ -134,12 +142,19 @@ internal object SlowSpeech {
     private fun <T> permutations(list: List<T>): List<List<T>> =
         if (list.size <= 1) listOf(list) else list.indices.flatMap { i -> permutations(list.take(i) + list.drop(i + 1)).map { listOf(list[i]) + it } }
 
+    private val MESSENGER = Regex("^(?:ватсап[а-я]*|вацап[а-я]*|вотсап[а-я]*|whatsapp|телеграм[а-я]*|телег[аеу]|telegram)$")
     private val WRITES = setOf("напиши", "отправь", "скинь", "пошли", "передай", "сообщи", "ответь")
 
     /** «сергею напиши, что я опоздаю»: the person first, then the order; the text stays as it was said. */
     fun writeFirst(said: String): String? {
         val w = said.split(' ').filter { it.isNotEmpty() }
         val l = w.map(::low)
+        // K103: «в телеграме напиши Косте …», «в ватсапе Оле напиши …»: where to write said first.
+        if (l.size > 3 && l[0] in setOf("в", "во", "по", "через") && MESSENGER.matches(l[1])) {
+            val rest = w.drop(if (l[2] == "ну") 3 else 2)
+            val whole = if (low(rest[0]) in WRITES) rest.joinToString(" ") else writeFirst(rest.joinToString(" ")) ?: return null
+            return whole.substringBefore(' ') + " " + w[0] + " " + w[1] + " " + whole.substringAfter(' ')
+        }
         val n = l.firstOrNull()?.takeIf(QuickParser::dative)?.let { QuickParser.personLength(l) } ?: return null
         if (n !in 1..2 || l.getOrNull(n) !in WRITES || w.take(n).any { !it.last().isLetter() }) return null
         val from = if (l.getOrNull(n + 1) == "ну") n + 2 else n + 1
@@ -166,9 +181,23 @@ internal object SlowSpeech {
         while (after < l.size && (back(after) || l[after] == "," || l[after] == "а" || l[after] == "ну")) after++
         var stop = after
         while (stop < l.size && QuickParser.timely(l[stop])) stop++
+        // K103: «завтра, нет, послезавтра в двенадцать»: a day in place of a day, the time once.
+        fun days(from: Int, to: Int) = (from until to).filter { l[it] in DAYS }
+        val day = days(before, end)
+        val then = days(after, stop)
+        if (day.size == 1 && then.size == 1 && !valued(before, end) && valued(after, stop)) return (w.take(before) + w.drop(after)).joinToString(" ").replace(" ,", ",")
+        if (day.size == 1 && then.size == 1 && valued(before, end) && !valued(after, stop)) return (w.take(day[0]) + w[then[0]] + w.subList(day[0] + 1, end) + w.drop(stop)).joinToString(" ").replace(" ,", ",")
         if (!valued(before, end) || !valued(after, stop)) return null
         return (w.take(before) + w.drop(after)).joinToString(" ").replace(" ,", ",")
     }
+
+    private val DAYS = setOf("сегодня", "завтра", "послезавтра", "понедельник", "вторник", "среду", "четверг", "пятницу", "субботу", "воскресенье")
+
+    /** K103: «поставь напоминание на завтра …», «не дай мне забыть про …»: «напомни …» in other words. */
+    fun asReminder(said: String): String = SET_REMINDER.replace(NOT_FORGET.replace(said, "напомни мне "), "напомни ")
+
+    private val SET_REMINDER = Regex("^(?:поставь|сделай|создай|добавь|заведи|установи)\\s+(?:мне\\s+)?(?:новое\\s+)?напоминание\\s+(?=\\S)", RegexOption.IGNORE_CASE)
+    private val NOT_FORGET = Regex("^не\\s+дай(?:те)?\\s+(?:мне\\s+)?забыть\\s+(?:мне\\s+)?(?=\\S)", RegexOption.IGNORE_CASE)
 
     // ---- the user's own text ---------------------------------------------------------------------------------------------
 
@@ -192,6 +221,9 @@ internal object SlowSpeech {
      */
     fun text(body: List<String>, own: Boolean = false): List<String> {
         fun sound(i: Int): Boolean = SOUND.matches(low(body[i])) && listOf(i - 1, i + 1).none { k -> body.getOrNull(k)?.let { LETTER.matches(low(it)) } == true }
+        // «я я тебя очень очень люблю»: who repeats a word on purpose may repeat them all so.
+        val plain = body.map(::low)
+        if (!own && body.indices.none(::sound) && plain.zipWithNext().any { (a, b) -> a == b && a !in SMALL }) return body
         class Said(val word: String, val paused: Boolean)
         val out = ArrayList<Said>()
         var paused = false

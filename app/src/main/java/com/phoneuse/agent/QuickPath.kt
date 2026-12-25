@@ -124,7 +124,7 @@ internal class QuickPath(
         is QuickIntent.Message -> message(intent)
         is QuickIntent.ReplyLast -> replyLast(intent.text)
         is QuickIntent.PhoneCall -> handset(intent.answer)
-        is QuickIntent.Route -> route(intent.to)
+        is QuickIntent.Route -> route(intent.to, intent.walk, intent.transit)
         QuickIntent.ClearNotices -> clearNotices()
         is QuickIntent.Remind -> remind(intent)
         is QuickIntent.RecentCalls -> recentCalls(intent.missed)
@@ -752,13 +752,13 @@ internal class QuickPath(
         }
     }
 
-    private suspend fun FlowCollector<AgentEvent>.route(to: String): AgentEvent.Finished {
+    private suspend fun FlowCollector<AgentEvent>.route(to: String, walk: Boolean, transit: Boolean): AgentEvent.Finished {
         // «домой»: the address is not known here, and a map asked for «дом» would lead to a stranger's.
         if (Regex("^(?:дом(?:а|у|ой)?|работ[аыу]|дач[аиу])$").matches(to)) {
             return done(tr("I do not know that address. Say the street and the house: «directions to Lenin street 10».", "그 주소를 몰라요. 거리와 번지를 말해 주세요."))
         }
         val shown = tr("Directions: $to", "길 찾기: $to")
-        val r = tool("open_uri", buildJsonObject { put("uri", "google.navigation:q=" + java.net.URLEncoder.encode(to, "UTF-8")) }, shown)
+        val r = tool("open_uri", buildJsonObject { put("uri", "google.navigation:q=" + java.net.URLEncoder.encode(to, "UTF-8") + if (walk) "&mode=w" else "") }, shown)
         val out = r.output.trim()
         if (out.startsWith("ERROR") && !out.startsWith("ERROR: LOCKED")) return failed(tr("Could not open the directions: no map app took them.", "길 찾기를 열지 못했어요. 지도 앱이 없어요."))
         ending(out, shown)?.let { return it }
@@ -767,7 +767,9 @@ internal class QuickPath(
         return if (front in CHOOSERS) {
             partial("", tr("The phone asks which app to open the directions with: choose one on the screen.", "어느 앱으로 길을 열지 휴대폰이 묻고 있어요. 화면에서 골라 주세요.")).copy(stayInApp = true)
         } else if (front != null && MAPS.any { it in front }) {
-            done(tr("Opened the directions to «$to». Check the address on the screen.", "«$to»까지 가는 길을 열었어요. 화면에서 주소를 확인해 주세요."), stay = true)
+            done(tr("Opened the directions to «$to». Check the address on the screen.", "«$to»까지 가는 길을 열었어요. 화면에서 주소를 확인해 주세요.") +
+                // K103: the link knows a car and a walk, not a bus.
+                (if (transit) " " + tr("Choose public transport on the map yourself.", "대중교통은 지도에서 직접 골라 주세요.") else ""), stay = true)
         } else {
             partial("", tr("Asked the phone for directions to «$to», but the map did not appear.", "«$to»까지 길을 요청했지만 지도가 보이지 않았어요."))
         }

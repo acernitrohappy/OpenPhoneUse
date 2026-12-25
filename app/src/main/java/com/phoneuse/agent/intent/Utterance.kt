@@ -52,6 +52,8 @@ object Utterance {
             if (q == QuickIntent.SayAgain || (q as? QuickIntent.Message)?.app == app) return Reading(whole)
         }
         FOUND_APP.matchEntire(Spoken.core(message))?.let { return Reading("открой " + it.groupValues[1]) }
+        // K103: «напомни в пятницу, ой, в субботу …»: a time taken back is read before the rules ask to say it all again.
+        SlowSpeech.lastTime(fluent(message))?.takeIf { QuickIntent.parse(it) is QuickIntent.Remind }?.let { return Reading(it) }
         // As said and read by a rule: nothing to add. A pause left in the words is not «as said».
         if (!spoiled(message) && reads(message, paths)) return Reading(message)
         // «включи ну на ютубе …», «напиши ну Тане …»: right after the verb it is never a word of the request.
@@ -76,6 +78,7 @@ object Utterance {
         }
         for (v in forms) if (v != best && FuzzyIntent.understand(best) == null && FuzzyIntent.understand(v)?.question != null) return Reading(v)
         SlowSpeech.read(best) { reads(it, paths) }?.let { return Reading(it) }
+        SlowSpeech.bank(best)?.let { return Reading(it) }
         SlowSpeech.app(best)?.let { return Reading(it, ask = true) }
         for (v in listOf(best) + forms) part(v, paths)?.let { return it }
         for (v in forms) Reworded.withoutReason(v) { reads(it, paths) || FuzzyIntent.understand(it)?.question != null }?.let { return Reading(it, ask = QuickIntent.parse(it) is QuickIntent.Alarm) }
@@ -155,7 +158,7 @@ object Utterance {
      * («…») is a space. After a verb of writing only the words up to the person are cleaned: the text stays as it was said.
      */
     fun fluent(message: String): String {
-        val all = words(Spoken.lead(message.replace("…", " ").replace(Regex("\\.{2,}"), " ").replace("- ", " ")))
+        val all = begunAgain(words(SlowSpeech.asReminder(Spoken.lead(message.replace("…", " ").replace(Regex("\\.{2,}"), " ").replace("- ", " ")))))
         val verb = all.take(5).indexOfFirst { TEXT_VERB.matches(low(it)) }
         val edge = if (verb < 0) all.size else textStart(all, verb)
         val head = all.take(edge).joinToString(" ")
@@ -173,6 +176,15 @@ object Utterance {
         while (h.substringBefore(' ').let { low(it) in setOf("это", "вот", "ну") } && low(h.substringAfter(' ', "").substringBefore(' ')) in ORDER) h = h.substringAfter(' ')
         val out = AFTER_PLACE.replace(Spoken.lead(listOf(h, text).filter { it.isNotEmpty() }.joinToString(" ")), "$1 ")
         return out.ifBlank { message.trim() }
+    }
+
+    /** K103: «запиши мне ээ запиши купить …»: the order said again before anything was named: from the second one. */
+    private fun begunAgain(all: List<String>): List<String> {
+        val verb = low(all.firstOrNull() ?: return all)
+        if (!TEXT_VERB.matches(verb)) return all
+        val at = (1 until all.size).firstOrNull { low(all[it]) == verb } ?: return all
+        val between = all.subList(1, at).map(::low)
+        return if (between.isNotEmpty() && between.all { SOUND.matches(it) || it in setOf("мне", "себе", "ну", "вот", "это", "заметку", "сообщение") }) all.drop(at) else all
     }
 
     /** Where the user's own text starts: after the verb, the person and the messenger. */
@@ -406,7 +418,7 @@ object Utterance {
     private fun part(said: String, paths: List<Skill>): Reading? {
         val all = words(said)
         val low = all.map(::low)
-        val starts = low.indices.filter { i -> low[i] in ORDER || QUESTION.containsMatchIn(low.drop(i).joinToString(" ")) }
+        val starts = low.indices.filter { i -> low[i] in ORDER || low[i] == "давай" && low.getOrNull(i + 1) in LOUDNESS || QUESTION.containsMatchIn(low.drop(i).joinToString(" ")) }
         // Two orders: two requests, or somebody's words with one inside.
         if (starts.isEmpty() || low.count { it in ORDER } > 2) return null
         for (i in starts) {
@@ -442,6 +454,7 @@ object Utterance {
     private fun grave(q: QuickIntent?, whole: String): Boolean = q is QuickIntent.Call || q is QuickIntent.Message || q is QuickIntent.ReplyLast || q is QuickIntent.PhoneCall || q is QuickIntent.Redial ||
         q is QuickIntent.SendSelf || q == QuickIntent.ClearNotices || SkillPhrases.parse(whole) is SkillPhrases.Ask.Reply
 
+    private val LOUDNESS = setOf("громче", "погромче", "тише", "потише")
     private val READ_ALOUD = setOf("реклама", "рекламе", "надпись", "написано", "диктор", "книжке", "газете", "объявление", "объявлении", "плакат", "инструкции", "анекдот", "шутка", "цитата", "фраза", "слова", "песня", "стихи", "игра", "игре")
 
     private val OWN_TALK = setOf(

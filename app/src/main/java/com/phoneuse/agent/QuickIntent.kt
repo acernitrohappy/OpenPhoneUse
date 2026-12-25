@@ -149,7 +149,7 @@ sealed interface QuickIntent {
     data class PhoneCall(val answer: Boolean) : QuickIntent
 
     /** GOLOS K93: «проложи маршрут до вокзала»: directions to [to] in the map app. */
-    data class Route(val to: String) : QuickIntent
+    data class Route(val to: String, /** K103 */ val walk: Boolean = false, /** «на автобусе»: chosen on the map. */ val transit: Boolean = false) : QuickIntent
 
     /** GOLOS K93: «убери все уведомления»: the DELETE card asks first. */
     data object ClearNotices : QuickIntent
@@ -211,6 +211,10 @@ enum class QuickSettings(val actions: List<String>) {
 
     /** GOLOS K93. */
     AIRPLANE(listOf("android.settings.AIRPLANE_MODE_SETTINGS", "android.settings.WIRELESS_SETTINGS")),
+
+    /** GOLOS K103. */
+    ACCESSIBILITY(listOf("android.settings.ACCESSIBILITY_SETTINGS")),
+    MOBILE_DATA(listOf("android.settings.DATA_USAGE_SETTINGS", "android.settings.WIRELESS_SETTINGS")),
     ;
 
     /** The page's name for the user. */
@@ -226,6 +230,8 @@ enum class QuickSettings(val actions: List<String>) {
         LOCATION -> tr("Location", "위치")
         DEVICE_INFO -> tr("About phone", "휴대전화 정보")
         AIRPLANE -> tr("Airplane mode", "비행기 모드")
+        ACCESSIBILITY -> tr("Accessibility", "접근성")
+        MOBILE_DATA -> tr("Mobile data", "모바일 데이터")
     }
 }
 
@@ -362,7 +368,7 @@ internal object QuickParser {
         if (CORRECTION.containsMatchIn(t) || NEGATION.containsMatchIn(t) || FORBIDDEN.containsMatchIn(t)) return null
         if (MULTI.containsMatchIn(t)) return null
         return help(t) ?: route(t) ?: time(t) ?: date(t) ?: about(t) ?: state(t) ?: settingsPage(t) ?: flashlight(t) ?: volume(t) ?: media(t) ?: nextAlarm(t) ?:
-            timer(t) ?: alarm(t) ?: repeating(t) ?: read(t) ?: calls(t) ?: call(t) ?: open(t) ?: maybe(t)
+            timer(t) ?: alarm(t) ?: repeating(t) ?: onDays(t) ?: read(t) ?: calls(t) ?: call(t) ?: open(t) ?: maybe(t)
     }
 
     private val MY_NOTES = re("^(?:прочитай|прочти|покажи|почитай|зачитай)\\s+(?:мне\\s+)?(?:мои\\s+|все\\s+|последние\\s+)?заметки$")
@@ -496,10 +502,10 @@ internal object QuickParser {
 
     private val STOP = re(
         "^(?:(?:все|ну)\\s+)?(?:стоп|хватит|замолчи|замолкни|заткнись|помолчи|молчи|тихо|остановись|прекрати|перестань|стой|отстань)" +
-            "(?:\\s+(?:говорить|читать|болтать|все|уже|сейчас|стоп|хватит))*$|^(?:stop|be\\s+quiet|shut\\s+up|quiet)$",
+            "(?:\\s+(?:говорить|читать|болтать|все|уже|сейчас|стоп|хватит|замолчи|помолчи|тихо|остановись|прекрати|перестань))*$|^(?:stop|be\\s+quiet|shut\\s+up|quiet)$",
     )
 
-    fun stop(t: String): QuickIntent? = if (STOP.matches(t)) QuickIntent.Stop else null
+    fun stop(t: String): QuickIntent? = if (STOP.matches(t.replace(" , ", " "))) QuickIntent.Stop else null
 
     private val HELP = re(
         "^(?:что|чего)\\s+(?:еще\\s+)?(?:ты\\s+)?(?:умеешь|можешь)(?:\\s+(?:делать|сделать))?$|^(?:помощь|помоги|помоги\\s+мне|мне\\s+нужна\\s+помощь|что\\s+(?:мне\\s+)?(?:можно\\s+)?(?:тебе\\s+)?(?:говорить|сказать)|справка|help|инструкция|подсказка)$|" +
@@ -592,7 +598,8 @@ internal object QuickParser {
     fun remind(raw: String): QuickIntent? {
         val r = reminder(raw) ?: return null
         if (r.times.size != 1 || r.days.size > 1 || r.text.isEmpty()) return null
-        if (SELF_CHANGE.containsMatchIn(r.text.lowercase())) return QuickIntent.SayAgain
+        // K103: «нет» left of a time taken back is no word of the note.
+        if (SELF_CHANGE.containsMatchIn(r.text.lowercase()) || re("^(?:нет|ой|вернее|точнее|то\\s+есть|лучше|тьфу)$E|\\s(?:нет|ой|тьфу)$").containsMatchIn(r.text.lowercase())) return QuickIntent.SayAgain
         val said = (r.days + r.times).joinToString(" ")
         val weekday = re("$B(?:$WEEKDAYS)$E").find(said)?.value
         val at = clock(numbers(weekday?.let { said.replace(re("(?:в|во|на)?\\s*$it"), " ").trim() } ?: said)) ?: return null
@@ -779,6 +786,13 @@ internal object QuickParser {
         val (rest, days) = RepeatDays.take(t) ?: return null
         val a = alarm(strip(rest)) as? QuickIntent.Alarm ?: return null
         return if (a.inSeconds != null || a.tomorrow) null else a.copy(days = days)
+    }
+
+    /** K103: «будильник на субботу и воскресенье на десять»: the clock app takes only days that repeat: asked. */
+    fun onDays(t: String): QuickIntent? {
+        val (rest, days) = RepeatDays.once(t) ?: return null
+        val a = alarm(strip(rest)) as? QuickIntent.Alarm ?: return null
+        return if (a.inSeconds != null) null else QuickIntent.Maybe("поставь будильник на %d:%02d %s".format(a.hour, a.minute, RepeatDays.words(days)))
     }
 
     private const val ALARM_NOUN = "будильник|разбуди|разбуди\\s+меня"
@@ -1006,7 +1020,7 @@ internal object QuickParser {
 
     // ---- call -------------------------------------------------------------------------------------------------------
 
-    private const val DIAL = "(?:позвони(?:те|м|шь)?|позвонить|п[оа]зв[оа]ни|набери(?:те)?|набрать|звякни|звони|созвонись|перезвони|дозвонись|свяжись)"
+    private const val DIAL = "(?:позвони(?:те|м|шь)?|позвонить|п[оа]зв[оа]ни|набери(?:те)?|набрать|звякни|звони|созвонись|перезвони|дозвонись|дозвониться|свяжись)"
     private val CALL = re("^(?:$DIAL|call|dial|ring)\\s+(?:(?:на|по)\\s+(?:номер[у]?\\s+)?|номер\\s+|to\\s+)?(.+)$")
 
     /** K93: «сделай звонок маме», «соедини меня с мамой» (the name after «с» is an instrumental). */
@@ -1059,12 +1073,15 @@ internal object QuickParser {
 
     fun call(t: String): QuickIntent? {
         if (RESCUE.matches(t)) return QuickIntent.Call(RESCUE_NUMBER, number = true)
+        // K103: «дозвонись до Галины»: a person in the genitive, whose dative is what the rules look up.
+        re("^(?:дозвонись|дозвониться)\\s+до\\s+(.+)$").matchEntire(t)?.let { m -> return genitive(m.groupValues[1])?.let { QuickIntent.Call(it) } }
         val with = CONNECT.matchEntire(t)
         val m = with ?: MAKE_CALL.matchEntire(t) ?: CALL.matchEntire(t) ?: return null
         // «по громкой связи», «с телефона»: how, not whom.
         var who = m.groupValues[1].replace(HOW_CALL, " ").trim().trim(',').trim()
         // «позвони уже Ивану», «позвони Оле быстро»: fillers around the name, not a part of it.
-        who = who.split(' ').filter { it !in CALL_FILLERS }.joinToString(" ")
+        // K103: «дочке набери дочке»: the name said twice.
+        who = who.split(' ').filter { it !in CALL_FILLERS }.let { w -> if (w.all(com.phoneuse.agent.skills.KinNames::person)) w.distinct() else w }.joinToString(" ")
         if (with != null) who = com.phoneuse.agent.skills.SkillPhrases.nominative(who).first()
         if (who.isEmpty() || NOT_CALL.containsMatchIn(who) || PRONOUN.matches(who)) return null
         spokenNumber(who)?.let { return QuickIntent.Call(it, number = true) }
@@ -1077,10 +1094,18 @@ internal object QuickParser {
         return QuickIntent.Call(who)
     }
 
+    /** «Галины», «Сергея Петровича», «мамы» → the nominative; null: not a person. */
+    private fun genitive(said: String): String? {
+        val w = said.split(' ').filter { it.isNotEmpty() }
+        val names = com.phoneuse.agent.skills.KinNames
+        if (w.isEmpty() || w.size > 2 || !names.person(w[0]) || w.size == 2 && !names.patronymic(w[1])) return null
+        return w.joinToString(" ") { x -> names.alternates(x).firstOrNull { a -> a.take(3).equals(x.take(3), ignoreCase = true) }?.lowercase() ?: nameForms(x).last() }
+    }
+
     private val HOW_CALL = re("$B(?:(?:по|на)\\s+громк(?:ой|ую)(?:\\s+связ[ьи])?|с\\s+(?:этого\\s+)?телефона)$E")
     private val NOT_IN_A_NAME = setOf(
         "кто", "что", "как", "где", "когда", "если", "и", "или", "но", "а", "за", "за", "через", "чтобы", "последнему", "последний", "звонил", "звонила", "текст", "сообщение", "никого",
-        "никому", "кому", "кого", "раз", "всем", "по", "с", "э", "ну", "она", "он", "они", "я", "ты", "мы", "вы", "дома",
+        "надо", "нужно", "хочу", "позвонить", "набрать", "до", "никому", "кому", "кого", "раз", "всем", "по", "с", "э", "ну", "она", "он", "они", "я", "ты", "мы", "вы", "дома",
     )
 
     // ---- K93: a message to a person, the answer to the newest one, the handset, the way ------------------------------
@@ -1105,6 +1130,7 @@ internal object QuickParser {
         if (low.length != said.length) return null
         var at = MSG_VERB.find(low)?.range?.last?.plus(1) ?: return null
         var app: String? = null
+        var about = false
         fun skipApp(): Boolean {
             val m = MSG_APP.find(low.substring(at)) ?: return false
             app = when { m.groupValues[1].isNotEmpty() -> "whatsapp"; m.groupValues[2].isNotEmpty() -> "telegram"; else -> "sms" }
@@ -1144,12 +1170,18 @@ internal object QuickParser {
         val service = SERVICE.find(low.substring(at))
         if (service != null) {
             skipThing()
-        } else if (APP_AFTER.containsMatchIn(low.substring(at))) {
-            skipApp()
-        } else if (OBJECT_VERB.matches(verb)) {
+        } else {
             // «отправь папе смс …», «кинь Максу сообщение …»: what is sent, the verb needs it.
-            val thing = MSG_THING.find(low.substring(at))
-            if (thing != null) at += thing.range.last + 1 else if (SMS_AFTER.containsMatchIn(low.substring(at))) skipApp()
+            val thing = MSG_THING.find(low.substring(at))?.takeIf { m -> OBJECT_VERB.matches(verb) || APP_AFTER.containsMatchIn(low.substring(at + m.range.last + 1)) }
+            if (thing != null) at += thing.range.last + 1
+            if (APP_AFTER.containsMatchIn(low.substring(at))) {
+                // K103: the messenger named right after the person is where to write, whatever the text begins with («в телеграм не звони
+                // мне»). Only «в телеграме никого нет» may be news from there: asked.
+                about = APP_NEWS.containsMatchIn(low.substring(at))
+                skipApp()
+            } else if (thing == null && OBJECT_VERB.matches(verb) && SMS_AFTER.containsMatchIn(low.substring(at))) {
+                skipApp()
+            }
         }
         val joint = MSG_JOINT.find(low.substring(minOf(at, low.length)))
         val set = joint != null && (joint.groupValues[1].isNotEmpty() || ':' in joint.value || ',' in joint.value)
@@ -1167,6 +1199,12 @@ internal object QuickParser {
             app = if (m.groupValues[1].isNotEmpty()) "whatsapp" else "telegram"
             text = text.substring(0, m.range.first).trim()
         }
+        // K103: «напиши маме я дома в телеграме»: where to write or the end of the text: asked, never sent elsewhere in silence.
+        if (app == null && !set && ':' !in said) MSG_APP_LAST.find(text.lowercase().replace('ё', 'е'))?.takeIf { !OtherMessenger.toldAbout(text.lowercase().replace('ё', 'е').substring(0, it.range.first)) }?.let { m ->
+            app = if (m.groupValues[1].isNotEmpty()) "whatsapp" else "telegram"
+            text = text.substring(0, m.range.first).trim()
+            about = true
+        }
         if (text.isEmpty()) return null
         // «маме, нет, папе …»: which of them is asked again; «маме самому главному», «маме и папе»: not one clear person.
         val lowText = text.lowercase().replace('ё', 'е')
@@ -1177,7 +1215,7 @@ internal object QuickParser {
         // «отправь маме фото», «скинь жене сто рублей», «передай соль»: a thing or money, not words.
         if (!set && !low.startsWith("напиши") && THING.containsMatchIn(numbers(lowText))) return null
         if (corrected(text) || SELF_CHANGE.containsMatchIn(text.lowercase())) return QuickIntent.SayAgain
-        if (doubt) {
+        if (doubt || about) {
             val where = when (app) { "whatsapp" -> "в ватсап "; "telegram" -> "в телеграм "; "sms" -> "смс "; else -> "" }
             return QuickIntent.Maybe("напиши $where$who: $text")
         }
@@ -1188,7 +1226,8 @@ internal object QuickParser {
 
     private val NEAR_WORDS = Regex("[а-яa-z-]+|\\d+|[,:.;!?]")
     private val SERVICE = re("^(?:(?:(?:(?:в|во|по|через|на)\\s+)?(?:$WA_WORD|$TG_WORD|$SMS_WORD)|сообщение|сообщеньку|весточку|текст)\\s*)+(?:,\\s*)?(?:что$E|чтобы$E|:)")
-    private val APP_AFTER = re("^(?:в|во|по|через|на)\\s+(?:$WA_WORD|$TG_WORD)$E(?!\\s*$)(?!\\s+(?:не|нет|ничего|никого|никто|нельзя|тебя|меня|нас|вас|у|новост[а-я]*|нов[а-я]*|пусто|тихо)$E)")
+    private val APP_AFTER = re("^(?:в|во|по|через|на)\\s+(?:$WA_WORD|$TG_WORD)$E(?!\\s*$)")
+    private val APP_NEWS = re("^(?:в|во)\\s+(?:ватсапе|вацапе|вотсапе|телеграме|телеграмме|телеге)\\s+(?:не|нет|ничего|никого|никто|нельзя|(?:меня|тебя|нас|вас)\\s+(?:нет|не)|новост[а-я]*|нов[а-я]*|пусто|тихо)$E")
     private val SMS_AFTER = re("^(?:(?:в|по)\\s+)?(?:$SMS_WORD)$E")
     private val OBJECT_VERB = re("^(?:отправ[а-я]*|скинь(?:те)?|кинь(?:те)?|пошли(?:те)?|передай(?:те)?)$")
     private val GREETING = re("^(?:всем\\s+)?(?:привет(?:ик)?|здравствуй(?:те)?|спасибо(?:\\s+большое)?|пока|да|нет|ок|окей|хорошо|ладно|поздравляю|целую|обнимаю|люблю|с\\s+(?:днем\\s+рождения|новым\\s+годом|праздником)|добр[а-я]+\\s+(?:утро|день|вечер|ночи)|спокойной\\s+ночи)(?:\\s+(?:тебе|вам|мам|пап|всем))?$")
@@ -1302,15 +1341,23 @@ internal object QuickParser {
         else -> null
     }
 
-    private val ROUTE = re("^(?:(?:проложи|построй|покажи|сделай|найди|дай)\\s+(?:мне\\s+)?)?маршрут\\s+(?:до\\s+|в\\s+|на\\s+|к\\s+|ко\\s+|(?=домой$))(.+)$|^(?:проведи|довези|отвези|веди|доведи)\\s+(?:меня\\s+)?(?:до\\s+|в\\s+|на\\s+|к\\s+|(?=домой$))(.+)$")
+    private val ROUTE = re("^(?:(?:проложи|построй|покажи|сделай|найди|дай)\\s+(?:мне\\s+)?)?(?:маршрут|(?<=(?:проложи|построй|покажи|найди)\\s(?:мне\\s)?)дорогу|(?<=(?:проложи|построй|покажи|найди)\\s(?:мне\\s)?)путь)\\s+(?:до\\s+|в\\s+|на\\s+|к\\s+|ко\\s+|(?=домой$))(.+)$|^(?:проведи|довези|отвези|веди|доведи)\\s+(?:меня\\s+)?(?:до\\s+|в\\s+|на\\s+|к\\s+|(?=домой$))(.+)$")
     private val GO_TO = re("^(?:поехали|едем|поедем|как\\s+(?:мне\\s+)?(?:доехать|дойти|добраться|проехать|пройти))\\s+(?:до|в|на|к)\\s+((?:.*\\s)?(?:улиц|проспект|площад|переул|шоссе|бульвар|набережн|вокзал|аэропорт)[а-я]*(?:\\s+.+)?)$")
 
     fun route(t: String): QuickIntent? {
-        val m = ROUTE.matchEntire(t) ?: GO_TO.matchEntire(t) ?: return null
+        // K103: «… на автобусе», «пешком»: how to go, not where.
+        val how = re("\\s+(?:(на\\s+(?:автобусе|метро|трамвае|троллейбусе|электричке|маршрутке|транспорте))|(пешком)|на\\s+машине)$").find(t)
+        val said = if (how == null) t else t.substring(0, how.range.first)
+        val m = ROUTE.matchEntire(said) ?: GO_TO.matchEntire(said) ?:
+            // «как дойти до аптеки»: the nearest one is the skills' to find; the way of going makes it a route.
+            GO_UP_TO.matchEntire(said)?.takeIf { how != null } ?: return null
         val to = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }?.trim() ?: return null
-        return QuickIntent.Route(to)
+        if (to.split(' ').any { PRONOUN.matches(it) || it in NOT_A_PLACE }) return null
+        return QuickIntent.Route(to, walk = how?.groupValues?.get(2)?.isNotEmpty() == true, transit = how?.groupValues?.get(1)?.isNotEmpty() == true)
     }
 
+    private val GO_UP_TO = re("^как\\s+(?:мне\\s+)?(?:доехать|дойти|добраться|проехать|пройти)\\s+до\\s+([а-я]{4,}(?:\\s+[а-я]{3,})?)$")
+    private val NOT_A_PLACE = setOf("него", "нее", "них", "конца", "жизни", "уровня", "такого", "этого", "того", "сказали", "сказал", "завтра", "утра", "вечера")
     private val CLEAR_NOTICES = re("^(?:убери|очисти|удали|смахни|сотри|закрой)\\s+(?:все\\s+)?(?:мои\\s+)?уведомления$")
 
     fun clearNotices(t: String): QuickIntent? = if (CLEAR_NOTICES.matches(t)) QuickIntent.ClearNotices else null
@@ -1322,7 +1369,7 @@ internal object QuickParser {
     fun clockPage(raw: String): Boolean = norm(Spoken.core(raw)).let { t -> CLOCK_PAGE.matches(t) || ExtraWords.cancel(strip(t)) != null }
 
     private val CLOCK_PAGE = re(
-        "^(?:отмени|выключи|отключи|убери|удали|сними|останови|сбрось|прекрати|поставь\\s+на\\s+паузу)\\s+(?:мой\\s+|все\\s+|этот\\s+|мне\\s+)*(?:будильник[а-я]*|таймер[а-я]*|секундомер)(?:\\s+.*)?$|" +
+        "^(?:таймер\\s+)?сколько\\s+(?:там\\s+)?(?:еще\\s+)?(?:времени\\s+)?осталось$|^(?:отмени|выключи|отключи|убери|удали|сними|останови|сбрось|прекрати|поставь\\s+на\\s+паузу)\\s+(?:мой\\s+|все\\s+|этот\\s+|мне\\s+)*(?:будильник[а-я]*|таймер[а-я]*|секундомер)(?:\\s+.*)?$|" +
             "^(?:сколько|скоро)\\s+(?:еще\\s+)?(?:(?:на|у|до)\\s+)?(?:таймер[а-я]*\\s+)?(?:еще\\s+)?(?:осталось|остается|прозвенит|конец)(?:\\s+(?:на|у|до|по))?(?:\\s+(?:конца\\s+)?таймер[а-я]*)?$|^(?:включи|запусти|открой)\\s+секундомер$",
     )
 
@@ -1608,6 +1655,8 @@ internal object QuickParser {
         QuickSettings.STORAGE to "памят[ьи]|хранилищ[а-я]*|storage",
         QuickSettings.LOCATION to "местоположени[а-я]*|геолокаци[а-я]*|геопозици[а-я]*|gps|location",
         QuickSettings.AIRPLANE to "режим[а-я]*\\s+полета|авиарежим[а-я]*|самолетн[а-я]*\\s+режим[а-я]*|airplane\\s+mode",
+        QuickSettings.ACCESSIBILITY to "специальн[а-я]*\\s+возможност[а-я]*|спецвозможност[а-я]*|accessibility",
+        QuickSettings.MOBILE_DATA to "мобильн[а-я]*\\s+(?:интернет[а-я]*|данн[а-я]*|сет[а-я]*)|mobile\\s+data",
         QuickSettings.DEVICE_INFO to "(?:сведения|сведенья|информаци[юя])\\s+(?:о|об)\\s+(?:телефоне|устройстве)|о\\s+телефоне|об\\s+устройстве|" +
             "about\\s+(?:the\\s+)?phone|phone\\s+info",
     )
@@ -1642,6 +1691,7 @@ internal object QuickParser {
     private val SWITCHES = listOf(
         QuickSettings.WIFI to re("^$SWITCH\\s+(?:wi-?fi|wi\\s+fi|вай-?\\s?фай|вайфай|интернет)$"),
         QuickSettings.BLUETOOTH to re("^$SWITCH\\s+(?:bluetooth|блютуз|блютус|блю\\s?туз|(?:беспроводные\\s+)?наушники|(?:блютуз\\s+)?колонку)$"),
+        QuickSettings.MOBILE_DATA to re("^$SWITCH\\s+(?:мобильн(?:ый|ые)\\s+(?:интернет|данные)|передачу\\s+данных|mobile\\s+data)$"),
         QuickSettings.AIRPLANE to re("^$SWITCH\\s+(?:режим\\s+(?:полета|самолета)|авиарежим|самолетный\\s+режим|airplane\\s+mode)$"),
         QuickSettings.LOCATION to re("^$SWITCH\\s+(?:геолокацию|местоположение|геопозицию|gps|джипиэс)$"),
         QuickSettings.DISPLAY to re(

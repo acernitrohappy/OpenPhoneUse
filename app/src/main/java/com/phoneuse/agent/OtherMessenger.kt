@@ -70,6 +70,10 @@ internal object OtherMessenger {
 
     /** What makes a messenger's name at the end a part of the text: «меня нет в вайбере», «я писала тебе в вайбере». */
     private val ABOUT = Regex("$B(?:не|нет|ни|пи[шс]\\p{L}*|напи[шс]\\p{L}*|ответ\\p{L}*|посмотр\\p{L}*|проверь\\p{L}*|зайд\\p{L}*|зайт\\p{L}*|скину\\p{L}*|отправил\\p{L}*|прислал\\p{L}*|звони\\p{L}*|сижу|есть|жду)$E")
+    /** Whether [text] (lower case) speaks of being, writing or looking in a messenger: its name after that is the text's own. */
+    fun toldAbout(text: String): Boolean = ABOUT.containsMatchIn(text)
+
+    /** «в вайбере нет никого»: only of the place («в вайбере»); «в вайбер не звони мне» says where to write (K103). */
     private val NOT_THE_PLACE = Regex("^\\s+(?:не|нет|ничего|никого|никто|нельзя)$E")
 
     /** What [said] asks for in a messenger that this app cannot do it in, or null: every other request. */
@@ -132,7 +136,7 @@ internal object OtherMessenger {
     private fun here(rest: String, bare: Boolean): Ask? {
         if (MAIL.containsMatchIn(rest)) return Ask(Kind.MESSAGE, tr("mail", "메일"), rest)
         val m = HERE.find(rest) ?: (if (bare) BARE.find(rest) else null) ?: return null
-        if (NOT_THE_PLACE.containsMatchIn(rest.substring(m.range.last + 1))) return null
+        if (m.value.trimEnd().last() in "еах" && NOT_THE_PLACE.containsMatchIn(rest.substring(m.range.last + 1))) return null
         return Ask(Kind.MESSAGE, label(m.value.replace(Regex("^$IN"), "")), rest)
     }
 

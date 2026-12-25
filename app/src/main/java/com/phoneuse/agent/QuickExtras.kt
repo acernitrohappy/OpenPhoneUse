@@ -3,10 +3,13 @@ package com.phoneuse.agent
 import com.phoneuse.agent.intent.FuzzyAsk
 import com.phoneuse.agent.intent.Spoken
 import com.phoneuse.i18n.tr
+import com.phoneuse.routine.Reminder
+import com.phoneuse.routine.ReminderTime
 import com.phoneuse.voice.SpeechPace
 import com.phoneuse.voice.headset.LockedHandsFree
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.temporal.TemporalAdjusters
@@ -24,6 +27,18 @@ sealed interface QuickExtra {
 
     /** «Какая завтра погода в Софии»: [query] for a web search, offered, never made by itself. */
     data class Weather(val query: String) : QuickExtra
+
+    /** K103: «какие у меня напоминания». */
+    data object Reminders : QuickExtra
+
+    /** K103: «удали напоминание про таблетки»; [all] of them; [sure]: the ids the user's «да» was given for. */
+    data class ForgetReminder(val about: String, val all: Boolean = false, val sure: Set<Long> = emptySet()) : QuickExtra
+
+    /** K103: «напоминай каждый день в девять …»: [alarm], the words of a repeating alarm to offer instead, or null: no time said. */
+    data class RepeatReminder(val alarm: String?) : QuickExtra
+
+    /** K103: «кто звонит». */
+    data object WhoCalls : QuickExtra
 }
 
 /** What the phone does for [QuickExtras]; Android's is [com.phoneuse.phone.AndroidExtras], set when the app starts. */
@@ -41,12 +56,50 @@ interface ExtraDevice {
 
     /** Opens a new note with [text] in a notes app; the app's name, or null when the phone has none for it. */
     fun openNote(text: String): String?
+
+    /** K103: the reminders still to come, the nearest first. */
+    fun reminders(): List<Reminder> = emptyList()
+
+    fun removeReminders(ids: Set<Long>) {}
+
+    /** K103: the name on the call that rings or goes on, or null: none, or not known. */
+    fun caller(): String? = null
+
+    fun phoneRings(): Boolean = false
 }
 
 /** GOLOS K100: the words of [QuickExtra], read only as a whole phrase. */
 internal object ExtraWords {
     /** [t]: the phrase as [QuickParser.parse] reads it; [raw]: as the user said it. */
-    fun parse(t: String, raw: String): QuickExtra? = rate(t) ?: cancel(t) ?: note(raw) ?: weather(t)
+    fun parse(t: String, raw: String): QuickExtra? = rate(t) ?: cancel(t) ?: reminders(t) ?: note(raw) ?: weather(t)
+
+    // ---- K103: the reminders, the call that rings --------------------------------------------------------------------------
+
+    private val LIST = Regex("^(?:(?:какие|покажи|прочитай|прочти|назови|перечисли|есть(?:\\s+ли)?|сколько|что)\\s+(?:(?:у\\s+меня|мои|мне|все|там|есть|стоят|в)\\s+)*|мои\\s+)напоминани(?:я|й|ях)(?:\\s+(?:у\\s+меня|есть|стоят|на\\s+сегодня|на\\s+завтра))*$")
+    private val FORGET = Regex("^(?:удали|удалить|отмени|отменить|убери|сотри|сними)\\s+(?:мне\\s+)?(?:(?:это|мое|последнее|все|мои)\\s+)*напоминани(?:е|я)(?:\\s+(?:(?:про|о|об|насчет)\\s+)?(.+))?$")
+    private val SURE = Regex("^удали напоминание №([\\d,]+)$")
+    private val CALLS = Regex("^(?:а\\s+)?(?:кто\\s+(?:(?:это|там|мне|сейчас)\\s+)*звонит(?:\\s+(?:мне|сейчас|там))*|от\\s+кого\\s+(?:сейчас\\s+)?звонок|чей\\s+(?:это\\s+)?звонок)$")
+
+    fun reminders(t: String): QuickExtra? {
+        if (CALLS.matches(t)) return QuickExtra.WhoCalls
+        if (LIST.matches(t)) return QuickExtra.Reminders
+        SURE.matchEntire(t.replace(" , ", ","))?.let { m -> return QuickExtra.ForgetReminder("", sure = m.groupValues[1].split(',').mapNotNull(String::toLongOrNull).toSet()) }
+        FORGET.matchEntire(t)?.let { m -> return QuickExtra.ForgetReminder(m.groupValues[1].trim(), all = Regex("(?<![а-я])все(?![а-я])").containsMatchIn(t.substringBefore("напоминани"))) }
+        return repeat(t)
+    }
+
+    private val AGAIN = Regex("^(?:(?:пожалуйста|мне)\\s+)*(?:напоминай(?:те)?|напомни(?:те)?)(?:\\s+мне)?(?![а-я])")
+
+    /** «напоминай каждый день в девять пить таблетки»: reminders do not repeat, an alarm does. */
+    private fun repeat(t: String): QuickExtra? {
+        val verb = AGAIN.find(t) ?: return null
+        val (rest, days) = RepeatDays.take(t.substring(verb.range.last + 1).trim()) ?: return null
+        // The time by the reminder's own rules.
+        val r = QuickParser.remind("напомни $rest") as? QuickIntent.Remind
+        val a = r?.at?.takeIf { it.inSeconds == null } ?: return QuickExtra.RepeatReminder(null)
+        val hour = if (r.bare && a.hour < NearHour.MORNING) a.hour + 12 else a.hour
+        return QuickExtra.RepeatReminder("поставь будильник на %d:%02d %s".format(hour, a.minute, RepeatDays.words(days)))
+    }
 
     private fun words(t: String) = t.split(' ').filter { it.isNotEmpty() && it != "," }
 
@@ -58,7 +111,15 @@ internal object ExtraWords {
     private val AROUND = setOf("ты", "мне", "чуть", "чуть-чуть", "чуточку", "немного", "немножко", "еще", "а", "сделай", "поставь", "давай", "можешь", "с", "на", "в", "свою", "твою", "так", "намного", "гораздо", "сильно", "please", "a", "bit", "little")
     private val TOO = setOf("слишком", "очень", "больно", "сильно", "чересчур", "как-то", "too")
 
+    /** K103: «ты слишком быстро говоришь, помедленней»: every part of it says the same thing. */
     fun rate(t: String): QuickExtra? {
+        val said = t.replace(Regex("^(?:ты\\s+)?(?:тараторишь|частишь)(?:\\s*,)?\\s+"), "").replace(Regex("(?<=(?:говоришь|читаешь))\\s+(?=(?:давай\\s+)?(?:по)?(?:медленн|быстре))"), " , ")
+        if (said == "тараторишь" || said == "ты тараторишь") return QuickExtra.SpeechRate(-1)
+        val parts = said.split(",").map { it.trim() }.filter { it.isNotEmpty() }.map(::ratePart)
+        return parts.firstOrNull()?.takeIf { first -> parts.all { it == first } }
+    }
+
+    private fun ratePart(t: String): QuickExtra? {
         val w = words(t)
         if (w.isEmpty() || w.size > 9) return null
         val spoken = w.any { it in SPEAK }
@@ -98,7 +159,7 @@ internal object ExtraWords {
 
     private val OFF = setOf("отмени", "отмените", "отменить", "выключи", "выключите", "выключить", "отключи", "отключите", "отключить", "убери", "уберите", "убрать", "удали", "удалить", "сними", "снять", "сбрось", "останови", "заглуши")
     private val ALARM = Regex("^будил(?:ьн|н)(?:ик|ика|ек|ичек)$")
-    private val NEAR = setOf("мой", "этот", "мне", "мне", "ближайший", "следующий", "завтрашний", "утренний", "вечерний", "который", "у", "меня", "стоит", "звонит", "звенит", "поставленный")
+    private val NEAR = setOf("мой", "этот", "мне", "мне", "ближайший", "следующий", "завтрашний", "утренний", "вечерний", "ежедневный", "который", "у", "меня", "стоит", "звонит", "звенит", "поставленный")
 
     /** «Все будильники» and other words are left to the clock app's own screen, as before. */
     fun cancel(t: String): QuickExtra? {
@@ -122,7 +183,7 @@ internal object ExtraWords {
 
     /** «Запиши меня к врачу», «запиши видео», «запиши путь»: another thing than a note. */
     private val NOT_NOTE = setOf(
-        "меня", "нас", "его", "ее", "их", "маму", "папу", "сына", "дочку", "внука", "видео", "аудио", "голос", "голосовое", "звук", "разговор", "звонок", "песню", "музыку", "экран", "путь", "маршрут", "как", "контакт", "номер", "телефон",
+        "меня", "нас", "его", "ее", "их", "маму", "папу", "сына", "дочку", "внука", "видео", "аудио", "голос", "голосовое", "звук", "разговор", "звонок", "песню", "музыку", "экран", "путь", "маршрут", "как", "контакт",
         "в", "на", "к", "это", "слово", "сообщение", "диктофон", "диктофоном", "фильм", "передачу", "все", "то", "за", "и", "навык", "команду", "избранное", "нет", "не",
     )
 
@@ -131,6 +192,8 @@ internal object ExtraWords {
         val low = said.lowercase().replace('ё', 'е')
         if (low.length != said.length) return null
         if (Regex("^(?:запиши|сделай|создай|добавь|новая|напиши)\\s+(?:мне\\s+|новую\\s+)?заметк[ау]$").matches(low.trimEnd('.', '!'))) return QuickExtra.Note("")
+        // K103: «запиши мне, запиши купить …»: the same order begun again.
+        Regex("^(запиши|запишите|сделай|создай|добавь|сохрани)\\s+(?:(?:мне|себе|ну|вот|заметку)\\s*,?\\s+)*(?=\\1(?![а-я]))").find(low)?.let { return note(said.substring(it.range.last + 1)) }
         val at = NOTE.matchEntire(low)?.groups?.get(1)?.range?.first?.takeIf { it < said.length && !low.startsWith("заметка") }
             ?: WRITE_DOWN.matchEntire(low)?.groups?.get(1)?.takeIf { it.value !in NOT_NOTE && !com.phoneuse.agent.skills.KinNames.known(it.value) }?.range?.first ?: return null
         val text = said.substring(at).trim().trimEnd('.').trim()
@@ -178,6 +241,21 @@ internal object RepeatDays {
     private val WEEKENDS = Regex("$B(?:по\\s+выходным(?:\\s+дням)?|(?:в|на|каждые)\\s+выходные)$E")
     private val NAMED = Regex("$B(?:по\\s+|(?:в\\s+)?кажд(?:ый|ую|ое)\\s+)$DAY(?:\\s*(?:,|и|,\\s*и)\\s*(?:по\\s+|кажд(?:ый|ую|ое)\\s+)?$DAY)*$E")
 
+    private val ONCE = Regex("$B(?:в|во|на)\\s+$DAY(?:\\s*(?:,|и|,\\s*и)\\s*(?:(?:в|во|на)\\s+)?$DAY)*$E")
+
+    /** K103: «на субботу и воскресенье»: days named once, as [take]. */
+    fun once(t: String): Pair<String, List<DayOfWeek>>? {
+        val m = ONCE.find(t) ?: return null
+        return ONCE.replace(t, " ").replace(Regex("\\s+"), " ").trim(' ', ',') to STEMS.withIndex().filter { (_, s) -> Regex(s).containsMatchIn(m.value) }.map { ALL[it.index] }
+    }
+
+    /** [days] as [take] reads them back: «каждый день», «по субботам и воскресеньям». */
+    fun words(days: List<DayOfWeek>): String = when (days) {
+        ALL -> "каждый день"
+        WORKING -> "по будням"
+        else -> "по " + days.joinToString(" и ") { listOf("понедельникам", "вторникам", "средам", "четвергам", "пятницам", "субботам", "воскресеньям")[it.value - 1] }
+    }
+
     /** [t] without the days, and the days in order; null when it names none. */
     fun take(t: String): Pair<String, List<DayOfWeek>>? {
         fun cut(re: Regex, with: String = " ") = re.replace(t, with).replace(Regex("\\s+"), " ").trim(' ', ',')
@@ -199,7 +277,8 @@ internal object RepeatDays {
  * The runner always says the moment it took.
  */
 internal object NearHour {
-    private val AWAKE = 6..23
+    const val MORNING = 6
+    private val AWAKE = MORNING..23
 
     /** An hour of the night is meant only when it is about to come («в час» at half past midnight). */
     private const val SOON_MINUTES = 60L
@@ -215,7 +294,11 @@ internal object NearHour {
             return left.firstOrNull { !r.bare || it.hour in AWAKE || it.isBefore(from.plusMinutes(SOON_MINUTES + 1)) } ?: if (day == today) null else left.lastOrNull()
         }
         return when {
-            r.day != null -> today.with(TemporalAdjusters.nextOrSame(r.day)).let { on(it) ?: on(it.plusWeeks(1)) }
+            // «в среду в одиннадцать» on a Wednesday evening is the next one's morning: today is called «сегодня».
+            r.day != null -> today.with(TemporalAdjusters.nextOrSame(r.day)).let { d ->
+                val first = d.atTime(hours.first { !r.bare || it in AWAKE }, a.minute).atZone(from.zone)
+                if (first.isAfter(from)) first else first.plusWeeks(1)
+            }
             r.inDays != null -> on(today.plusDays(r.inDays.toLong()))
             a.tomorrow -> on(today.plusDays(1))
             else -> on(today) ?: on(today.plusDays(1))
@@ -251,7 +334,7 @@ internal object QuickExtras {
 
     /** The end of the run; null: not to be done here (the clock app's screen, [withoutModel] or the model goes on). */
     suspend fun run(what: QuickExtra, wait: suspend (Long) -> Unit = { delay(it) }): AgentEvent.Finished? {
-        if (LockedHandsFree.isActive && (what is QuickExtra.CancelAlarm || what is QuickExtra.Note)) {
+        if (LockedHandsFree.isActive && what !is QuickExtra.SpeechRate && what !is QuickExtra.Weather) {
             return failed(tr("The phone is locked: unlock it for this.", "휴대폰이 잠겨 있어요: 이 일은 잠금을 풀고 해 주세요."))
         }
         return when (what) {
@@ -259,8 +342,55 @@ internal object QuickExtras {
             is QuickExtra.CancelAlarm -> cancel(what, wait)
             is QuickExtra.Note -> note(what.text)
             is QuickExtra.Weather -> null
+            QuickExtra.Reminders -> device?.let { d -> done(listed(d.reminders())) }
+            is QuickExtra.ForgetReminder -> device?.let { forget(what, it) }
+            is QuickExtra.RepeatReminder -> if (what.alarm == null) {
+                done(tr("I cannot repeat a reminder, but an alarm can repeat. Say, for example: «set an alarm for nine every day».", "알림은 반복할 수 없지만 알람은 반복할 수 있어요. 예: «매일 9시 알람 맞춰 줘»."))
+            } else {
+                FuzzyAsk.askPhrase(what.alarm)
+                done(tr("I cannot repeat a reminder yet. Do «${what.alarm}» instead? Yes or no.", "아직 알림을 반복할 수 없어요. 대신 «${what.alarm}» 할까요? 예 또는 아니요."))
+            }
+            QuickExtra.WhoCalls -> device?.let { d ->
+                val name = d.caller()
+                done(
+                    when {
+                        name != null -> tr("The call: $name.", "전화: $name.")
+                        d.phoneRings() -> tr("The phone rings, but I cannot see who it is.", "전화가 울리지만 누구인지 보이지 않아요.")
+                        else -> tr("Nobody is calling now. To hear who called, say «who called me».", "지금 걸려 온 전화가 없어요. 누가 전화했는지 들으려면 «누가 전화했어»라고 말해 주세요.")
+                    },
+                )
+            }
         }
     }
+
+    private fun shown(r: Reminder): String {
+        val now = ZonedDateTime.now()
+        return ReminderTime.describe(Instant.ofEpochMilli(r.at).atZone(now.zone), now) + " — " + r.text
+    }
+
+    private fun listed(all: List<Reminder>): String =
+        if (all.isEmpty()) tr("There are no reminders.", "알림이 없어요.") else tr("Reminders: ${all.take(SAID).joinToString("; ", transform = ::shown)}.", "알림: ${all.take(SAID).joinToString("; ", transform = ::shown)}.")
+
+    /** Never at once: what is to be deleted is named, and only a «да» deletes it. */
+    private fun forget(ask: QuickExtra.ForgetReminder, d: ExtraDevice): AgentEvent.Finished {
+        val all = d.reminders()
+        if (ask.sure.isNotEmpty()) {
+            val gone = all.filter { it.id in ask.sure }
+            if (gone.isEmpty()) return done(tr("There is no such reminder any more.", "그 알림은 이제 없어요."))
+            d.removeReminders(gone.map { it.id }.toSet())
+            return if (d.reminders().none { it.id in ask.sure }) done(tr("Deleted: ${gone.joinToString("; ", transform = ::shown)}.", "지웠어요: ${gone.joinToString("; ", transform = ::shown)}.")) else failed(tr("Could not delete the reminder.", "알림을 지우지 못했어요."))
+        }
+        if (all.isEmpty()) return done(listed(all))
+        val stems = ask.about.split(' ').filter { it.length > 2 }.map { it.take(STEM) }
+        val found = if (stems.isEmpty()) all else all.filter { r -> r.text.lowercase().replace('ё', 'е').split(Regex("[^а-яa-z0-9]+")).let { w -> stems.all { s -> w.any { it.startsWith(s) } } } }
+        if (found.isEmpty()) return done(tr("I found no such reminder.", "그런 알림을 찾지 못했어요.") + " " + listed(all))
+        if (found.size > 1 && !ask.all) return done(tr("Which one should I delete? Say it with a word of it.", "어느 것을 지울까요? 내용의 단어를 함께 말해 주세요.") + " " + listed(found))
+        FuzzyAsk.askPhrase("удали напоминание №" + found.joinToString(",") { it.id.toString() })
+        return done(tr("Delete: ${found.take(SAID).joinToString("; ", transform = ::shown)}? Yes or no.", "지울까요: ${found.take(SAID).joinToString("; ", transform = ::shown)}? 예 또는 아니요."))
+    }
+
+    private const val SAID = 5
+    private const val STEM = 5
 
     private fun done(text: String) = AgentEvent.Finished(text, false, TaskStatus.COMPLETED)
 
