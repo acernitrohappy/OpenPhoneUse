@@ -381,6 +381,169 @@ class AgentLoop(
         return half.join(cut, answer)
     }
 
+    /** What the quick ways left for the model ([quickFirst]). */
+    private class QuickStart {
+        /** K54: «открой X и …»: the code opened X (as the quick «открой X»), the model does [rest], starting in X. */
+        var opened: QuickPath.Opened? = null
+        var rest: String = ""
+
+        /** K90: a saved path run by a close phrase (or by «да» to its question) broke on the way: the note for the model. */
+        var brokenPath: String? = null
+
+        /** The note the model goes on from, when a path broke. */
+        var handoff: String? = null
+    }
+
+    /** K71: a phrase the fuzzy layer understood, done by the same quick ways (the screen, the skills, the quick commands). */
+    private suspend fun FlowCollector<AgentEvent>.quickOf(text: String, evidence: RunEvidence, q: QuickStart): AgentEvent.Finished? {
+        eyesFree?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(text) } }?.let { eyesFreeDone = true; return it }
+        skills?.let { book ->
+            val path = com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null)
+            with(path) { perform(text) }?.let { return it }
+            path.handoff?.let { q.brokenPath = it; return null }
+        }
+        val i = QuickIntent.parse(text) ?: return null
+        return with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(i) }
+    }
+
+    /**
+     * The request done by the code, without the model: true when it was answered (the end of the run is emitted), false
+     * when the model goes on, with what is left in [q]. Apart from [loop]: together they passed the JVM's 64 KB a method.
+     */
+    private suspend fun FlowCollector<AgentEvent>.quickFirst(message: String, evidence: RunEvidence, q: QuickStart): Boolean {
+        // K96: «Петров», «второй» to «Кому написать?»: the request it was asked for goes on, its text kept.
+        when (val a = WhomAsk.answer(message)) {
+            null -> Unit
+            WhomAsk.Answer.Cancelled -> {
+                quick = true
+                emit(AgentEvent.Finished(WhomAsk.NOT_DONE, false, TaskStatus.COMPLETED))
+                return true
+            }
+            is WhomAsk.Answer.Unclear -> {
+                quick = true
+                emit(AgentEvent.Finished(a.question, false, TaskStatus.COMPLETED))
+                return true
+            }
+            is WhomAsk.Answer.Chosen -> {
+                val done = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { goOnWith(a.intent, a.person) }
+                if (done != null) {
+                    quick = true
+                    emit(done)
+                    return true
+                }
+            }
+        }
+        // K71: «да» / «нет» to the fuzzy layer's question just asked («Найти в YouTube «кофе»? Да или нет»).
+        when (val a = com.phoneuse.agent.intent.FuzzyAsk.answer(message)) {
+            null -> Unit
+            com.phoneuse.agent.intent.FuzzyAsk.Answer.No -> {
+                quick = true
+                emit(AgentEvent.Finished(com.phoneuse.agent.intent.FuzzyAsk.NOT_DONE, false, TaskStatus.COMPLETED))
+                return true
+            }
+            is com.phoneuse.agent.intent.FuzzyAsk.Answer.Yes -> {
+                if (TRACE_ON) TRACE.info("quick=fuzzy yes")
+                val done = quickOf(a.phrase, evidence, q)
+                if (done != null || q.brokenPath == null) {
+                    quick = true
+                    emit(done ?: AgentEvent.Finished("", false, TaskStatus.FAILED, com.phoneuse.agent.intent.FuzzyIntent.NOT_QUICK))
+                    return true
+                }
+            }
+        }
+        // K93: how it was really said (hesitations, repeats, a word taken back, talk around the request) → the request itself.
+        val heard = com.phoneuse.agent.intent.Utterance.resolve(message, skills?.saved().orEmpty())
+        val spoken = heard.phrase
+        if (heard.ask) {
+            quick = true
+            emit(with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(QuickIntent.Maybe(spoken)) } ?: return true)
+            return true
+        }
+        // K102: «напиши маме в вайбере …», «позвони маме в ватсапе»: never done elsewhere (the message in WhatsApp, an
+        // ordinary call) by a quick way. The owner's own path of these words goes first; then the model, or the honest reason.
+        val elsewhere = OtherMessenger.parse(spoken)
+        if (elsewhere != null && noModel != null) {
+            quick = true
+            val own = skills?.let { book -> with(com.phoneuse.agent.skills.SavedPaths(executor, evidence, book, modelReady = false)) { perform(spoken) } }
+            emit(own ?: AgentEvent.Finished("", false, TaskStatus.FAILED, elsewhere.refusal()))
+            return true
+        }
+        // K65: «что на экране», «прочитай всё», «нажми …», «открой третий», «назад»: the screen by voice, no model.
+        val seen = eyesFree?.takeIf { q.brokenPath == null && elsewhere == null }?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(spoken) } }
+        if (seen != null) {
+            quick = true
+            eyesFreeDone = true
+            emit(seen)
+            return true
+        }
+        // K59: a skill's words («найди в ютубе …», «навык …», «запомни как навык …») are done by the skill engine.
+        // K86: and the owner's saved paths, by their phrase; one that broke on the way goes on with the model.
+        val skillPath = skills?.takeIf { q.brokenPath == null }?.let { book -> com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null) }
+        val skilled = skillPath?.let { p -> with(p) { perform(spoken, ownOnly = elsewhere != null) } }
+        if (skilled != null) {
+            quick = true
+            if (TRACE_ON) TRACE.info("quick=skill status=${skilled.status}")
+            emit(skilled)
+            return true
+        }
+        val handoff = q.brokenPath ?: skillPath?.handoff
+        q.handoff = handoff
+        val intent = if (handoff == null && elsewhere == null) QuickIntent.parse(spoken) else null
+        if (intent != null) {
+            val done = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(intent) }
+            if (done != null) {
+                quick = true
+                if (TRACE_ON) TRACE.info("quick=${intent::class.simpleName} status=${done.status}")
+                emit(done)
+                return true
+            }
+        } else if (handoff == null && elsewhere == null) {
+            val compound = QuickIntent.compound(spoken)
+            if (compound != null) {
+                q.opened = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { openFirst(compound) }
+                // K56: the rest is a quick command of its own («открой камеру и включи фонарик»): the code does it
+                // too, in the app it just opened, instead of handing it to the model.
+                val restIntent = if (q.opened != null) QuickIntent.parse(compound.rest) else null
+                if (restIntent != null) {
+                    val rest = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(restIntent) }
+                    // K102: the second half done is not the whole request when the app of the first never came up.
+                    val done = rest?.let { r ->
+                        val missed = q.opened?.takeIf { !it.reached && r.status == TaskStatus.COMPLETED } ?: return@let r
+                        r.copy(status = TaskStatus.PARTIAL, note = QuickPath.notReached(missed.label))
+                    }
+                    if (done != null) {
+                        quick = true
+                        if (TRACE_ON) TRACE.info("quick open first, then quick=${restIntent::class.simpleName} status=${done.status}")
+                        emit(done)
+                        return true
+                    }
+                }
+                q.rest = compound.rest
+            }
+        }
+        // K71: live speech the exact rules missed («найди в ю тубе кофе», «открой инстограм»), understood without the
+        // model; never two requests in one (K54 above), a send, a payment or a deletion (FuzzyIntent).
+        val guess = if (q.opened == null && handoff == null && elsewhere == null) com.phoneuse.agent.intent.FuzzyIntent.understand(spoken) else null
+        if (guess != null) {
+            if (TRACE_ON) TRACE.info("quick=fuzzy kind=${guess.kind} level=${guess.level} score=${"%.2f".format(guess.score)}")
+            val asked = guess.question
+            if (asked != null) {
+                quick = true
+                com.phoneuse.agent.intent.FuzzyAsk.ask(guess)
+                emit(AgentEvent.Finished(asked, false, TaskStatus.COMPLETED))
+                return true
+            }
+            val done = quickOf(guess.phrase, evidence, q)
+            if (done != null) {
+                quick = true
+                emit(done)
+                return true
+            }
+            q.handoff = q.brokenPath
+        }
+        return false
+    }
+
     private suspend fun FlowCollector<AgentEvent>.loop(
         history: List<InputItem>,
         message: String,
@@ -495,21 +658,8 @@ class AgentLoop(
         }
         // K43: a simple request is done by the code, before any model call and before the side-button sheet's screen is
         // read (nothing third-party yet). Only the message itself: an instruction sent mid-run is never a quick command.
-        // K54: «открой X и …»: the code opens X (as the quick «открой X»), the model does the rest, starting in X.
-        var opened: QuickPath.Opened? = null
-        // K90: a saved path run by a close phrase (or by «да» to its question) broke on the way: the note for the model.
-        var brokenPath: String? = null
-        // K71: a phrase the fuzzy layer understood, done by the same quick ways (the screen, the skills, the quick commands).
-        suspend fun FlowCollector<AgentEvent>.quickOf(text: String): AgentEvent.Finished? {
-            eyesFree?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(text) } }?.let { eyesFreeDone = true; return it }
-            skills?.let { book ->
-                val path = com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null)
-                with(path) { perform(text) }?.let { return it }
-                path.handoff?.let { brokenPath = it; return null }
-            }
-            val i = QuickIntent.parse(text) ?: return null
-            return with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(i) }
-        }
+        // K54, K71, K90: what the quick ways left for the model, see [quickFirst].
+        val q = QuickStart()
         // K86: the model goes on from where a saved path broke.
         fun goOn(handoff: String) {
             if (TRACE_ON) TRACE.info("quick=path broke, handed to the model")
@@ -521,147 +671,20 @@ class AgentLoop(
             addOutput(InputItem.UserText(handoff), null)
         }
         if (quickCommands && images.isEmpty()) {
-            // K96: «Петров», «второй» to «Кому написать?»: the request it was asked for goes on, its text kept.
-            when (val a = WhomAsk.answer(message)) {
-                null -> Unit
-                WhomAsk.Answer.Cancelled -> {
-                    quick = true
-                    emit(AgentEvent.Finished(WhomAsk.NOT_DONE, false, TaskStatus.COMPLETED))
-                    return
+            if (quickFirst(message, evidence, q)) return
+            q.handoff?.let { goOn(it) }
+            q.opened?.let { o ->
+                if (TRACE_ON) TRACE.info("quick open first: reached=${o.reached}")
+                pathJournal?.record("open_app", buildJsonObject { put("name", o.label) }, null, o.result.screen, o.reached, executor.lastLaunched)
+                deviceUsed = true
+                val screen = o.result.screen
+                if (screen != null) {
+                    current = screen
+                    journal.revisit(0, "start", screen)
                 }
-                is WhomAsk.Answer.Unclear -> {
-                    quick = true
-                    emit(AgentEvent.Finished(a.question, false, TaskStatus.COMPLETED))
-                    return
-                }
-                is WhomAsk.Answer.Chosen -> {
-                    val done = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { goOnWith(a.intent, a.person) }
-                    if (done != null) {
-                        quick = true
-                        emit(done)
-                        return
-                    }
-                }
-            }
-            // K71: «да» / «нет» to the fuzzy layer's question just asked («Найти в YouTube «кофе»? Да или нет»).
-            when (val a = com.phoneuse.agent.intent.FuzzyAsk.answer(message)) {
-                null -> Unit
-                com.phoneuse.agent.intent.FuzzyAsk.Answer.No -> {
-                    quick = true
-                    emit(AgentEvent.Finished(com.phoneuse.agent.intent.FuzzyAsk.NOT_DONE, false, TaskStatus.COMPLETED))
-                    return
-                }
-                is com.phoneuse.agent.intent.FuzzyAsk.Answer.Yes -> {
-                    if (TRACE_ON) TRACE.info("quick=fuzzy yes")
-                    val done = quickOf(a.phrase)
-                    if (done != null || brokenPath == null) {
-                        quick = true
-                        emit(done ?: AgentEvent.Finished("", false, TaskStatus.FAILED, com.phoneuse.agent.intent.FuzzyIntent.NOT_QUICK))
-                        return
-                    }
-                }
-            }
-            // K93: how it was really said (hesitations, repeats, a word taken back, talk around the request) → the request itself.
-            val heard = com.phoneuse.agent.intent.Utterance.resolve(message, skills?.saved().orEmpty())
-            val spoken = heard.phrase
-            if (heard.ask) {
-                quick = true
-                emit(with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(QuickIntent.Maybe(spoken)) } ?: return)
-                return
-            }
-            // K102: «напиши маме в вайбере …», «позвони маме в ватсапе»: never done elsewhere (the message in WhatsApp, an
-            // ordinary call) by a quick way. The owner's own path of these words goes first; then the model, or the honest reason.
-            val elsewhere = OtherMessenger.parse(spoken)
-            if (elsewhere != null && noModel != null) {
-                quick = true
-                val own = skills?.let { book -> with(com.phoneuse.agent.skills.SavedPaths(executor, evidence, book, modelReady = false)) { perform(spoken) } }
-                emit(own ?: AgentEvent.Finished("", false, TaskStatus.FAILED, elsewhere.refusal()))
-                return
-            }
-            // K65: «что на экране», «прочитай всё», «нажми …», «открой третий», «назад»: the screen by voice, no model.
-            val seen = eyesFree?.takeIf { brokenPath == null && elsewhere == null }?.let { o -> with(com.phoneuse.eyesfree.EyesFreePath(executor, evidence, o)) { perform(spoken) } }
-            if (seen != null) {
-                quick = true
-                eyesFreeDone = true
-                emit(seen)
-                return
-            }
-            // K59: a skill's words («найди в ютубе …», «навык …», «запомни как навык …») are done by the skill engine.
-            // K86: and the owner's saved paths, by their phrase; one that broke on the way goes on with the model.
-            val skillPath = skills?.takeIf { brokenPath == null }?.let { book -> com.phoneuse.agent.skills.SkillPath(executor, evidence, book, modelReady = noModel == null) }
-            val skilled = skillPath?.let { p -> with(p) { perform(spoken, ownOnly = elsewhere != null) } }
-            if (skilled != null) {
-                quick = true
-                if (TRACE_ON) TRACE.info("quick=skill status=${skilled.status}")
-                emit(skilled)
-                return
-            }
-            val handoff = brokenPath ?: skillPath?.handoff
-            if (handoff != null) goOn(handoff)
-            val intent = if (handoff == null && elsewhere == null) QuickIntent.parse(spoken) else null
-            if (intent != null) {
-                val done = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(intent) }
-                if (done != null) {
-                    quick = true
-                    if (TRACE_ON) TRACE.info("quick=${intent::class.simpleName} status=${done.status}")
-                    emit(done)
-                    return
-                }
-            } else if (handoff == null && elsewhere == null) {
-                val compound = QuickIntent.compound(spoken)
-                if (compound != null) {
-                    opened = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { openFirst(compound) }
-                    // K56: the rest is a quick command of its own («открой камеру и включи фонарик»): the code does it
-                    // too, in the app it just opened, instead of handing it to the model.
-                    val restIntent = if (opened != null) QuickIntent.parse(compound.rest) else null
-                    if (restIntent != null) {
-                        val rest = with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { perform(restIntent) }
-                        // K102: the second half done is not the whole request when the app of the first never came up.
-                        val done = rest?.let { r ->
-                            val missed = opened?.takeIf { !it.reached && r.status == TaskStatus.COMPLETED } ?: return@let r
-                            r.copy(status = TaskStatus.PARTIAL, note = QuickPath.notReached(missed.label))
-                        }
-                        if (done != null) {
-                            quick = true
-                            if (TRACE_ON) TRACE.info("quick open first, then quick=${restIntent::class.simpleName} status=${done.status}")
-                            emit(done)
-                            return
-                        }
-                    }
-                    opened?.let { o ->
-                        if (TRACE_ON) TRACE.info("quick open first: reached=${o.reached}")
-                        pathJournal?.record("open_app", buildJsonObject { put("name", o.label) }, null, o.result.screen, o.reached, executor.lastLaunched)
-                        deviceUsed = true
-                        val screen = o.result.screen
-                        if (screen != null) {
-                            current = screen
-                            journal.revisit(0, "start", screen)
-                        }
-                        addOutput(InputItem.UserText(QuickPath.handoff(o.label, o.reached, compound.rest) + "\n\n" + o.result.output), screen)
-                        o.result.screenshot?.let { addImage(input, it) }
-                        addTips(input, screen, tipped)
-                    }
-                }
-            }
-            // K71: live speech the exact rules missed («найди в ю тубе кофе», «открой инстограм»), understood without the
-            // model; never two requests in one (K54 above), a send, a payment or a deletion (FuzzyIntent).
-            val guess = if (opened == null && handoff == null && elsewhere == null) com.phoneuse.agent.intent.FuzzyIntent.understand(spoken) else null
-            if (guess != null) {
-                if (TRACE_ON) TRACE.info("quick=fuzzy kind=${guess.kind} level=${guess.level} score=${"%.2f".format(guess.score)}")
-                val asked = guess.question
-                if (asked != null) {
-                    quick = true
-                    com.phoneuse.agent.intent.FuzzyAsk.ask(guess)
-                    emit(AgentEvent.Finished(asked, false, TaskStatus.COMPLETED))
-                    return
-                }
-                val done = quickOf(guess.phrase)
-                if (done != null) {
-                    quick = true
-                    emit(done)
-                    return
-                }
-                brokenPath?.let { goOn(it) }
+                addOutput(InputItem.UserText(QuickPath.handoff(o.label, o.reached, q.rest) + "\n\n" + o.result.output), screen)
+                o.result.screenshot?.let { addImage(input, it) }
+                addTips(input, screen, tipped)
             }
         }
         // K86: no model is set up and the quick ways did not do it: the honest reason, never the stand-in's call.
@@ -671,8 +694,8 @@ class AgentLoop(
                 val heard = com.phoneuse.agent.intent.Utterance.resolve(message, skills?.saved().orEmpty()).phrase
                 // K93: a lone «дальше» with nothing being read and no model to take it: the screen goes on.
                 val on = com.phoneuse.eyesfree.EyesFreeCommand.parse(heard)
-                (if (on is com.phoneuse.eyesfree.EyesFreeCommand.ReadMore && on.bare) quickOf("листай вниз") else null)
-                    ?: with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { withoutModel(heard, opened) }
+                (if (on is com.phoneuse.eyesfree.EyesFreeCommand.ReadMore && on.bare) quickOf("листай вниз", evidence, q) else null)
+                    ?: with(QuickPath(executor, evidence, quickClock, quickPhone, quickLevels)) { withoutModel(heard, q.opened) }
             } else {
                 null
             }
@@ -681,7 +704,7 @@ class AgentLoop(
             emit(honest ?: AgentEvent.Failed(why().let { reason -> com.phoneuse.agent.intent.NotHeard.hint(message, quickCommands && images.isEmpty()) ?: reason }))
             return
         }
-        if (observeFirst && opened == null) {
+        if (observeFirst && q.opened == null) {
             emit(AgentEvent.DeviceUse)
             deviceUsed = true
             val observed = executor.observe()
