@@ -720,6 +720,8 @@ class AgentRunner(
                 eyesFree = eyes,
                 // K86: no model set up: the quick ways still run; the rest ends with why (the stand-in is never called).
                 noModel = if (backend === NoModelBackend) noModelWhy(st, pcNotice) else null,
+                // K108: only the owner's own computer reads the phrase (never a cloud), and only a phrase typed or said now.
+                translator = (backend as? PcBackend)?.takeIf { quickOn }?.let { com.phoneuse.agent.intent.Translator(it.phraseClient(options, http)) },
                 appTips = if (policy.appTips) {
                     // Recorded in every run that keeps tips; shown to the model only on the phone (finding 9).
                     { pkg -> if (policy.tipHints) AppTips.note(pkg, tips.top(pkg, text, TIPS_PER_APP)) else null }

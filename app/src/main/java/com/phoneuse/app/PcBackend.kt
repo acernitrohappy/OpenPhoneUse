@@ -40,6 +40,9 @@ class PcBackend(
     override val mode get() = AuthMode.COMPATIBLE
     override val lightModel: String? get() = null
 
+    /** K108: the computer alone (never the phone's model instead) for one short phrase, without thinking aloud. */
+    fun phraseClient(options: ModelOptions, http: OkHttpClient): ModelClient = link.client(pairing, options.copy(effort = "none"), http)
+
     override fun client(options: ModelOptions, http: OkHttpClient): ModelClient {
         // Mid-task only to the model on the phone: a cloud provider would need its own privacy decision.
         val fallback = phone?.takeIf { PrivacyPolicy.isLocal(it.mode) }

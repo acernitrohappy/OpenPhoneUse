@@ -223,6 +223,8 @@ class AgentLoop(
      * Null (the default): there is a model.
      */
     private val noModel: (suspend () -> String)? = null,
+    /** GOLOS K108: the owner's own computer turns a phrase no rule read into one ready command, asked «да / нет»; null: off. */
+    private val translator: com.phoneuse.agent.intent.Translator? = null,
 ) {
     private val helper = helperModel?.let { Helper(it, executor) }
 
@@ -540,6 +542,15 @@ class AgentLoop(
                 return true
             }
             q.handoff = q.brokenPath
+        }
+        // K108: the computer's model rewrites the phrase; the rules read it, and the person says «да» first.
+        val meant = if (guess == null && q.opened == null && handoff == null && elsewhere == null) translator?.command(message) else null
+        if (meant != null) {
+            quick = true
+            if (TRACE_ON) TRACE.info("quick=translated")
+            com.phoneuse.agent.intent.FuzzyAsk.askPhrase(meant)
+            emit(AgentEvent.Finished(com.phoneuse.agent.intent.Translator.question(meant), false, TaskStatus.COMPLETED))
+            return true
         }
         return false
     }
