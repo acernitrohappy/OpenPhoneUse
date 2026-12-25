@@ -1126,6 +1126,12 @@ internal object QuickParser {
     private val MSG_THING = re("^(?:сообщение|сообщеньку|весточку|текст|message|a\\s+message)$E\\s*")
     private val MSG_APP = re("^(?:(?:в|во|по|через|на|in|on|via)\\s+)?(?:($WA_WORD)|($TG_WORD)|($SMS_WORD))$E\\s*")
     private val MSG_APP_LAST = re("\\s(?:в|во|по|через|на)\\s+(?:($WA_WORD)|($TG_WORD))$")
+    private val MSG_PLEASE = re("^(?:,\\s*)?(?:пожалуйста|плиз|please)$E(?:\\s*,)?\\s*")
+
+    /** K106: what follows a «что» that asks («что ты молчишь», «что с тобой», «что купить»), not one that joins («что я дома»). */
+    private val WHAT_ASKED = re(
+        "^(?:ты|вы|тебе|вам|с\\s+(?:тобой|вами|ним|ней|ними)|там|так|за|это|делать|делаешь|делаете|нового|хорошего|случилось|происходит|значит|купить|привезти|принести|взять|приготовить|подарить|передать|сказать|ответить|думаешь|думаете|хочешь|хотите)$E",
+    )
     private val MSG_JOINT = re("^\\s*(?:[,:—-]\\s*)*(?:(что$E|:)\\s*)?")
 
     /**
@@ -1138,6 +1144,8 @@ internal object QuickParser {
         val low = said.lowercase().replace('ё', 'е')
         if (low.length != said.length) return null
         var at = MSG_VERB.find(low)?.range?.last?.plus(1) ?: return null
+        // K106: «напиши, пожалуйста, Марине …».
+        MSG_PLEASE.find(low.substring(at))?.let { at += it.range.last + 1 }
         var app: String? = null
         var about = false
         fun skipApp(): Boolean {
@@ -1195,6 +1203,8 @@ internal object QuickParser {
         val joint = MSG_JOINT.find(low.substring(minOf(at, low.length)))
         val set = joint != null && (joint.groupValues[1].isNotEmpty() || ':' in joint.value || ',' in joint.value)
         at += joint?.value?.length ?: 0
+        // K106: «напиши Грише, что ты молчишь»: the «что» is the question itself; when in doubt it stays as said.
+        if (joint?.groupValues?.get(1) == "что" && WHAT_ASKED.containsMatchIn(low.substring(minOf(at, low.length)))) at -= joint.value.length - joint.value.lastIndexOf("что")
         // «скажи Андрею, что …»: only with «что»: «скажи маме спасибо» is said to people too.
         if (verb.startsWith("скажи") && joint?.groupValues?.get(1).isNullOrEmpty()) return null
         if (!sure) {
@@ -1323,7 +1333,10 @@ internal object QuickParser {
         val low = said.lowercase().replace('ё', 'е')
         if (low.length != said.length) return null
         val m = REPLY_TO_LAST.matchEntire(low) ?: SHORT_ANSWER.matchEntire(low) ?: return null
-        val text = SEEKING_WHAT.replace(said.substring(m.groups[1]!!.range.first).trim(), "")
+        val from = m.groups[1]!!.range.first
+        // K106: «ответь ей, что ты делаешь»: the «что» is the question itself.
+        val asked = low.substring(0, from).trimEnd().endsWith(" что") && WHAT_ASKED.containsMatchIn(low.substring(from))
+        val text = SEEKING_WHAT.replace(said.substring(if (asked) low.lastIndexOf("что", from - 1) else from).trim(), "")
         return if (text.isEmpty()) null else QuickIntent.ReplyLast(text.replaceFirstChar { it.uppercase() })
     }
 
