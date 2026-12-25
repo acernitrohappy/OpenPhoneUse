@@ -73,7 +73,8 @@ class K93LiveSpeechTest {
     }
 
     @Test fun theTextOfAMessageIsNeverCleaned() {
-        assertEquals(QuickIntent.Message("маме", "Я я ну э приеду"), QuickIntent.parse(heard("напиши напиши маме я я ну э приеду")))
+        // K100: only the voice's stumbling («я я», «э») is not a word of it.
+        assertEquals(QuickIntent.Message("маме", "Я ну приеду"), QuickIntent.parse(heard("напиши напиши маме я я ну э приеду")))
         assertEquals(QuickIntent.Message("маме", "Нет хлеба"), QuickIntent.parse(heard("напиши маме нет хлеба")))
         assertEquals(QuickIntent.SendSelf("давай давай"), QuickIntent.parse(heard("запиши в избранное давай давай")))
         assertEquals(SkillPhrases.Ask.AppSearch(listOf("ютубе", "ну", "погоди")), SkillPhrases.parse(heard("найди в ютубе ну погоди")))

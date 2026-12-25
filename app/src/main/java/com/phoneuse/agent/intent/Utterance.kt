@@ -57,8 +57,10 @@ object Utterance {
         // «включи ну на ютубе …», «напиши ну Тане …»: right after the verb it is never a word of the request.
         val direct = AFTER_VERB.replace(Spoken.lead(message), "$1 ")
         if (direct != Spoken.lead(message) && !spoiled(direct) && reads(direct, paths)) return Reading(direct)
-        val plain = fluent(direct)
+        // K100: «ну это напиши ну маме»: the word after the verb once more, when what stood before the verb is gone.
+        val plain = fluent(SORRY.replace(direct, "$1 ")).let { f -> SlowSpeech.lastTime(f)?.takeIf { reads(it, paths) } ?: AFTER_VERB.replace(f, "$1 ") }
         if (reads(plain, paths)) return Reading(plain)
+        SlowSpeech.writeFirst(plain)?.takeIf { reads(it, paths) }?.let { return Reading(it) }
         if (plain != message && reads(message, paths)) return Reading(message)
         if (words(plain).size > MAX_WORDS) return Reading(plain)
         for (v in listOf(unstutter(plain), everyday(plain), everyday(unstutter(plain)))) {
@@ -73,6 +75,8 @@ object Utterance {
             verbFirst(v)?.takeIf { reads(it, paths) }?.let { return Reading(it) }
         }
         for (v in forms) if (v != best && FuzzyIntent.understand(best) == null && FuzzyIntent.understand(v)?.question != null) return Reading(v)
+        SlowSpeech.read(best) { reads(it, paths) }?.let { return Reading(it) }
+        SlowSpeech.app(best)?.let { return Reading(it, ask = true) }
         for (v in listOf(best) + forms) part(v, paths)?.let { return it }
         for (v in forms) Reworded.withoutReason(v) { reads(it, paths) || FuzzyIntent.understand(it)?.question != null }?.let { return Reading(it, ask = QuickIntent.parse(it) is QuickIntent.Alarm) }
         // Not sure enough to do, but enough to ask («вруби музон» → «Открыть «Музыка»?»).
@@ -96,6 +100,12 @@ object Utterance {
     // ---- hesitations and repeats --------------------------------------------------------------------------------------
 
     private val AFTER_VERB = Regex("^(\\p{L}+(?:-ка)?)\\s*,?\\s+(?:ну|э+м*|вот)\\s*,?\\s+(?!погоди)(?=\\S)", RegexOption.IGNORE_CASE)
+
+    /** K100: «позвони извини папе»: an apology after the verb of an order without a text. */
+    private val SORRY = Regex("^(позвони|набери|открой|запусти|включи|выключи|поставь|найди)\\s*,?\\s+(?:извини(?:те)?|прости(?:те)?|тьфу)\\s*,?\\s+(?=\\S)", RegexOption.IGNORE_CASE)
+
+    /** K100: «найди в ютубе ну песни …»: the stumble between the place and what to look for («ну погоди» is a film). */
+    private val AFTER_PLACE = Regex("^((?:найди|поищи|ищи)\\s+(?:мне\\s+)?(?:в|на)\\s+\\p{L}+)\\s+(?:ну|э+м*|вот)\\s+(?!погоди)(?=\\S)", RegexOption.IGNORE_CASE)
 
     /** K97: [w] as the rules compare it. */
     internal fun plainWord(w: String): String = low(w)
@@ -129,7 +139,7 @@ object Utterance {
     )
 
     /** What may be repeated right after such a verb without being the text yet. */
-    private val HEAD_WORD = setOf("мне", "себе", "в", "во", "на", "по", "сообщение", "смс", "что", "телеграм", "ватсап", "вотсап", "избранное", "через")
+    private val HEAD_WORD = setOf("мне", "себе", "в", "во", "на", "по", "сообщение", "смс", "заметку", "что", "телеграм", "ватсап", "вотсап", "избранное", "через")
 
     private val NUMBER = Regex("^(?:\\d+|ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|[а-я]+надцать|[а-я]*дцать|сорок|[а-я]+десят|девяносто|сто|двести|триста|четыреста|[а-я]+сот)$")
 
@@ -157,8 +167,11 @@ object Utterance {
         if (Regex("(?i)(?<![а-я])то\\s+есть(?![а-я])").containsMatchIn(h)) list = words(h).filter { !SOUND.matches(low(it)) }
         list = unrepeat(list, body.firstOrNull())
         h = list.joinToString(" ")
-        val text = body.dropWhile { SOUND.matches(low(it)) }.joinToString(" ")
-        val out = Spoken.lead(listOf(h, text).filter { it.isNotEmpty() }.joinToString(" "))
+        // K100: the text keeps every word of it, only the stumbling of the voice goes.
+        val text = SlowSpeech.text(body.dropWhile { SOUND.matches(low(it)) }, own = verb >= 0 && low(all[verb]).startsWith("напомн")).joinToString(" ")
+        // «ну это напиши маме …»: nothing is told by «это» before an order.
+        while (h.substringBefore(' ').let { low(it) in setOf("это", "вот", "ну") } && low(h.substringAfter(' ', "").substringBefore(' ')) in ORDER) h = h.substringAfter(' ')
+        val out = AFTER_PLACE.replace(Spoken.lead(listOf(h, text).filter { it.isNotEmpty() }.joinToString(" ")), "$1 ")
         return out.ifBlank { message.trim() }
     }
 
@@ -197,7 +210,7 @@ object Utterance {
                     val a = out.subList(out.size - 2 * n, out.size - n).map(::low)
                     val b = out.subList(out.size - n, out.size).map(::low)
                     // Short words are repeated on purpose too («ла ла»), but never in a request's own words.
-                    if (a == b && a.none { NUMBER.matches(it) } && a.any { it.isNotEmpty() }) {
+                    if (a == b && (a.none { NUMBER.matches(it) } || n > 1 && a[0] in AT) && a.any { it.isNotEmpty() }) {
                         repeat(n) { out.removeAt(out.size - 1) }
                         again = true
                         break
@@ -252,6 +265,8 @@ object Utterance {
         val edge = if (verb < 0) all.size else textStart(all, verb)
         var h = all.take(edge).joinToString(" ")
         for ((from, to) in EVERYDAY) h = from.replace(h, to)
+        // K100: «на главный ну на главный экран»: the repeat is seen once the word between is gone.
+        h = unrepeat(words(h), null).joinToString(" ")
         return words(listOf(h, all.drop(edge).joinToString(" ")).joinToString(" ")).joinToString(" ")
     }
 
@@ -285,7 +300,7 @@ object Utterance {
 
     /** «нет», «ой», «ой нет», «то есть», «вернее», «лучше» between what was said first and what is meant. */
     private val BACK = Regex(
-        "(?:[\\s,]+)(?:(?:ой|а|ну|э)[\\s,]+)*(?:нет|не|ой|то\\s+есть|вернее|точнее|лучше|стоп)(?:[\\s,]+(?:ой|нет|не|давай|лучше|вернее|точнее|то\\s+есть|стоп|а|погоди|подожди))*[\\s,]+",
+        "(?:[\\s,]+)(?:(?:ой|а|ну|э)[\\s,]+)*(?:хотя\\s+нет|нет|не|ой|то\\s+есть|вернее|точнее|лучше|стоп|тьфу|извини(?:те)?|прости(?:те)?|ошибся|ошиблась)(?:[\\s,]+(?:ой|нет|не|давай|лучше|вернее|точнее|то\\s+есть|стоп|а|погоди|подожди|тьфу|извини(?:те)?|прости(?:те)?))*[\\s,]+",
         RegexOption.IGNORE_CASE,
     )
     private val AT = setOf("в", "во", "на", "через", "к", "до", "с", "по")
@@ -312,9 +327,16 @@ object Utterance {
         // «включи фонарик, нет, не надо»: called off.
         if (a.isEmpty() || b.isEmpty() || b.size > 7 || b.any { low(it) in setOf("не", "надо", "нужно", "нет") }) return null
         val end = b.joinToString(" ")
+        // K100: «включи фонарик, ой, то есть выключи»: only the order is another one.
+        if (b.size == 1 && low(b[0]) in ORDER && a.size in 2..4 && low(a[0]) in ORDER) return (b + a.drop(1)).joinToString(" ").takeIf { reads(it, paths) }
         if (low(b.first()) in ORDER) return end.takeIf { reads(it, paths) }
+        // K100: «… нет, внуку позвони»: a whole order again, its verb last.
+        if (low(b.last()) in ORDER) verbFirst(end)?.takeIf { reads(it, paths) }?.let { return it }
         val first = kind(a.joinToString(" "))
-        if (first == null && a.none { low(it) in ORDER }) return null
+        // K100: «громче, то есть тише»: one word in place of the other.
+        if (a.size == 1 && first != null) return end.takeIf { kind(it) == first && reads(it, paths) }
+        // «таймер на пять, нет, на десять минут»: the same preposition on both sides is a value in place of a value.
+        if (first == null && a.none { low(it) in ORDER } && !(low(b.first()) in AT && a.any { low(it) == low(b.first()) })) return null
         val cuts = LinkedHashSet<Int>()
         // «на семь … на восемь»: from the same preposition; else as many words as were said instead.
         if (low(b.first()) in AT) a.indexOfLast { low(it) == low(b.first()) }.takeIf { it > 0 }?.let { cuts += it }
@@ -392,6 +414,8 @@ object Utterance {
             val asks = QUESTION.containsMatchIn(low.drop(i).joinToString(" "))
             if (!aside(low.take(i).filterNot { asks && it in setOf("скажи", "подскажи") }, after = false)) continue
             if (i > 0 && low[i - 1] == "не") continue
+            // K100: «вот и скажи ему, сколько времени»: said about somebody else.
+            if (asks && low.take(i).any { it == "ему" || it == "ей" || it == "им" }) continue
             val writes = TEXT_VERB.matches(low[i])
             for (end in all.size downTo i + 1) {
                 if (i == 0 && end == all.size) continue

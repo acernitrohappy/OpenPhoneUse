@@ -32,6 +32,7 @@ class PhoneUseApp : Application() {
             }
         }
         AppGraph.init(this)
+        Guard.run("app.quickExtras") { com.phoneuse.phone.AndroidExtras.install(this) } // K100
         Guard.run("app.restoreLanguage") { restoreLanguage() }
         // GOLOS K92: a phone that turned the accessibility service off together with the process is noticed at the next start.
         Guard.run("app.serviceWatch") { com.phoneuse.service.ServiceWatch.processStarted(this) }
