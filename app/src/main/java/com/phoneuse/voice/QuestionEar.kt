@@ -2,6 +2,7 @@ package com.phoneuse.voice
 
 import android.content.Context
 import com.phoneuse.app.AppVoice
+import com.phoneuse.voice.headset.MicLoss
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -18,8 +19,14 @@ class QuestionEar(context: Context) {
         /** What was said; null: silence, or a phrase that was cut short (never an answer). */
         data class Words(val text: String?) : Heard
 
-        /** The microphone cannot be used, or the user opened another one: nothing more is heard here. */
+        /** The user opened a microphone of their own: nothing more is heard or said here. */
         data object Closed : Heard
+
+        /** The microphone cannot be used. */
+        data object Broken : Heard
+
+        /** K105: a call (or another app) took over; what was heard by then may have been for the other person. */
+        data object Interrupted : Heard
     }
 
     private val app = context.applicationContext
@@ -45,20 +52,28 @@ class QuestionEar(context: Context) {
                 if (s.phase == VoicePhase.ERROR) {
                     val said = after(s.error)
                     // Nothing ends in silence (K91); a microphone given to the user's own press makes no sound.
-                    if (said == Heard.Closed) VoiceCues.play(VoiceCue.ERROR)
+                    if (said == Heard.Broken) VoiceCues.play(VoiceCue.ERROR)
                     heard.complete(said)
                 }
             }
         }
+        // K105: while it listens too, not only before it opens.
+        val call = launch {
+            CallNow.begins(app)
+            heard.complete(Heard.Interrupted)
+        }
         try {
             AppVoice.awaitReader(app) // TalkBack may still be reading the question
-            if (CallNow.on(app)) return@withContext Heard.Closed
+            if (CallNow.on(app)) return@withContext Heard.Interrupted
             recognizer.start(lang.tag(Locale.getDefault()))
             val result = withTimeoutOrNull(LISTEN_MS) { heard.await() } ?: Heard.Words(null)
-            if (result != Heard.Closed) VoiceCues.play(VoiceCue.END)
+            // The answer and the call may come at the same moment: the call wins.
+            if (CallNow.on(app)) return@withContext Heard.Interrupted
+            if (result is Heard.Words) VoiceCues.play(VoiceCue.END)
             result
         } finally {
             watch.cancel()
+            call.cancel()
             recognizer.destroy()
         }
     }
@@ -68,10 +83,13 @@ class QuestionEar(context: Context) {
         const val LISTEN_MS = 30_000L
 
         /** Pure. */
-        fun after(error: VoiceError?): Heard = if (error == VoiceError.NO_MATCH) Heard.Words(null) else Heard.Closed
+        fun after(error: VoiceError?): Heard = if (error == VoiceError.NO_MATCH) Heard.Words(null) else Heard.Broken
 
         /** Pure. */
-        fun after(loss: com.phoneuse.voice.headset.MicLoss): Heard =
-            if (loss == com.phoneuse.voice.headset.MicLoss.OWN_SPEECH) Heard.Words(null) else Heard.Closed
+        fun after(loss: MicLoss): Heard = when (loss) {
+            MicLoss.OWN_SPEECH -> Heard.Words(null)
+            MicLoss.TAKEN -> Heard.Interrupted
+            MicLoss.GIVEN_WAY -> Heard.Closed
+        }
     }
 }

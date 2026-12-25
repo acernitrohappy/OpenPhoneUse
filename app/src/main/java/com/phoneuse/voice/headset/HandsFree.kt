@@ -24,6 +24,9 @@ enum class MicLoss {
 
     /** GOLOS itself is about to speak: the microphone must not hear it (V5). */
     OWN_SPEECH,
+
+    /** K105: the user opened a microphone of their own ([ListenHandle.yields]). */
+    GIVEN_WAY,
 }
 
 /** What the headset button, a lost focus and the app's own speech can do to an open microphone. */
@@ -44,7 +47,7 @@ class OpenMicrophones(val focus: FocusMachine = FocusMachine()) {
 
     fun listening(owner: Any, on: Boolean, handle: ListenHandle): List<FocusAction> {
         // K101: never two microphones for one phrase: the user's own press wins over the one a question opened.
-        if (on) open.entries.filter { it.key != owner && it.value.yields }.forEach { e -> runCatching { e.value.close(MicLoss.TAKEN) } }
+        if (on) open.entries.filter { it.key != owner && it.value.yields }.forEach { e -> runCatching { e.value.close(MicLoss.GIVEN_WAY) } }
         if (on) open[owner] = handle else open.remove(owner)
         return focus.listen(open.isNotEmpty())
     }

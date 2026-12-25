@@ -10,8 +10,9 @@ import com.phoneuse.voice.TaskWords
  * silence; whoever does not see the screen hears nothing. A voice conversation says how its task ended by itself.
  */
 internal object StopTold {
-    fun tell(context: Context) {
+    /** [byVoice]: the stop was said, so it is answered aloud whatever the reading settings (K105). */
+    fun tell(context: Context, byVoice: Boolean = false) {
         if (ConversationLoop.active || HandsFreeRun.state.value is HandsFreeRun.State.Working) return
-        Refusals.tell(context, TaskWords.STOPPED)
+        Refusals.tell(context, TaskWords.STOPPED, byVoice)
     }
 }

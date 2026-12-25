@@ -54,6 +54,9 @@ enum class ConversationLine {
 
     /** GOLOS K95: the answer to the task's question fits none or several of its options ([OpenQuestion.again]). */
     WHICH_OPTION,
+
+    /** K105: what a microphone nobody pressed heard is no answer to the task's question ([OpenQuestion.NOT_AN_ANSWER]). */
+    QUESTION_WAITS,
 }
 
 /** What the driver ([com.phoneuse.assist.ConversationLoop]) must do after an event, in order. */
@@ -138,6 +141,9 @@ class ConversationMachine(
     private var silenceSince = 0L
     private var lineSpeaking = false
     private var listenAfterLine = false
+
+    /** K105: the microphone was last opened by the user's press, not by the conversation itself. */
+    private var pressed = false
     private var unclear = 0
 
     /** GOLOS K91 (V11): words have come through the microphone that is open now. */
@@ -261,7 +267,8 @@ class ConversationMachine(
 
     /** K95: [text] to the task's open question; null when none waits. Words kept from before the question are not its answer. */
     private fun answerTask(text: String, now: Long): List<ConversationAction>? {
-        val said = OpenQuestion.say(text)
+        // K105: a microphone that opened by itself takes only an exact answer.
+        val said = if (pressed) OpenQuestion.say(text) else OpenQuestion.sayUnasked(text)
         if (said == OpenQuestion.Said.NONE) return null
         kept.take()
         // LISTENING: another task (a routine) asks while the conversation waits for the next request; it listens on.
@@ -272,7 +279,7 @@ class ConversationMachine(
             } else {
                 stopTask()
             }
-            OpenQuestion.Said.UNCLEAR -> say(ConversationLine.WHICH_OPTION, listenAfter = true)
+            OpenQuestion.Said.UNCLEAR -> if (!pressed) say(ConversationLine.QUESTION_WAITS) else say(ConversationLine.WHICH_OPTION, listenAfter = true)
             else -> if (waiting) openMic(now, beep = true) else emptyList()
         }
     }
@@ -358,6 +365,7 @@ class ConversationMachine(
     /** GOLOS K91 (V5): GOLOS's own speech that closed the microphone is over. */
     fun micBack(now: Long): List<ConversationAction> {
         if (!resume || micOpen || lineSpeaking) return emptyList()
+        pressed = false
         return openMic(now, beep = true)
     }
 
@@ -366,7 +374,9 @@ class ConversationMachine(
      * by button). While a task runs: the microphone opens for a new instruction. While listening it does nothing here
      * (the press ends the phrase where the microphone is handled).
      */
-    fun press(now: Long): List<ConversationAction> = when (phase) {
+    fun press(now: Long): List<ConversationAction> = open(now).also { pressed = true }
+
+    private fun open(now: Long): List<ConversationAction> = when (phase) {
         ConversationPhase.SPEAKING -> if (micOpen) {
             emptyList()
         } else if (next == Next.SEND_AFTER_ANSWER) {
@@ -495,6 +505,7 @@ class ConversationMachine(
 
     private fun listen(now: Long, beep: Boolean): List<ConversationAction> {
         phase = ConversationPhase.LISTENING
+        pressed = false
         return openMic(now, beep)
     }
 
@@ -531,6 +542,7 @@ class ConversationMachine(
         next = Next.NONE
         lineSpeaking = false
         listenAfterLine = false
+        pressed = false
         unclear = 0
         talking = false
         resume = false
