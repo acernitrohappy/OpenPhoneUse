@@ -141,8 +141,11 @@ internal class AnyAppPath(
         // A cloud model's run gets no names (K38): the reply by a name is the model's way, which asks the user.
         if (items.isNotEmpty() && items.none { name(it) != null }) return null
         val forms = (QuickParser.nameForms(ask.who) + KinNames.alternates(ask.who)).distinct()
-        val hits = items.filter { item -> name(item)?.let { n -> forms.any { f -> SkillMatch.words(f, listOf(n)) >= NAME_FIT } } == true }
-        val who = ask.who
+        // K102: «ответь маме в вайбере ок»: her message of another messenger is not the one to answer.
+        val there = com.phoneuse.agent.OtherMessenger.replyIn(ask.text)
+        val text = there?.second ?: ask.text
+        val hits = items.filter { there == null || str(it, "app").orEmpty().contains(there.first, ignoreCase = true) }.filter { item -> name(item)?.let { n -> forms.any { f -> SkillMatch.words(f, listOf(n)) >= NAME_FIT } } == true }
+        val who = ask.who + there?.let { " (${it.first})" }.orEmpty()
         if (hits.isEmpty()) {
             return failed(tr(
                 "There is no new message from «${who}» in the notifications: a reply goes only to someone whose message is there. Nothing was sent.",
@@ -161,12 +164,12 @@ internal class AnyAppPath(
                 "$shown 알림에 답장 버튼이 없어서 앱을 열지 않고는 답장할 수 없어요. 아무것도 보내지 않았어요.",
             ))
         }
-        val r = tool(REPLY, buildJsonObject { put("id", str(chat, "id").orEmpty()); put("text", ask.text) }, tr("Reply to $shown", "${shown}에게 답장"))
+        val r = tool(REPLY, buildJsonObject { put("id", str(chat, "id").orEmpty()); put("text", text) }, tr("Reply to $shown", "${shown}에게 답장"))
         val res = r.output.trimStart()
         return when {
             res.startsWith("OK") -> {
                 evidence.action(tr("Reply to $shown", "${shown}에게 답장"), true)
-                AgentEvent.Finished(tr("Handed the reply for $shown to the app: «${ask.text}».", "${shown}에게 보낼 답장을 앱에 넘겼어요: «${ask.text}»."), false, TaskStatus.COMPLETED)
+                AgentEvent.Finished(tr("Handed the reply for $shown to the app: «$text».", "${shown}에게 보낼 답장을 앱에 넘겼어요: «$text»."), false, TaskStatus.COMPLETED)
             }
             res.startsWith("CANCELLED") -> failed(tr("Did not send: you did not confirm it.", "보내지 않았어요. 확인하지 않았어요."))
             res.startsWith("NO_REPLY_ACTION") -> failed(tr(
