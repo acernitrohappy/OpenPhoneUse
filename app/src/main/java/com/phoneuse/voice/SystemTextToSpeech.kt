@@ -81,7 +81,38 @@ class SystemTextToSpeech(
             pending = text to locale
             return
         }
-        say(engine, text, locale)
+        sayOrRestart(engine, text, locale)
+    }
+
+    /**
+     * K101: the engine lives in another process, and the phone (ColorOS) ends it to save memory; every later text then
+     * failed and the app stayed mute until its own restart. A lost engine is started anew, once for each text; what still
+     * cannot be said is signalled.
+     */
+    private fun sayOrRestart(engine: TextToSpeech, text: String, locale: Locale) {
+        if (say(engine, text, locale) != null) return
+        if (tts == null && !restarted) {
+            restarted = true
+            pending = text to locale
+            startEngine()
+        } else {
+            restarted = false
+            VoiceCues.play(VoiceCue.ERROR)
+        }
+    }
+
+    /** The text being said was already the reason for a new engine. */
+    private var restarted = false
+
+    /** The connection to [engine] is gone (its voices cannot even be listed): the next use starts another. */
+    @Synchronized
+    private fun dropIfLost(engine: TextToSpeech): Boolean {
+        if (tts !== engine || !ready || runCatching { engine.voices }.getOrNull() != null) return false
+        Log.w(TAG, "text-to-speech connection lost")
+        runCatching { engine.shutdown() }
+        tts = null
+        ready = false
+        return true
     }
 
     @Synchronized
@@ -152,8 +183,9 @@ class SystemTextToSpeech(
                 utteranceId?.let { finished.remove(it)?.complete(false) }
             }
         })
-        pending?.let { (text, locale) -> say(engine, text, locale) }
+        val first = pending
         pending = null
+        first?.let { (text, locale) -> sayOrRestart(engine, text, locale) }
         starting.forEach { it.complete(engine) }
         starting.clear()
     }
@@ -175,6 +207,11 @@ class SystemTextToSpeech(
 
     override suspend fun canSpeak(locale: Locale): Boolean {
         val engine = engine() ?: return false
+        // K101: a lost engine says "no" to everything: asked again once it is started anew.
+        return speaks(engine, locale) || dropIfLost(engine) && engine()?.let { speaks(it, locale) } == true
+    }
+
+    private fun speaks(engine: TextToSpeech, locale: Locale): Boolean {
         if (offlineOnly) return offlineVoice(engine, locale) != null
         return runCatching { engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE }.getOrDefault(false)
     }
@@ -203,12 +240,14 @@ class SystemTextToSpeech(
     }
 
     override suspend fun speakAndWait(text: String, locale: Locale): Boolean {
-        val engine = engine() ?: return false
         val done = CompletableDeferred<Boolean>()
-        val last = synchronized(this) {
+        fun begin(engine: TextToSpeech): String? = synchronized(this) {
             pending = null
-            say(engine, text, locale, CONFIRM) { id -> finished[id] = done } ?: return false
+            say(engine, text, locale, CONFIRM) { id -> finished[id] = done }
         }
+        val engine = engine() ?: return false
+        // K101: a lost engine is started anew, once.
+        val last = begin(engine) ?: (if (synchronized(this) { tts !== engine }) engine()?.let(::begin) else null) ?: return false
         try {
             return withTimeoutOrNull(SpeechLimits.readMs(text.length)) { done.await() } ?: false
         } finally {
@@ -224,7 +263,7 @@ class SystemTextToSpeech(
         beforeSpeak: (String) -> Unit = {},
     ): String? {
         if (offlineOnly) {
-            if (!useOfflineVoice(engine, locale)) return null
+            if (!useOfflineVoice(engine, locale)) return null.also { dropIfLost(engine) }
         } else if (engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) {
             engine.language = locale
         }
@@ -244,11 +283,30 @@ class SystemTextToSpeech(
                 finished.remove(last)
                 lastChunk = null
                 speaking.value = false
-                VoiceCues.play(VoiceCue.ERROR)
+                dropIfLost(engine)
                 return null
             }
         }
+        restarted = false
+        main.postDelayed({ stillHeard(engine, last, wasQuiet = false) }, HEARD_CHECK_MS)
         return last
+    }
+
+    /**
+     * K101: an engine ended in the middle of a reading reports nothing: until [timeUp], a minute for a long answer, the app
+     * thought it was speaking and kept the microphone closed. Twice in a row not speaking, and no end reported: it is over.
+     */
+    @Synchronized
+    private fun stillHeard(engine: TextToSpeech, last: String, wasQuiet: Boolean) {
+        if (last != lastChunk || !speaking.value) return
+        val quiet = runCatching { !engine.isSpeaking }.getOrDefault(true)
+        if (quiet && wasQuiet) {
+            stop()
+            dropIfLost(engine)
+            VoiceCues.play(VoiceCue.ERROR)
+        } else {
+            main.postDelayed({ stillHeard(engine, last, quiet) }, HEARD_CHECK_MS)
+        }
     }
 
     /** K91 (V16): the reading [last] ends must be over by now; if the engine never said so, it is ended here. */
@@ -264,5 +322,6 @@ class SystemTextToSpeech(
 
         /** How long a spoken confirmation waits for the engine to start. */
         const val INIT_WAIT_MS = 5_000L
+        const val HEARD_CHECK_MS = 2_000L
     }
 }

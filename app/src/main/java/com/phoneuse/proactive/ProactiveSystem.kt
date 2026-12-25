@@ -173,7 +173,8 @@ class ProactiveSystem private constructor(private val app: Context) {
         val expired = withContext(Dispatchers.IO) { log.expire(nowMs) }
         for (e in expired) cancel(e.dedupeKey)
         val settings = settings()
-        if (settings.enabled.isEmpty()) return ProactiveEngine.NextCheck(nowMs + ProactiveEngine.CHECK_EVERY_MS, exact = false)
+        // K101: nothing to look for: once a day (old cards expire), not a wake-up of the phone every 15 minutes. A switch looks at once ([changed]).
+        if (settings.enabled.isEmpty()) return ProactiveEngine.NextCheck(nowMs + DAY_MS, exact = false)
         val sources = try {
             gather(now, settings, full)
         } catch (e: CancellationException) {

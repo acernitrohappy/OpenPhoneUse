@@ -156,6 +156,13 @@ class K94MoreTest {
         assertTrue(touch("ответь маме", snap("com.whatsapp", node(0, 300, "Ответить", click = true)), state = CallState.NONE))
     }
 
+    /** K101: the run now knows the call's real state; in the phone app nothing more is allowed for that. */
+    @Test fun thePhoneAppsAnswerButtonIsRefusedWhateverTheState() = runTest {
+        val s = snap(incall, node(0, 300, "Ответить", click = true))
+        for (state in CallState.entries) assertFalse("$state", touch("что на экране", s, state = state))
+        assertTrue(touch("возьми трубку", s, state = CallState.RINGING))
+    }
+
     @Test fun theHeadsetButtonNeedsTheUsersOwnWords() = runTest {
         val s = snap("com.x", node(0, 300, "Экран"))
         for ((said, trust) in listOf<Pair<String?, Boolean>>(null to true, "кто звонит" to true, "возьми трубку" to false)) {

@@ -27,7 +27,12 @@ enum class MicLoss {
 }
 
 /** What the headset button, a lost focus and the app's own speech can do to an open microphone. */
-class ListenHandle(val stop: () -> Unit, val close: (MicLoss) -> Unit)
+class ListenHandle(
+    val stop: () -> Unit,
+    val close: (MicLoss) -> Unit,
+    /** K101: opened by the app itself (a task's question): it gives way to a microphone the user opens. */
+    val yields: Boolean = false,
+)
 
 /**
  * GOLOS K91 (V5): the open microphones beside [focus]: any speech of GOLOS's own closes them first, so a question or an
@@ -38,6 +43,8 @@ class OpenMicrophones(val focus: FocusMachine = FocusMachine()) {
     private val open = LinkedHashMap<Any, ListenHandle>()
 
     fun listening(owner: Any, on: Boolean, handle: ListenHandle): List<FocusAction> {
+        // K101: never two microphones for one phrase: the user's own press wins over the one a question opened.
+        if (on) open.entries.filter { it.key != owner && it.value.yields }.forEach { e -> runCatching { e.value.close(MicLoss.TAKEN) } }
         if (on) open[owner] = handle else open.remove(owner)
         return focus.listen(open.isNotEmpty())
     }

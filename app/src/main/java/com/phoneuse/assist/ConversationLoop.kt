@@ -13,7 +13,9 @@ import com.phoneuse.app.ReadAloud
 import com.phoneuse.app.Source
 import com.phoneuse.app.voiceLanguageNow
 import com.phoneuse.i18n.Lang
+import com.phoneuse.voice.CallNow
 import com.phoneuse.voice.ConfirmVoiceBusy
+import com.phoneuse.voice.OpenQuestion
 import com.phoneuse.voice.VoiceCue
 import com.phoneuse.voice.VoiceCues
 import com.phoneuse.voice.VoiceEngine
@@ -220,7 +222,11 @@ object ConversationLoop {
         listenJob?.cancel()
         when {
             // A confirmation is being read or answered: speaking now would cut it off, so only the signal.
+            // K101: the question's own microphone is opening: the answer goes there, and nothing went wrong.
+            ConfirmVoiceBusy.busy && OpenQuestion.open -> return perform(m.cannotListen(now()))
             ConfirmVoiceBusy.busy -> return cannotListen(m, null)
+            // K101: what is said in a call is for the other person.
+            CallNow.on(c) -> return cannotListen(m, null)
             c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
                 return cannotListen(m, VoiceError.PERMISSION.message)
             !runCatching { port?.canListen() == true }.getOrDefault(false) -> return cannotListen(m, ConversationText.WINDOW_GONE)
@@ -452,7 +458,8 @@ internal class AppConversationPort(private val context: Context) : ConversationP
         runner.running.first { !it }
         if (!readAnswer()) return false
         val answer = HandsFreeRun.answerSince(startedAt) ?: return false
-        if (!AppGraph.settings.readAloud.first()) {
+        // K101: «Без экрана» makes the runner read it as well; before, the answer then began twice.
+        if (!AppVoice.wanted()) {
             ReadAloud.speak(context, answer, AppGraph.settings.voiceLanguage.first().tag ?: Lang.tag)
         }
         return true

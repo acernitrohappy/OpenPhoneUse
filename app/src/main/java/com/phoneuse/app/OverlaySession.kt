@@ -3,6 +3,7 @@ package com.phoneuse.app
 import android.util.Log
 import com.phoneuse.agent.AgentEvent
 import com.phoneuse.agent.AppInfo
+import com.phoneuse.agent.CallState
 import com.phoneuse.agent.DeviceController
 import com.phoneuse.agent.GlobalAction
 import com.phoneuse.agent.QuickSettle
@@ -215,6 +216,14 @@ internal object LiveDeviceController : DeviceController {
     override suspend fun scroll(node: UiNode?, direction: String): Boolean = readyToAct().scroll(node, direction)
     override suspend fun globalAction(action: GlobalAction): Boolean = ready().globalAction(action)
     override suspend fun launchApp(packageName: String, fresh: Boolean): Boolean = ready().launchApp(packageName, fresh)
+
+    // K101: with these left to the interface's defaults, on the phone «возьми трубку» always ended with «не вижу, есть ли звонок»
+    // and an app's second copy was never found. [DeviceController.click] is still not passed on, on purpose: no tap of the
+    // app has ever gone that way on a phone (see K101ReliabilityTest).
+    override suspend fun launchApp(packageName: String, fresh: Boolean, copy: Int): Boolean = ready().launchApp(packageName, fresh, copy)
+    override suspend fun appCopies(packageName: String): List<Int> = device().appCopies(packageName)
+    override fun callState(): CallState = PhoneUseAccessibilityService.instance?.controller?.callState() ?: CallState.UNKNOWN
+    override suspend fun headsetButton(): Boolean = ready().headsetButton()
     override suspend fun openUri(uri: String): Boolean = ready().openUri(uri)
     override suspend fun installedApps(): List<AppInfo> = device().installedApps()
     override suspend fun waitForIdle(timeoutMs: Long) = ready().waitForIdle(timeoutMs)

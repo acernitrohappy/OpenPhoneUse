@@ -37,6 +37,8 @@ class VoiceRecognizer(
      * Without it the words are dropped and the session ends as [VoiceError.NO_MATCH]: a cut-off phrase is no answer.
      */
     private val onTaken: ((MicLoss, String) -> Unit)? = null,
+    /** K101: this microphone was opened by the app, not by the user ([ListenHandle.yields]). */
+    private val yields: Boolean = false,
 ) {
     private val _state = MutableStateFlow(VoiceState())
     val state: StateFlow<VoiceState> = _state.asStateFlow()
@@ -129,7 +131,33 @@ class VoiceRecognizer(
             biasing = BiasingWords.now(context, languageTag),
             noSpeechMs = ListenTuning.WAIT_FOR_SPEECH_MS,
         )
-        if (!r.start(languageTag, Listener(id), options)) emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
+        aliveAt = SystemClock.elapsedRealtime()
+        if (!r.start(languageTag, Listener(id), options)) emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE)) else watch(id, hold)
+    }
+
+    /** K101: when the recognizer last gave any sign of life in this session. */
+    @Volatile private var aliveAt = 0L
+
+    /**
+     * K101: a recognizer in another process may be ended by the phone (ColorOS) and then never reports anything: the
+     * microphone looked open for ever. No sign of life for the time [ListenWatch] gives: the session ends and says so.
+     */
+    private fun watch(id: Int, hold: Boolean) {
+        main.postDelayed({
+            val phase = _state.value.phase
+            if (id == session && (phase == VoicePhase.STARTING || phase == VoicePhase.LISTENING)) {
+                if (ListenWatch.dead(phase, SystemClock.elapsedRealtime() - aliveAt, hold)) dead() else watch(id, hold)
+            }
+        }, ListenWatch.CHECK_MS)
+    }
+
+    private fun dead() {
+        val heard = _state.value.partial
+        session++
+        main.removeCallbacksAndMessages(null)
+        releaseRecognizer()
+        emit(VoiceEvent.Failed(VoiceError.UNAVAILABLE))
+        if (heard.isNotBlank()) onInterrupted(heard)
     }
 
     /** Done: stop listening and keep what was said (the final text follows shortly). */
@@ -238,7 +266,7 @@ class VoiceRecognizer(
         _state.value = _state.value.reduce(event)
         // K40: an open microphone holds the audio focus (music pauses) and stops an answer being read (barge-in).
         val now = _state.value.listening
-        if (was != now) HandsFree.listening(this, now, ListenHandle(stop = ::stop, close = ::taken))
+        if (was != now) HandsFree.listening(this, now, ListenHandle(stop = ::stop, close = ::taken, yields = yields))
     }
 
     private inner class Listener(private val id: Int) : SpeechToText.Listener {
@@ -253,7 +281,9 @@ class VoiceRecognizer(
         }
 
         private fun current(block: () -> Unit) {
-            if (id == session) block()
+            if (id != session) return
+            aliveAt = SystemClock.elapsedRealtime()
+            block()
         }
 
         override fun onReady() = current { emit(VoiceEvent.Ready) }
@@ -322,6 +352,24 @@ class VoiceRecognizer(
             }.getOrDefault(emptyList())
             return pickVoiceEngine(services, context.packageName, VoiceEngines.onDeviceAvailable(context))
         }
+    }
+}
+
+/** K101: when a recognizer that says nothing is taken for dead. Pure. */
+object ListenWatch {
+    const val CHECK_MS = 3_000L
+
+    /** The microphone has not opened: longer than both waits for a headset's link and the phone's microphone after it. */
+    const val START_MS = 12_000L
+
+    /** An open one: the on-phone recognizer reports the sound ten times a second, the system's ends by itself sooner. */
+    const val SILENT_MS = 20_000L
+
+    fun dead(phase: VoicePhase, silentMs: Long, hold: Boolean): Boolean = when (phase) {
+        VoicePhase.STARTING -> silentMs >= START_MS
+        // Push to talk: the user holds the mic and lets it go.
+        VoicePhase.LISTENING -> !hold && silentMs >= SILENT_MS
+        else -> false
     }
 }
 

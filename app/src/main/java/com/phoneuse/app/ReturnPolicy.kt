@@ -5,6 +5,12 @@ import com.phoneuse.i18n.tr
 /** How a run ended. */
 enum class RunOutcome { FINISHED, FAILED, CANCELLED, SERVICE_LOST }
 
+/** K101: whether a task's end is said by the runner (when Settings turn reading aloud on). Pure. */
+object EndSpeech {
+    /** Not after the user's own stop; but a task cut by the accessibility service going away is told, never left silent. */
+    fun due(source: Source, cancelled: Boolean, serviceLost: Boolean): Boolean = source != Source.ROUTINE && (!cancelled || serviceLost)
+}
+
 /** Whether the GOLOS chat comes back to the front when a run ends. */
 object ReturnPolicy {
     /**

@@ -20,6 +20,9 @@ fun assistBlocker(serviceReady: Boolean, running: Boolean): String? = when {
     else -> null
 }
 
+/** K101: why the sheet's microphone may not open: as [assistBlocker] says, but a running task that asks something ([asks]) is no reason. */
+fun assistMicBlocker(blocker: String?, asks: Boolean): String? = blocker?.takeUnless { asks && it == AssistSender.BUSY }
+
 /** What [AssistSender.submit] did with a message. */
 sealed interface SubmitResult {
     /** Blank text: nothing happened. */

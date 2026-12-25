@@ -6,6 +6,8 @@ import com.phoneuse.voice.SherpaTextToSpeech
 import com.phoneuse.voice.SystemTextToSpeech
 import com.phoneuse.voice.TextToSpeechEngine
 import com.phoneuse.voice.TtsModel
+import com.phoneuse.voice.VoiceCue
+import com.phoneuse.voice.VoiceCues
 import com.phoneuse.voice.VoiceEngines
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,7 +35,8 @@ object ReadAloud {
         if (plain.isBlank()) return
         val locale = language?.let { Locale.forLanguageTag(it) } ?: Locale.getDefault()
         com.phoneuse.speed.SpeedMarks.speakAsked() // K62: the voice reply's delay, until the engine starts speaking
-        voicesOf(context).speak(VoiceEngines.of(context), plain, locale)
+        // K101: no voice may read it: a signal, not silence.
+        if (!voicesOf(context).speak(VoiceEngines.of(context), plain, locale)) VoiceCues.play(VoiceCue.ERROR)
     }
 
     @Synchronized
@@ -101,8 +104,11 @@ internal class ReadAloudVoices(
     /** The local voice, the choice it was made for, and whether "Only local voice" was on then. */
     private var localVoice: Triple<VoiceEngines.Choice, Boolean, TextToSpeechEngine>? = null
 
-    fun speak(engines: VoiceEngines, text: String, locale: Locale) {
-        engineFor(engines, locale)?.speak(text, locale)
+    /** False when no voice may read it (K101). */
+    fun speak(engines: VoiceEngines, text: String, locale: Locale): Boolean {
+        val engine = engineFor(engines, locale) ?: return false
+        engine.speak(text, locale)
+        return true
     }
 
     suspend fun canSpeak(engines: VoiceEngines, locale: Locale): Boolean =
