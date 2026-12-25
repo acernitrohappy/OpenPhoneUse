@@ -170,7 +170,7 @@ fun DigestScreen(onBack: () -> Unit, onPrompt: (String) -> Boolean, resumeTick: 
     var clearDialog by remember { mutableStateOf(false) }
 
     fun prompt(text: String) {
-        if (!onPrompt(text)) Toast.makeText(context, tr("You can do this once the current task finishes", "지금 작업이 끝나면 할 수 있어요"), Toast.LENGTH_SHORT).show()
+        if (!onPrompt(text)) com.phoneuse.app.Refusals.tell(context, tr("You can do this once the current task finishes", "지금 작업이 끝나면 할 수 있어요"))
     }
 
     Column(

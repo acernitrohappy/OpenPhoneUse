@@ -55,9 +55,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.phoneuse.app.SelfCheckSession
+import com.phoneuse.app.SelfCheckUi
 import com.phoneuse.diagnostics.Scenario
 import com.phoneuse.diagnostics.SelfCheckReport
 import com.phoneuse.diagnostics.SelfCheckText
+import com.phoneuse.i18n.tr
 import com.phoneuse.ui.theme.ButtonKind
 import com.phoneuse.ui.theme.IconBtn
 import com.phoneuse.ui.theme.PuButton
@@ -110,6 +112,8 @@ fun SelfCheckScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val ui by SelfCheckSession.state.collectAsState()
     LaunchedEffect(Unit) { SelfCheckSession.load(context) }
+    var sawRunning by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(ui.running) { if (ui.running) sawRunning = true }
 
     fun copy(text: String) {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
@@ -215,6 +219,14 @@ fun SelfCheckScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 PuButton(SelfCheckText.voice, { SelfCheckSession.start(context, voiceOnly = true) }, Modifier.fillMaxWidth(), kind = ButtonKind.OUTLINE)
                 Text(SelfCheckText.voiceSub, fontSize = 12.sp, color = c.textSub)
             }
+            // K99: the end is said too; before, the line above only went away.
+            if (finished(sawRunning, ui)) {
+                Text(
+                    tr("The self-check is over. The report is below.", "자체 점검이 끝났어요. 보고서는 아래에 있어요."),
+                    Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                    fontSize = 14.sp, color = c.text,
+                )
+            }
             ui.note?.let {
                 Text(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp, color = c.text2)
             }
@@ -234,3 +246,6 @@ fun SelfCheckScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** A check seen running on this screen has ended with a report. */
+private fun finished(sawRunning: Boolean, ui: SelfCheckUi): Boolean = sawRunning && !ui.running && ui.report != null

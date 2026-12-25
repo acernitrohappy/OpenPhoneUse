@@ -431,7 +431,7 @@ private fun PhoneTile(s: PhoneSource, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier
-            .height(46.dp)
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(c.surface)
             .border(1.dp, c.line, shape)

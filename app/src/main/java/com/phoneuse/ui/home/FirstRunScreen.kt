@@ -100,6 +100,8 @@ import com.phoneuse.ui.theme.PuButton
 import com.phoneuse.ui.theme.PuIcons
 import com.phoneuse.ui.theme.PuRadio
 import com.phoneuse.ui.theme.pu
+import com.phoneuse.ui.voice.VoiceCaptionText
+import com.phoneuse.ui.voice.announced
 import com.phoneuse.ui.voice.rememberVoiceInput
 import com.phoneuse.voice.VoiceEngines
 import com.phoneuse.voice.VoicePhase
@@ -369,7 +371,8 @@ private fun StatusLine(done: Boolean, what: String) {
             .background(if (done) c.accentSoft else c.sunken)
             .border(1.dp, if (done) c.accentBorder else c.line, shape)
             .padding(horizontal = 14.dp, vertical = 12.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+            // One node with its words: a region without text of its own is not read when the text inside changes.
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -697,8 +700,8 @@ private fun CheckStep(facts: SetupFacts, place: ActionPlace, onHeard: (String) -
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BigMic(voice, size = 112, label = FirstRunText.CHECK_PHRASE)
         Text(
-            if (voice.state.phase == VoicePhase.IDLE) FirstRunText.CHECK_PHRASE else voice.state.partial.ifEmpty { tr("Listening…", "듣고 있어요…") },
-            Modifier.fillMaxWidth(),
+            if (voice.state.phase == VoicePhase.IDLE) FirstRunText.CHECK_PHRASE else VoiceCaptionText.line(voice.state),
+            Modifier.fillMaxWidth().announced(voice.state.phase),
             fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center,
         )
     }

@@ -86,6 +86,7 @@ import com.phoneuse.chat.StepLog
 import com.phoneuse.notify.NotifyText
 import com.phoneuse.ui.cards.ResultCard
 import com.phoneuse.ui.fold.PaneCard
+import com.phoneuse.ui.home.HomeText
 import com.phoneuse.ui.cards.rememberCardActionRunner
 import com.phoneuse.ui.theme.MonoStyle
 import com.phoneuse.ui.theme.PuButton
@@ -106,6 +107,8 @@ fun MessageList(
     modifier: Modifier = Modifier,
     onCardPrompt: (String) -> Unit = {},
     liveSearches: Int = 0,
+    /** K99: the run waits for the user on a card: it is not thinking. */
+    asking: Boolean = false,
     /** Ids of the memories that still exist (null until known); a "기억했어요" line whose memory is gone shows as undone. */
     memoryIds: Set<Long>? = null,
     onForgetMemory: (Long) -> Unit = {},
@@ -126,7 +129,7 @@ fun MessageList(
         verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.Bottom),
     ) {
         if (live) {
-            item(key = "live") { LiveAnswer(streaming, liveSteps, liveSearches) }
+            item(key = "live") { LiveAnswer(streaming, liveSteps, liveSearches, asking) }
         }
         items(messages.asReversed(), key = { it.id }) { m ->
             when (m.role) {
@@ -476,7 +479,8 @@ private fun StepsPanel(steps: List<StepLog>) {
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(PuIcons.Check, null, tint = pu.success, modifier = Modifier.size(16.dp))
+            // K99: not a green tick: the steps of a task that failed or was stopped are listed here too.
+            Icon(PuIcons.Step, null, tint = pu.textSub, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
             Text(
                 if (open) tr("${steps.size} step${if (steps.size == 1) "" else "s"}", "작업 ${steps.size}단계") else tr("${steps.size} step${if (steps.size == 1) "" else "s"} · ${steps.last().text}", "작업 ${steps.size}단계 · ${steps.last().text}"),
@@ -512,12 +516,12 @@ private fun StepLines(steps: List<StepLog>, modifier: Modifier = Modifier) {
 
 /** The in-progress answer: the blue "작업 중" row (once there are steps), streamed text, then "생각 중…". */
 @Composable
-private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int) {
+private fun LiveAnswer(streaming: String, steps: List<StepLog>, searches: Int, asking: Boolean) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (steps.isNotEmpty()) LiveStepsRow(steps)
         if (searches > 0) SearchLine(searches)
         if (streaming.isNotBlank()) MarkdownText(Markdown.withoutOpenLink(streaming), Modifier.fillMaxWidth(), color = pu.text2)
-        ThinkingDots()
+        if (asking) ThinkingDots(HomeText.status(steps, asking = true)) else ThinkingDots()
     }
 }
 

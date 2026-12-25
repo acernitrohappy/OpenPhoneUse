@@ -242,6 +242,8 @@ class AgentRunner(
         }
         // A card left from a previous process can no longer be answered.
         guarded("needs-ok cleanup") { Notifier.cancelNeedsOk(context) }
+        // K99: nor does its task run any more, though its notification went on counting the seconds.
+        guarded("progress cleanup") { Notifier.cancelProgress(context) }
         scope.launch { announceCards() }
         // The screen stays on from a run's first use of the device (engage) to the run's end; chat-only runs
         // never hold it.

@@ -46,7 +46,9 @@ object WidgetActions {
     class StopTask : ActionCallback {
         override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
             if (!verified(context, parameters, STOP)) return
+            if (!AppGraph.runner.running.value) return
             AppGraph.runner.stop()
+            com.phoneuse.app.StopTold.tell(context)
         }
     }
 

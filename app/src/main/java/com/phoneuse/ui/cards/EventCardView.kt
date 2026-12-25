@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -99,7 +100,7 @@ private fun timeRange(start: LocalDateTime?, end: LocalDateTime?, card: EventCar
 private fun FieldRow(key: String, value: String) {
     Column {
         Box(Modifier.fillMaxWidth().height(1.dp).background(pu.lineSoft))
-        Row(Modifier.fillMaxWidth().height(46.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(key, Modifier.weight(1f), fontSize = 14.5.sp, color = pu.textSub)
             Text(value, fontSize = 14.5.sp, color = pu.text)
         }

@@ -32,7 +32,14 @@ class NotifyActionReceiver : BroadcastReceiver() {
         val token = intent.getStringExtra(LaunchToken.EXTRA)
         fun signed(key: String) = LaunchToken.of(context).verify(LaunchToken.notifyAction(action, key), token)
         when (action) {
-            ACTION_STOP -> if (signed("run")) AppGraph.runner.stop()
+            ACTION_STOP -> if (signed("run")) {
+                if (AppGraph.runner.running.value) {
+                    AppGraph.runner.stop()
+                    com.phoneuse.app.StopTold.tell(context)
+                } else {
+                    Notifier.cancelProgress(context) // left over: nothing runs
+                }
+            }
             ACTION_STOP_PATH -> if (signed("path")) {
                 PathDemo.halt(PathDemo.STOPPED_NOTE)
                 Notifier.cancelPathRecording(context)
