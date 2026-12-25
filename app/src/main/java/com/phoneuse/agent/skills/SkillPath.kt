@@ -41,10 +41,11 @@ internal class SkillPath(
     /** K90 (E1): a settings page the skill did not find or open, for the model. */
     private var unopened: String? = null
 
-    suspend fun FlowCollector<AgentEvent>.perform(message: String): AgentEvent.Finished? {
+    /** K102 [ownOnly]: only the owner's saved paths (the request is another messenger's, see OtherMessenger). */
+    suspend fun FlowCollector<AgentEvent>.perform(message: String, ownOnly: Boolean = false): AgentEvent.Finished? {
         // K86: the owner's own paths first: their words, and a path by its own phrase.
         with(paths) { perform(message) }?.let { return it }
-        if (paths.handoff != null) return null
+        if (paths.handoff != null || ownOnly) return null
         // K70: likes in Instagram's feed, 🔥 on stories or on named Direct chats: one card for the series, then the code.
         ReactPhrases.parse(message)?.let { ask -> with(FeedReactPath(executor, evidence, lookWaitMs, pause)) { perform(ask) }?.let { return it } }
         // K86: a close wording of a saved path, where nothing else reads the message.

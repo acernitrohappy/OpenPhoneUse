@@ -302,6 +302,10 @@ internal class QuickPath(
         return text.take(200)
     }
 
+    /** K102: the phone's lock screen came up instead of the app: said so, not «чат не найден». */
+    private fun lockScreen(screen: CompressedScreen?): Boolean = screen != null && screen.packageName == SystemSwitch.SYSTEM_UI &&
+        screen.elements.any { (i, n) -> SystemSwitch.isLockScreen(screen.packageName, screen.fullLabels[i] ?: n.text, n.viewId) }
+
     /** The common endings of a tool that changes the phone: refused while locked, declined, missing permission, an error. */
     private fun ending(output: String, what: String): AgentEvent.Finished? {
         val out = output.trim()
@@ -354,6 +358,7 @@ internal class QuickPath(
         val args = buildJsonObject { put("package", app.packageName); put("name", app.label); put("copy", copy) }
         val r = tool("open_app", args, tr("Open app: ${app.label}", "앱 열기: ${app.label}"))
         ending(r.output, tr("Opening «${app.label}»", "«${app.label}» 열기"))?.let { return it }
+        if (lockScreen(r.screen)) return failed(LOCKED)
         evidence.action(tr("Open app: ${app.label}", "앱 열기: ${app.label}"), !r.output.startsWith("ERROR"))
         evidence.opened(app.label, app.packageName)
         r.screen?.let { evidence.screen = it }
@@ -364,7 +369,7 @@ internal class QuickPath(
         return if (reached) {
             done(goal.summary(), stay = true)
         } else {
-            partial("", tr("Asked the phone to open «${app.label}», but its screen did not appear.", "«${app.label}»을(를) 열라고 했지만 화면이 보이지 않았어요."))
+            partial("", notReached(app.label))
         }
     }
 
@@ -451,7 +456,7 @@ internal class QuickPath(
             val note = if (opened.reached) {
                 tr("I opened «${opened.label}», but I cannot do the rest without the neural network yet.", "«${opened.label}»은(는) 열었지만 나머지는 신경망 없이는 아직 못 해요.")
             } else {
-                tr("Asked the phone to open «${opened.label}», but its screen did not appear.", "«${opened.label}»을(를) 열라고 했지만 화면이 보이지 않았어요.")
+                notReached(opened.label)
             }
             return AgentEvent.Finished("", stayInApp = opened.reached, status = TaskStatus.PARTIAL, note = note)
         }
@@ -667,18 +672,22 @@ internal class QuickPath(
         } catch (e: Exception) {
             return null
         }
-        val whatsApp = apps.firstOrNull { it.packageName == "com.whatsapp" }
+        // K102: the only WhatsApp of the phone may be WhatsApp Business; «в ватсап бизнес …» names it.
+        val business = apps.firstOrNull { it.packageName == AppPick.WHATSAPP_BUSINESS }
+        val inBusiness = business != null && intent.app == "whatsapp" && BUSINESS.containsMatchIn(intent.text)
+        val whatsApp = business?.takeIf { inBusiness } ?: apps.firstOrNull { it.packageName == AppPick.WHATSAPP } ?: business
+        val text = if (inBusiness) intent.text.replaceFirst(BUSINESS, "").replaceFirstChar { it.uppercase() } else intent.text
         val telegram = apps.firstOrNull { MessengerGuard.isTelegram(it.packageName) }
         val chat = intent.app != "sms" && (whatsApp != null || telegram != null)
         val (who, end) = chosen?.let { it to null } ?: person(intent, intent.who, tr("Whom should I write to?", "누구에게 쓸까요?"), anyPhone = chat)
         if (who == null) return end!!
         return when {
-            intent.app == "sms" -> sms(who, intent.text)
+            intent.app == "sms" -> sms(who, text)
             intent.app == "telegram" && telegram == null -> failed(tr("Telegram is not installed on this phone. Nothing was sent.", "이 휴대폰에 텔레그램이 없어요. 아무것도 보내지 않았어요."))
             intent.app == "whatsapp" && whatsApp == null -> failed(tr("WhatsApp is not installed on this phone. Nothing was sent.", "이 휴대폰에 왓츠앱이 없어요. 아무것도 보내지 않았어요."))
-            intent.app != "telegram" && whatsApp != null -> sendTo(MessengerGuard.Task.exact(MessengerGuard.App.WHATSAPP, who.name), intent.text, whatsApp, who)
-            telegram != null -> sendTo(MessengerGuard.Task.exact(MessengerGuard.App.TELEGRAM, who.name), intent.text, telegram, who)
-            else -> sms(who, intent.text)
+            intent.app != "telegram" && whatsApp != null -> sendTo(MessengerGuard.Task.exact(MessengerGuard.App.WHATSAPP, who.name), text, whatsApp, who)
+            telegram != null -> sendTo(MessengerGuard.Task.exact(MessengerGuard.App.TELEGRAM, who.name), text, telegram, who)
+            else -> sms(who, text)
         }
     }
 
@@ -690,6 +699,9 @@ internal class QuickPath(
         executor.smsName = number to name // K96: the card names the person, not the link.
         val r = tool("open_uri", buildJsonObject { put("uri", "smsto:$number?body=$body") }, tr("SMS to $name: «$text»", "${name}에게 SMS: «$text»"))
         ending(r.output, tr("The message", "메시지"))?.let { return it }
+        // K102: the link was taken, but no message app came up: not «открыто».
+        if (lockScreen(r.screen)) return failed(LOCKED)
+        r.screen?.let { it.packageName.orEmpty() }?.takeIf { it.isEmpty() || it == SystemSwitch.SYSTEM_UI || com.phoneuse.agent.skills.PathDemo.homeScreen(it) }?.let { return partial("", notReached(tr("text messages", "문자 메시지"))) }
         return partial("", tr("The message app is open: to $name, «$text». Press send yourself: I may not send SMS.", "메시지 앱을 열었어요: $name, «$text». 보내기는 직접 눌러 주세요. 저는 SMS를 보낼 수 없어요."))
     }
 
@@ -750,7 +762,9 @@ internal class QuickPath(
         ending(out, shown)?.let { return it }
         evidence.action(shown, true)
         val front = r.screen?.packageName
-        return if (r.screen == null || front != null && ("map" in front || "navi" in front)) {
+        return if (front in CHOOSERS) {
+            partial("", tr("The phone asks which app to open the directions with: choose one on the screen.", "어느 앱으로 길을 열지 휴대폰이 묻고 있어요. 화면에서 골라 주세요.")).copy(stayInApp = true)
+        } else if (front != null && MAPS.any { it in front }) {
             done(tr("Opened the directions to «$to». Check the address on the screen.", "«$to»까지 가는 길을 열었어요. 화면에서 주소를 확인해 주세요."), stay = true)
         } else {
             partial("", tr("Asked the phone for directions to «$to», but the map did not appear.", "«$to»까지 길을 요청했지만 지도가 보이지 않았어요."))
@@ -760,8 +774,11 @@ internal class QuickPath(
     private suspend fun FlowCollector<AgentEvent>.clearNotices(): AgentEvent.Finished {
         val r = tool("notifications_recent", JsonObject(emptyMap()), null)
         if (r.card != null) return failed(tr("Lucirion Voice cannot read notifications yet. Allow it on the card below and ask again.", "아직 알림을 읽을 수 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
+        var total = 0
         val keys = try {
-            ((Json.parseToJsonElement(r.output) as? JsonObject)?.get("groups") as? JsonArray).orEmpty().flatMap { g ->
+            val root = Json.parseToJsonElement(r.output) as? JsonObject
+            total = (root?.get("total") as? JsonPrimitive)?.intOrNull ?: 0
+            (root?.get("groups") as? JsonArray).orEmpty().flatMap { g ->
                 ((g as? JsonObject)?.get("items") as? JsonArray).orEmpty().mapNotNull { ((it as? JsonObject)?.get("key") as? JsonPrimitive)?.content }
             }
         } catch (e: Exception) {
@@ -772,6 +789,9 @@ internal class QuickPath(
         val d = tool("dismiss_notifications", buildJsonObject { put("keys", JsonArray(keys.map { JsonPrimitive(it) })) }, what)
         ending(d.output, what)?.let { return it }
         evidence.tool("dismiss_notifications", d.output, true)
+        // K102: the list gives thirty of a kind at most: the rest is still there.
+        val left = total - keys.size
+        if (left > 0) return partial("", tr("Cleared ${keys.size} notifications, $left are left. Say it again to clear them too.", "알림 ${keys.size}개를 지웠고 ${left}개가 남았어요. 다시 말하면 나머지도 지울게요."))
         return done(tr("Cleared the notifications.", "알림을 지웠어요."))
     }
 
@@ -897,6 +917,7 @@ internal class QuickPath(
         fun diag(stage: String, screen: CompressedScreen?) = if (task.app == MessengerGuard.App.TELEGRAM) selfDiag(stage, screen) else ""
         val opened = tool("open_app", buildJsonObject { put("package", app.packageName); put("name", app.label) }, tr("Open app: ${app.label}", "앱 열기: ${app.label}"))
         ending(opened.output, tr("Opening «${app.label}»", "«${app.label}» 열기"))?.let { return it }
+        if (lockScreen(opened.screen)) return failed(LOCKED)
         evidence.action(tr("Open app: ${app.label}", "앱 열기: ${app.label}"), !opened.output.startsWith("ERROR"))
         evidence.opened(app.label, app.packageName)
         var screen = opened.screen ?: return failed(watch.notFoundNote() + diag("открыт $messenger, экран не прочитан", null))
@@ -942,7 +963,8 @@ internal class QuickPath(
             val numbers = who?.phones.orEmpty().map { p -> p.filter(Char::isDigit) }.filter { it.length >= MIN_NUMBER }.flatMap { listOf(it, it.takeLast(NATIONAL)) }.distinct()
             val titles = when {
                 who?.namesake == true -> numbers
-                !task.self -> listOf(task.said)
+                // K102: a messenger's search may stumble over the marks inside a name («Сергей, сантехник»): then its first part.
+                !task.self -> listOf(task.said, task.said.split(NAME_MARKS).first().trim()).filter { it.isNotEmpty() }.distinct()
                 else -> (if (Lang.current == AppLanguage.RUSSIAN) MessengerGuard.SELF_TITLES else MessengerGuard.SELF_TITLES.sortedBy { it != "Saved Messages" }).take(2)
             }
             // By the number only when the name fits several chats.
@@ -1014,7 +1036,19 @@ internal class QuickPath(
         OwnText.typed(chat.packageName, title, text)
         val typed = tool("type_text", buildJsonObject { put("index", field); put("text", text) }, tr("Type: $text", "입력: $text"), screen)
         ending(typed.output, tr("Typing the message", "메시지 입력"))?.let { return it }
-        screen = typed.screen ?: return failed(tr("Typed the text, but could not read the chat after it. Nothing was sent.", "입력했지만 채팅을 읽지 못했어요. 아무것도 보내지 않았어요."))
+        screen = typed.screen ?: run {
+            takeBack(task, title, text)
+            return failed(tr("Typed the text, but could not read the chat after it. Nothing was sent.", "입력했지만 채팅을 읽지 못했어요. 아무것도 보내지 않았어요."))
+        }
+        // K102: a call, a notification or another chat came up meanwhile: its send button is not this message's.
+        if (!MessengerGuard.chatOpen(task, screen) || ScreenSend.titleKey(ChatHead.of(screen).title) != ScreenSend.titleKey(title)) {
+            takeBack(task, title, text)
+            return failed(MessengerGuard.otherChat(task, screen) ?: tr("Something else came up on the screen before the message was sent. Nothing was sent.", "메시지를 보내기 전에 다른 화면이 나타났어요. 아무것도 보내지 않았어요."))
+        }
+        if (MessengerGuard.draft(screen)?.let { MessengerGuard.norm(it) == MessengerGuard.norm(text) } != true) {
+            takeBack(task, title, text)
+            return failed(tr("The message field in «$shown» does not hold your text. Nothing was sent.", "«$shown» 입력창에 말씀하신 글이 들어가지 않았어요. 아무것도 보내지 않았어요."))
+        }
         val send = MessengerGuard.sendButton(screen)
         if (send == null) {
             takeBack(task, title, text)
@@ -1041,6 +1075,8 @@ internal class QuickPath(
         }
         return if (went(task, text, before, after)) {
             OwnText.clear()
+            // K102: it stands in the chat, but the messenger itself says that it did not go, or there is no internet.
+            notGone(text, before, after!!)?.let { return partial("", it) }
             done(tr("Sent «$text» to «$shown» in $messenger.", "$messenger «$shown»에 «$text»을(를) 보냈어요."), stay = true)
         } else {
             partial("", tr("Pressed send in «$shown», but could not see the message in the chat. Please look in $messenger.", "«$shown»에서 보내기를 눌렀지만 채팅에서 메시지를 보지 못했어요. ${messenger}에서 확인해 주세요."))
@@ -1057,10 +1093,26 @@ internal class QuickPath(
         return ScreenSend.shown(text, after) > ScreenSend.shown(text, before) || ScreenSend.last(text, after) && !ScreenSend.last(text, before)
     }
 
+    /** K102: why the message in the chat has not left the phone, or null. An older message's own mark is not this one's. */
+    private suspend fun FlowCollector<AgentEvent>.notGone(text: String, before: CompressedScreen, after: CompressedScreen): String? {
+        // The user's own words may tell of something «не отправлено» too.
+        fun errors(s: CompressedScreen) = s.elements.entries.count { (i, n) ->
+            !n.editable && listOfNotNull(s.fullLabels[i], n.contentDescription).any { ResultCheck.errorOnScreen(it.replace(text, " ", ignoreCase = true)) != null }
+        }
+        if (errors(after) > errors(before)) return tr("The messenger shows that the message was not sent. Look in the chat.", "메신저에 메시지를 보내지 못했다고 나와요. 채팅을 확인해 주세요.")
+        if (!has("device_status")) return null
+        val network = try {
+            ((Json.parseToJsonElement(tool("device_status", JsonObject(emptyMap()), null).output) as? JsonObject)?.get("network") as? JsonPrimitive)?.content
+        } catch (e: kotlinx.serialization.SerializationException) {
+            null
+        }
+        return if (network == "none") tr("There is no internet: the message waits in the chat and will go when the internet is back.", "인터넷이 없어요. 메시지는 채팅에서 기다리다가 인터넷이 연결되면 보내져요.") else null
+    }
+
     /** K96: not sent: the text typed here is taken out of the field, if it is still that very text in that very chat. */
     private suspend fun FlowCollector<AgentEvent>.takeBack(task: MessengerGuard.Task, title: String?, text: String) {
         val screen = tool("get_screen", JsonObject(emptyMap()), null).screen ?: return
-        if (!MessengerGuard.chatOpen(task, screen) || ChatHead.of(screen).title != title) return
+        if (!MessengerGuard.chatOpen(task, screen) || ScreenSend.titleKey(ChatHead.of(screen).title) != ScreenSend.titleKey(title)) return
         val field = MessengerGuard.composer(screen) ?: return
         if (screen.elements[field]?.text?.trim() != text.trim()) return
         val r = tool("type_text", buildJsonObject { put("index", field); put("text", "") }, null, screen)
@@ -1203,12 +1255,23 @@ internal class QuickPath(
         /** The line on a reply the code gave without the model (next to K42's 📱 / 💻 / ☁️). */
         val BADGE: String get() = "⚡ " + tr("Without the neural network · on the phone", "신경망 없이 · 휴대폰에서")
 
+        /** K102: an app asked to open whose screen never came up. */
+        internal fun notReached(label: String): String = tr("Asked the phone to open «$label», but its screen did not appear.", "«$label»을(를) 열라고 했지만 화면이 보이지 않았어요.")
+
         private val LOCKED: String get() = tr("The phone is locked: unlock it for this.", "휴대폰이 잠겨 있어요: 이 일은 잠금을 풀고 해 주세요.")
 
         /** K50: «отправь себе в телеграм» with no text: the question, and nothing is opened or sent. */
         internal val ASK_SELF_TEXT: String get() = tr("What should I send to your «Saved Messages»?", "«저장된 메시지»에 무엇을 보낼까요?")
 
         private const val MAX_OPTIONS = 4
+        private val NAME_MARKS = Regex("[^\\p{L}\\p{N} '-]")
+
+        /** K102: apps that take the directions, by their package; and the phone's own «open with». */
+        private val MAPS = listOf("map", "navi", "dublgis", "waze", "sygic", "osmand")
+        private val CHOOSERS = setOf("android", "com.android.intentresolver")
+
+        /** K102: «в ватсап бизнес …»: the parser leaves the word at the head of the text. */
+        private val BUSINESS = Regex("^(?:бизнес|business)\\s+(?=\\S)", RegexOption.IGNORE_CASE)
 
         /** K93: how many last calls are said. */
         private const val CALLS_SAID = 5

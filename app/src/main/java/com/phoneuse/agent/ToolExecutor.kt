@@ -507,6 +507,8 @@ class ToolExecutor(
                 val seen = need(screenOrNull)
                 var now = liveScreen(live, tool)
                 var t = liveTarget(args, seen, now)
+                // K102: every chat has the same send button in the same place: in another chat it is another message's.
+                if (args.int("index") != null && RiskGuard.isMessengerPackage(now.packageName) && sendsMessage(now, t.index, null) && !sameChat(seen, now)) throw StaleTarget(now)
                 // A point, or an element with no label, is also judged by what is around it.
                 refuseAnswering(tool, t.index, t.x to t.y, now)
                 val judgeAround = args.int("index") == null || t.index?.let { now.fullLabels[it] }.isNullOrBlank()
@@ -533,6 +535,8 @@ class ToolExecutor(
                 var now = liveScreen(live, tool)
                 var index = liveIndex(asked, seen, now)
                 var node = element(index, now)
+                // K102: the message field of another chat, opened meanwhile, looks the same: the text and its draft are not its.
+                if (RiskGuard.isMessengerPackage(now.packageName) && MessengerGuard.messageField(now, index, node) && !sameChat(seen, now)) throw StaleTarget(now)
                 // K89 (S4): before any card, so the value is never shown or read out.
                 if (node.password || isPasswordField(node)) secretToUser("password field")
                 if (isSensitiveField(node) || SecretField.names(node, now)) secretToUser("card, code or ID number field")

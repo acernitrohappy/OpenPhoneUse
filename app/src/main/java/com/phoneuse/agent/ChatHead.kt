@@ -12,7 +12,7 @@ internal class ChatHead(val title: String?, val about: List<String>) {
 
     val kind: Kind = when {
         about.any(::channel) -> Kind.CHANNEL
-        about.any(::group) -> Kind.GROUP
+        about.any(::group) || about.any { onePerson(it, title) } -> Kind.GROUP
         else -> Kind.PERSON
     }
 
@@ -77,6 +77,19 @@ internal class ChatHead(val title: String?, val about: List<String>) {
             if (parts.any { it in ME }) return true
             if (parts.isEmpty() || ScreenSend.status(parts[0])) return false
             return parts.count { p -> !ScreenSend.status(p) && !HINT.containsMatchIn(p) && (p[0].isLetter() || p[0] == '+' || p[0] == '~') } >= 2
+        }
+
+        /**
+         * K102: «Оля» alone under the title «Мама»: a group with one more person in it. Under a person's name stands a status
+         * or a hint, never somebody else's name; under an unsaved number («+7 900 …») the name they gave themselves.
+         */
+        fun onePerson(line: String, title: String?): Boolean {
+            val t = line.trim()
+            if (title == null || title.none(Char::isLetter) || norm(t) == norm(title) || ScreenSend.status(t) || HINT.containsMatchIn(norm(t))) return false
+            if (Regex("~\\s?\\S.*|\\+\\d[\\d ()-]{6,}").matches(t)) return true
+            val words = t.split(' ')
+            val names = com.phoneuse.agent.skills.KinNames
+            return words.size <= 3 && words.all { w -> Regex("\\p{Lu}[\\p{L}-]*\\.?").matches(w) } && (words.size > 1 || names.person(t))
         }
 
         /** «Нажмите, чтобы посмотреть данные контакта». */

@@ -65,6 +65,8 @@ object MessengerGuard {
             if (label.isNullOrBlank()) return false
             val whole = norm(label)
             val first = norm(label.split(PARTS, limit = 2).first())
+            // K102: a contact's own name may hold a comma or a full stop («Сергей, сантехник»): the label up to any of them.
+            if (exact && PARTS.findAll(label).any { p -> norm(label.substring(0, p.range.first)).let { it.isNotEmpty() && it in names } }) return true
             return names.any { n ->
                 whole == n || first == n || (!self && !exact && n.length >= 3 && first.startsWith("$n "))
             }
@@ -374,7 +376,9 @@ object MessengerGuard {
     }
 
     private val USERNAME = Regex("@[A-Za-z0-9_]{3,}")
-    private val FOREIGN_WORDS = setOf("бот", "bot", "канал", "channel", "группа", "group", "чат бот", "публичный канал", "public channel")
+    private val FOREIGN_WORDS = setOf("бот", "bot", "канал", "channel", "группа", "group", "чат бот", "публичный канал", "public channel",
+        // K102: a contact who is not in WhatsApp: a tap there writes them an SMS invitation.
+        "пригласить", "пригласить в whatsapp", "invite", "invite to whatsapp")
     private val MEMBERS = Regex("^[\\d\\s]*[kкмm]?\\s*(?:подписчик|subscriber|участник|member|абонент)\\p{L}*$")
 
     /**
