@@ -29,17 +29,15 @@ class AndroidExtras private constructor(private val context: Context) : ExtraDev
         context.getSystemService(AudioManager::class.java)?.activePlaybackConfigurations.orEmpty().any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
 
     override fun dismissAlarm(at: ZonedDateTime?): Boolean {
-        val intent = Intent(AlarmClock.ACTION_DISMISS_ALARM)
-        if (at == null) {
-            // The one that rings.
-            intent.putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_NEXT)
-        } else {
-            intent.putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_TIME)
+        // K104: only by its time. «The next or the ringing one» would take tomorrow's alarm when a timer rings.
+        if (at == null) return false
+        return open(
+            Intent(AlarmClock.ACTION_DISMISS_ALARM)
+                .putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_TIME)
                 .putExtra(AlarmClock.EXTRA_HOUR, at.hour % 12)
                 .putExtra(AlarmClock.EXTRA_MINUTES, at.minute)
-                .putExtra(AlarmClock.EXTRA_IS_PM, at.hour >= 12)
-        }
-        return open(intent)
+                .putExtra(AlarmClock.EXTRA_IS_PM, at.hour >= 12),
+        )
     }
 
     override fun reminders(): List<Reminder> = RoutineSystem.get(context).reminders()

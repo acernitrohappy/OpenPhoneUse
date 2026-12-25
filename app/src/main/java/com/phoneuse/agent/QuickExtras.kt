@@ -20,7 +20,19 @@ sealed interface QuickExtra {
     data class SpeechRate(val step: Int) : QuickExtra
 
     /** «Отмени будильник», «отключи будильник на семь» ([at], minutes of the day). */
-    data class CancelAlarm(val at: Int? = null, val bare: Boolean = false) : QuickExtra
+    data class CancelAlarm(
+        val at: Int? = null,
+        /** «на семь»: the morning's or the evening's. */
+        val bare: Boolean = false,
+        /** K104: days from today, when the day was named. */
+        val day: Int? = null,
+        /** K104: «утренний», «вечером»: the hours it may ring at. */
+        val hours: IntRange? = null,
+        /** K104: «который звонит». */
+        val rings: Boolean = false,
+        /** K104: the alarm (epoch minute) the user's «да» was given for. */
+        val sure: Long? = null,
+    ) : QuickExtra
 
     /** «Запиши заметку купить молоко»; an empty [text]: asked what to write. */
     data class Note(val text: String) : QuickExtra
@@ -51,7 +63,7 @@ interface ExtraDevice {
     /** Whether an alarm is heard now. */
     fun alarmRings(): Boolean
 
-    /** Asks the clock app to call off the alarm at [at], or the one that rings (null); false: no app took it. */
+    /** Asks the clock app to call off the alarm at [at]; false: no app took it (always for null: K104, see [QuickExtras]). */
     fun dismissAlarm(at: ZonedDateTime?): Boolean
 
     /** Opens a new note with [text] in a notes app; the app's name, or null when the phone has none for it. */
@@ -159,19 +171,28 @@ internal object ExtraWords {
 
     private val OFF = setOf("отмени", "отмените", "отменить", "выключи", "выключите", "выключить", "отключи", "отключите", "отключить", "убери", "уберите", "убрать", "удали", "удалить", "сними", "снять", "сбрось", "останови", "заглуши")
     private val ALARM = Regex("^будил(?:ьн|н)(?:ик|ика|ек|ичек)$")
-    private val NEAR = setOf("мой", "этот", "мне", "мне", "ближайший", "следующий", "завтрашний", "утренний", "вечерний", "ежедневный", "который", "у", "меня", "стоит", "звонит", "звенит", "поставленный")
+    private val NEAR = setOf("мой", "этот", "мне", "мне", "ближайший", "следующий", "сегодняшний", "завтрашний", "утренний", "вечерний", "ежедневный", "который", "у", "меня", "стоит", "звонит", "звенит", "поставленный")
+
+    private val SURE_ALARM = Regex("^отмени будильник №(\\d+)$")
+    private val MORNING = setOf("утренний", "утром", "утра")
+    private val EVENING = setOf("вечерний", "вечером", "вечера")
 
     /** «Все будильники» and other words are left to the clock app's own screen, as before. */
     fun cancel(t: String): QuickExtra? {
+        SURE_ALARM.matchEntire(t)?.let { m -> return QuickExtra.CancelAlarm(sure = m.groupValues[1].toLongOrNull() ?: return null) }
         val w = words(t)
         if (w.size > 10 || w.count { it in OFF } != 1 || w.count(ALARM::matches) != 1) return null
         val rest = w.filter { it !in OFF && !ALARM.matches(it) && it !in NEAR }
-        if (rest.isEmpty()) return QuickExtra.CancelAlarm()
         if (!rest.all(QuickParser::timely)) return null
-        if (rest.all { it == "завтра" || it == "на" || it == "утром" }) return QuickExtra.CancelAlarm()
-        val said = rest.joinToString(" ")
+        // K104: every word that says which alarm it is counts: «завтрашний» is not the one that rings tonight.
+        val days = listOfNotNull(0.takeIf { "сегодня" in w || "сегодняшний" in w }, 1.takeIf { "завтра" in w || "завтрашний" in w }, 2.takeIf { "послезавтра" in w })
+        if (days.size > 1 || w.any(MORNING::contains) && w.any(EVENING::contains)) return null
+        val part = when { w.any(MORNING::contains) -> 4..11; w.any(EVENING::contains) -> 16..23; else -> null }
+        val ask = QuickExtra.CancelAlarm(day = days.firstOrNull(), hours = part, rings = "звонит" in w || "звенит" in w)
+        val said = rest.filter { it !in setOf("сегодня", "завтра", "послезавтра") }.joinToString(" ")
+        if (said.split(' ').all { it.isEmpty() || it == "на" || it == "в" || it in MORNING || it in EVENING }) return ask
         val a = QuickParser.clock(QuickParser.numbers(said))?.takeIf { it.inSeconds == null } ?: return null
-        return QuickExtra.CancelAlarm(a.hour * 60 + a.minute, bare = a.hour in 1..11 && !QuickParser.dayPart(said))
+        return ask.copy(at = a.hour * 60 + a.minute, bare = a.hour in 1..11 && !QuickParser.dayPart(said))
     }
 
     // ---- a note --------------------------------------------------------------------------------------------------------------
@@ -241,6 +262,14 @@ internal object RepeatDays {
     private val WEEKENDS = Regex("$B(?:по\\s+выходным(?:\\s+дням)?|(?:в|на|каждые)\\s+выходные)$E")
     private val NAMED = Regex("$B(?:по\\s+|(?:в\\s+)?кажд(?:ый|ую|ое)\\s+)$DAY(?:\\s*(?:,|и|,\\s*и)\\s*(?:по\\s+|кажд(?:ый|ую|ое)\\s+)?$DAY)*$E")
 
+    private const val OF = "(?:понедельника|вторника|среды|четверга|пятницы|субботы|воскресенья)"
+
+    /** K104: «каждый день кроме воскресенья»; the days left out. */
+    private val EXCEPT = Regex("$B(?:кроме|исключая|но\\s+не\\s+в|только\\s+не\\s+в)\\s+(выходных|(?:$OF|$DAY)(?:\\s*(?:,|и|,\\s*и)\\s*(?:$OF|$DAY))*)$E")
+    private val EXCEPT_ANY = Regex("$B(?:кроме|исключая|не|без\\s+выходных)$E")
+
+    private fun named(text: String) = (listOf("понедельник", "вторник", "сред", "четверг", "пятниц", "суббот", "воскресень")).withIndex().filter { (_, s) -> s in text }.map { ALL[it.index] }
+
     private val ONCE = Regex("$B(?:в|во|на)\\s+$DAY(?:\\s*(?:,|и|,\\s*и)\\s*(?:(?:в|во|на)\\s+)?$DAY)*$E")
 
     /** K103: «на субботу и воскресенье»: days named once, as [take]. */
@@ -256,8 +285,21 @@ internal object RepeatDays {
         else -> "по " + days.joinToString(" и ") { listOf("понедельникам", "вторникам", "средам", "четвергам", "пятницам", "субботам", "воскресеньям")[it.value - 1] }
     }
 
+    /** K104: whether [t] leaves some days out in words [take] did not read. */
+    fun excepts(t: String): Boolean = EXCEPT_ANY.containsMatchIn(t)
+
     /** [t] without the days, and the days in order; null when it names none. */
     fun take(t: String): Pair<String, List<DayOfWeek>>? {
+        EXCEPT.find(t)?.let { m ->
+            val rest = t.removeRange(m.range).replace(Regex("\\s+"), " ").trim(' ', ',')
+            val out = if (m.groupValues[1] == "выходных") WEEKEND else named(m.groupValues[1])
+            // «кроме воскресенья» with no other days said is every other day too.
+            val (left, days) = take(rest) ?: (rest to ALL)
+            return (left to days - out.toSet()).takeIf { out.isNotEmpty() && it.second.isNotEmpty() }
+        }
+        val every = Regex("$B(?:только\\s+)(?=(?:по|в|на|кажд))").replace(t, "")
+        if (every != t) return take(every)
+        if (DAILY.containsMatchIn(t) && Regex("${B}без\\s+выходных$E").containsMatchIn(t)) return take(Regex("${B}без\\s+выходных$E").replace(t, " "))
         fun cut(re: Regex, with: String = " ") = re.replace(t, with).replace(Regex("\\s+"), " ").trim(' ', ',')
         return when {
             WEEKDAYS.containsMatchIn(t) -> cut(Regex("(?:${DAILY.pattern}\\s*,?\\s*)?${WEEKDAYS.pattern}")) to WORKING
@@ -410,24 +452,36 @@ internal object QuickExtras {
         }
     }
 
+    /**
+     * K104: only the one alarm known to be meant is called off. Android tells an app the nearest alarm and no other, so every word of
+     * [ask] has to fit that one; its time is said and a «да» asked for, unless the user named both the time and the day. Anything
+     * else is the clock app's own screen (null). An alarm that rings now is never stopped from here: the only request there is for
+     * it («the next or the ringing one») would call off tomorrow's alarm when it is a timer that rings.
+     */
     private suspend fun cancel(ask: QuickExtra.CancelAlarm, wait: suspend (Long) -> Unit): AgentEvent.Finished? {
         val d = device ?: return null
-        if (ask.at == null && d.alarmRings()) {
-            if (!d.dismissAlarm(null)) return null
-            repeat(LOOKS) {
-                wait(LOOK_MS)
-                if (!d.alarmRings()) return done(tr("The alarm is off.", "알람을 껐어요."))
-            }
-            return null
-        }
+        val named = ask.at != null || ask.day != null || ask.hours != null || ask.sure != null
+        if (ask.rings || !named && d.alarmRings()) return null
         val next = d.nextAlarm() ?: return done(tr("No alarm is set: there is nothing to cancel.", "맞춰진 알람이 없어서 취소할 것이 없어요."))
-        val time = clock(next.at)
-        if (ask.at != null) {
-            val set = next.at.hour * 60 + next.at.minute
-            if (set != ask.at && !(ask.bare && set == ask.at + HALF_DAY)) return null
-        }
         // Another app's alarm: the clock app would call off one of its own instead.
-        if (!next.fromClock || !d.dismissAlarm(next.at)) return null
+        if (!next.fromClock) return null
+        val minute = next.at.toEpochSecond() / 60
+        val inDays = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(next.at.zone), next.at.toLocalDate()).toInt()
+        val set = next.at.hour * 60 + next.at.minute
+        if (ask.sure != null && ask.sure != minute) return null
+        if (ask.at != null && set != ask.at && !(ask.bare && set == ask.at + HALF_DAY)) return null
+        if (ask.day != null && ask.day != inDays || ask.hours != null && next.at.hour !in ask.hours) return null
+        val time = clock(next.at)
+        if (ask.sure == null && (ask.at == null || ask.bare || ask.day == null)) {
+            FuzzyAsk.askPhrase("отмени будильник №$minute")
+            val which = when (inDays) {
+                0 -> tr("today at $time", "오늘 $time")
+                1 -> tr("tomorrow at $time", "내일 $time")
+                else -> "${next.at.dayOfMonth}.%02d %s".format(next.at.monthValue, time)
+            }
+            return done(tr("Call off the nearest alarm, $which? Yes or no.", "가장 가까운 알람($which)을 취소할까요? 예 또는 아니요."))
+        }
+        if (!d.dismissAlarm(next.at)) return null
         repeat(LOOKS) {
             wait(LOOK_MS)
             val now = d.nextAlarm()

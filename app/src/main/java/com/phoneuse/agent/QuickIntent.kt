@@ -648,6 +648,8 @@ internal object QuickParser {
                 when {
                     j == i -> { if (part === after || doing) text += part[i]; i++ }
                     known.split(' ').all { it in HANGING || DAY.matches(it) } -> { days += run; i = j }
+                    // K104: «болт десять мм»: a number by itself, without «в», is no time.
+                    re("^\\d{1,2}$").matches(known) -> { text += part.subList(i, j); i = j }
                     known.any(Char::isDigit) || re("через|час|минут|полдень|полночь|$ORD|пол").containsMatchIn(known) -> { times += run; i = j }
                     else -> { text += part.subList(i, j); i = j }
                 }
@@ -663,7 +665,7 @@ internal object QuickParser {
         return Reminder(times, days, left, order)
     }
 
-    private val SEEKING = Regex("^(?:(?:(?:это\\s+)?как\\s+(?:его|ее|её|их)|это\\s+(?:самое|ну)|ну|вот|э+м*|м{2,}|короче|значит)[\\s,]+)+(?=\\S)", RegexOption.IGNORE_CASE)
+    private val SEEKING = Regex("^(?:(?:(?:это\\s+)?как\\s+(?:его|ее|её|их)|это\\s+(?:самое|ну)|ну|вот|э+|э{2,}м*|эм{2,}|короче|значит)[\\s,]+)+(?=\\S)", RegexOption.IGNORE_CASE)
 
     private fun dayOfWeek(w: String): java.time.DayOfWeek = java.time.DayOfWeek.of(
         1 + listOf("пон", "вто", "сре", "чет", "пят", "суб", "вос").indexOf(w.take(3)),
@@ -772,7 +774,10 @@ internal object QuickParser {
     fun alarm(t: String): QuickIntent? {
         if (!ALARM_WORD.containsMatchIn(t) || NOT_ALARM.containsMatchIn(t) || !ClockWords.asked(t)) return null
         // K100: «по рабочим дням» left unsaid would be one alarm instead of five: [repeating] reads it.
-        if (RepeatDays.take(t) != null) return null
+        if (RepeatDays.take(t) != null || RepeatDays.excepts(t)) return null
+        // K104: «завтра на семь сегодня»: which day; «маме на семь поставь будильник позвони»: another order in it.
+        if (re("${B}сегодня$E").containsMatchIn(t) && re("${B}завтра$E").containsMatchIn(t)) return null
+        if (t.split(' ').any { it in com.phoneuse.agent.intent.Utterance.ORDER && it !in CLOCK_ORDERS }) return null
         val n = numbers(t)
         // «будильник 7 15», «будильник семь утра»: the time right after the word.
         return clock(n) ?: re("^((?:.*\\s)?(?:$ALARM_NOUN))\\s+(?=\\d)").find(n)?.let { m -> clock(m.groupValues[1] + " на " + n.substring(m.range.last + 1)) }
@@ -784,6 +789,9 @@ internal object QuickParser {
      */
     fun repeating(t: String): QuickIntent? {
         val (rest, days) = RepeatDays.take(t) ?: return null
+        // K104: a word left over («пока я в отпуске», «через один») may change the days: not read.
+        if (!rest.split(' ').all { it.isEmpty() || it == "," || timely(it) || ALARM_WORD.matches(it) || it in CLOCK_ORDERS || it in setOf("меня", "нас", "мне", "нам", "пожалуйста", "новый", "и") }) return null
+        if (re("${B}утр(?:а|ом)$E").containsMatchIn(rest) && re("${B}вечер(?:а|ом)$E").containsMatchIn(rest)) return null
         val a = alarm(strip(rest)) as? QuickIntent.Alarm ?: return null
         return if (a.inSeconds != null || a.tomorrow) null else a.copy(days = days)
     }
@@ -795,6 +803,7 @@ internal object QuickParser {
         return if (a.inSeconds != null) null else QuickIntent.Maybe("поставь будильник на %d:%02d %s".format(a.hour, a.minute, RepeatDays.words(days)))
     }
 
+    private val CLOCK_ORDERS = setOf("поставь", "поставьте", "ставь", "ставьте", "поставить", "заведи", "заведите", "заводи", "заводите", "завести", "установи", "установите", "установить", "запусти", "назначь", "вруби", "разбудить", "сделайте", "создайте", "добавьте", "включи", "включите", "сделай", "создай", "добавь", "разбуди", "разбудите", "буди", "будите", "подними", "засеки", "напомни", "пусть")
     private const val ALARM_NOUN = "будильник|разбуди|разбуди\\s+меня"
 
     /**
@@ -1227,7 +1236,7 @@ internal object QuickParser {
     private val NEAR_WORDS = Regex("[а-яa-z-]+|\\d+|[,:.;!?]")
     private val SERVICE = re("^(?:(?:(?:(?:в|во|по|через|на)\\s+)?(?:$WA_WORD|$TG_WORD|$SMS_WORD)|сообщение|сообщеньку|весточку|текст)\\s*)+(?:,\\s*)?(?:что$E|чтобы$E|:)")
     private val APP_AFTER = re("^(?:в|во|по|через|на)\\s+(?:$WA_WORD|$TG_WORD)$E(?!\\s*$)")
-    private val APP_NEWS = re("^(?:в|во)\\s+(?:ватсапе|вацапе|вотсапе|телеграме|телеграмме|телеге)\\s+(?:не|нет|ничего|никого|никто|нельзя|(?:меня|тебя|нас|вас)\\s+(?:нет|не)|новост[а-я]*|нов[а-я]*|пусто|тихо)$E")
+    private val APP_NEWS = re("^(?:в|во)\\s+(?:ватсапе|вацапе|вотсапе|телеграме|телеграмме|телеге)\\s+(?:не|нет|ничего|никого|никто|нельзя|(?:меня|тебя|нас|вас)\\s+(?:нет|не)|новост[а-я]*|нов[а-я]*|пусто|тихо)$E|^(?:в|во)\\s+[а-я]+\\s+(?:зайди|зайдите|заходи|загляни|зайти)$E")
     private val SMS_AFTER = re("^(?:(?:в|по)\\s+)?(?:$SMS_WORD)$E")
     private val OBJECT_VERB = re("^(?:отправ[а-я]*|скинь(?:те)?|кинь(?:те)?|пошли(?:те)?|передай(?:те)?)$")
     private val GREETING = re("^(?:всем\\s+)?(?:привет(?:ик)?|здравствуй(?:те)?|спасибо(?:\\s+большое)?|пока|да|нет|ок|окей|хорошо|ладно|поздравляю|целую|обнимаю|люблю|с\\s+(?:днем\\s+рождения|новым\\s+годом|праздником)|добр[а-я]+\\s+(?:утро|день|вечер|ночи)|спокойной\\s+ночи)(?:\\s+(?:тебе|вам|мам|пап|всем))?$")
