@@ -2556,11 +2556,12 @@ internal object LangRuData {
         l.add(arrayOf("The ChatGPT plan sign-in isn't set up right ({0}). Please sign in again", "Вход по тарифу ChatGPT настроен неверно ({0}). Войдите снова", ""))
         l.add(arrayOf("The alarm at {0} is called off. If it repeats, only this time is.", "Будильник на {0} отменён. Если он повторяется, отменён только ближайший раз.", ""))
         l.add(arrayOf("The archive is checked, unpacked on the phone ({0}) and then deleted.", "Архив проверяется, распаковывается на телефоне ({0}) и затем удаляется.", ""))
+        l.add(arrayOf("The battery is at {0}%.", "По данным телефона заряд {0}%.", ""))
         l.add(arrayOf("The call: {0}.", "Звонок: {0}.", ""))
-        l.add(arrayOf("The chat that opened is «{0}», not «{1}». Nothing was sent.", "Открылся чат «{0}», а не «{1}». Ничего не отправлено.", ""))
     }
 
     private fun templates3(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("The chat that opened is «{0}», not «{1}». Nothing was sent.", "Открылся чат «{0}», а не «{1}». Ничего не отправлено.", ""))
         l.add(arrayOf("The chat «{0}» did not open", "Чат «{0}» не открылся", ""))
         l.add(arrayOf("The contact «{0}» has no phone number.", "У контакта «{0}» нет номера телефона.", ""))
         l.add(arrayOf("The dialer is open with {0}. Press the green call button yourself: Android does not let an app call an emergency number.", "Открыт набор номера {0}. Нажмите зелёную кнопку вызова сами: на экстренный номер телефон не даёт звонить приложениям.", ""))
@@ -2680,10 +2681,10 @@ internal object LangRuData {
         l.add(arrayOf("and {0} more", "и ещё {0}", ""))
         l.add(arrayOf("conditions.cooldown_min must be 0–{0}", "conditions.cooldown_min должен быть от 0 до {0}", ""))
         l.add(arrayOf("connections since the app started: {0}", "подключений с запуска приложения: {0}", ""))
-        l.add(arrayOf("elements: {0}, global search section: {1}, same name but someone else's: {2}", "элементов: {0}, раздел «Глобальный поиск»: {1}, чужих с тем же названием: {2}", ""))
     }
 
     private fun templates4(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("elements: {0}, global search section: {1}, same name but someone else's: {2}", "элементов: {0}, раздел «Глобальный поиск»: {1}, чужих с тем же названием: {2}", ""))
         l.add(arrayOf("end must be an ISO date and time ({0})", "end должен быть датой и временем в формате ISO ({0})", ""))
         l.add(arrayOf("field «{0}»", "поле «{0}»", ""))
         l.add(arrayOf("fuzzy ({0}): «{1}»", "нечётко ({0}): «{1}»", ""))
@@ -2711,6 +2712,7 @@ internal object LangRuData {
         l.add(arrayOf("the alarm was set for {0}, and the request gives", "будильник поставлен на {0}, а в просьбе указано", ""))
         l.add(arrayOf("the app «{0}» is not on this phone", "приложения «{0}» нет на этом телефоне", ""))
         l.add(arrayOf("the page that came up is not «{0}»", "открылся не «{0}»", ""))
+        l.add(arrayOf("the phone does not give the number {0}%.", "телефон не называл число {0}%.", ""))
         l.add(arrayOf("the screen after it is not the expected one ({0})", "после него экран не тот, что ожидался ({0})", ""))
         l.add(arrayOf("the timer was set for {0} s, and the request gives", "таймер поставлен на {0} с, а в просьбе указано", ""))
         l.add(arrayOf("the tool {0} reported an error.", "инструмент {0} сообщил об ошибке.", ""))
@@ -2802,11 +2804,11 @@ internal object LangRuData {
         l.add(arrayOf("{0} tools", "Инструментов: {0}", ""))
         l.add(arrayOf("{0} touches in a row changed nothing on the screen", "{0} нажатия подряд ничего не изменили на экране", ""))
         l.add(arrayOf("{0} vs last month", "{0} к прошлому месяцу", ""))
-        l.add(arrayOf("{0} {1} · usually {2}", "{0} {1} · обычно {2}", ""))
-        l.add(arrayOf("{0} · message from {1}", "{0} · сообщение от {1}", ""))
     }
 
     private fun templates5(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("{0} {1} · usually {2}", "{0} {1} · обычно {2}", ""))
+        l.add(arrayOf("{0} · message from {1}", "{0} · сообщение от {1}", ""))
         l.add(arrayOf("{0} — help me pick a gift", "{0} — помоги выбрать подарок", ""))
         l.add(arrayOf("{0} — it's due today. Help me", "{0} — срок сегодня. Помоги", ""))
         l.add(arrayOf("{0} — it's today. Draft a greeting message", "{0} — это сегодня. Составь поздравление", ""))

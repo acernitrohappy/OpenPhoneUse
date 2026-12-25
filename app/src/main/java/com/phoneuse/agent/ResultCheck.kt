@@ -161,6 +161,7 @@ object ResultCheck {
             // After tools, the claim's names, numbers and times must be in what they answered (K22 level B: a memory
             // saved, reported as "the contact is saved").
             val said = ev.outputs.joinToString("\n")
+            otherPercent(summary, said)?.let { return Precheck(Verdict(TaskStatus.PARTIAL, notConfirmed(it, ev))) }
             return decide(claimParts(summary).filterNot { found(it, said) }, ev)
         }
         if (!ev.lastActionOk) {
@@ -232,6 +233,19 @@ object ResultCheck {
             return Precheck(Verdict(TaskStatus.PARTIAL, notConfirmed(why, ev)))
         }
         return Precheck(null, missing)
+    }
+
+    private val PERCENT = Regex("""(?<![\d.,])(\d{1,3})\s*(?:%|процент|percent)""", RegexOption.IGNORE_CASE)
+    private val BATTERY_READ = Regex(""""battery":\{"percent":(\d{1,3})""")
+
+    /**
+     * K107 (from the phone 25.12): the model read 69% from device_status and told «9%». A percentage in an answer made from
+     * the tools must stand in what they answered, digit for digit; else the reason, with the battery level as the phone gave it.
+     */
+    internal fun otherPercent(summary: String, said: String): String? {
+        val wrong = PERCENT.findAll(summary).map { it.groupValues[1] }.firstOrNull { n -> !Regex("(?<!\\d)$n(?!\\d)").containsMatchIn(said) } ?: return null
+        val level = BATTERY_READ.find(said)?.groupValues?.get(1)
+        return tr("the phone does not give the number $wrong%.", "휴대폰이 알려 준 값에 $wrong%는 없어요.") + if (level != null) " " + tr("The battery is at $level%.", "배터리는 $level%예요.") else ""
     }
 
     /**
