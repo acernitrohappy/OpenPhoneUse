@@ -663,7 +663,8 @@ class AgentLoop(
                 null
             }
             if (honest != null) quick = true
-            emit(honest ?: AgentEvent.Failed(why()))
+            // K100: the nearest thing it can do, asked shortly, instead of a dead end.
+            emit(honest ?: AgentEvent.Failed(why().let { reason -> com.phoneuse.agent.intent.NotHeard.hint(message, quickCommands && images.isEmpty()) ?: reason }))
             return
         }
         if (observeFirst && opened == null) {

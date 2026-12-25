@@ -123,11 +123,17 @@ object Spoken {
         "оли", "гали", "коли", "толи", "юли", "отдела", "отдел", "раздела", "раздел", "узел", "отели", "недели", "модели", "мели", "цели", 
     )
     private val ASKS = setOf("почему", "зачем", "отчего", "надо ли", "разве", "неужели")
+
+    /** K100: «муж говорит поставь таймер»: somebody else's words, whoever it is. */
+    private val SAYS = setOf(
+        "говорит", "говорят", "просит", "просят", "велит", "велят", "кричит", "кричат", "требует", "требуют", "приказывает", "командует", "советует", "советуют", "предлагает", "твердит", "повторяет", "спрашивает", "шепчет",
+        "уговаривает", "умоляет", "напоминает", "пишет", "пишут", "отвечает", "объясняет",
+    )
     private val TOLD_BEFORE = setOf("было", "была", "был", "были")
 
     /** Whether [words] (lower case, ё as е) tell or wonder about something done instead of asking to do it. */
     fun told(words: List<String>): Boolean =
-        words.any { past(it) || it in ASKS || it in TOLD_BEFORE } || words.zipWithNext().any { (a, b) -> b == "ли" && a in setOf("надо", "нужно", "стоит", "можно") }
+        words.any { past(it) || it in ASKS || it in TOLD_BEFORE || it in SAYS } || words.zipWithNext().any { (a, b) -> b == "ли" && a in setOf("надо", "нужно", "стоит", "можно") }
 }
 
 /**
@@ -169,6 +175,8 @@ object ClockWords {
     private fun judge(t: String): Boolean {
         val words = t.split(' ').filter { it.isNotEmpty() }
         if (CHANGE.containsMatchIn(t) || Spoken.told(words)) return false
+        // K100: «ежедневный будильник на семь»: the days it repeats on are not a story.
+        com.phoneuse.agent.RepeatDays.take(t)?.let { (rest, _) -> return rest.isNotBlank() && judge(rest) }
         if (SET.containsMatchIn(t)) return !ASK.containsMatchIn(t)
         val plain = QuickParser.numbers(t.replace(Regex("$B(?:для|под)\\s+[а-я]+$E"), " ")).split(' ').filter { it.isNotEmpty() }
         return plain.all { NAMED.matches(it) }

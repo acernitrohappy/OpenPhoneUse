@@ -228,6 +228,7 @@ class SystemTextToSpeech(
         } else if (engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) {
             engine.language = locale
         }
+        pace(engine)
         // Long answers go in pieces the engine accepts; the first flushes whatever was being read.
         val max = TextToSpeech.getMaxSpeechInputLength() - 1
         val parts = text.chunked(max)
@@ -249,6 +250,18 @@ class SystemTextToSpeech(
             }
         }
         return last
+    }
+
+    /** An engine that was given a rate of ours keeps it. */
+    private var paced = false
+
+    /** K100: the user's «говори медленнее» on top of the speed set in the phone's own settings; untouched until it is asked for. */
+    private fun pace(engine: TextToSpeech) {
+        val rate = SpeechPace.rate
+        if (rate == 1f && !paced) return
+        val phone = runCatching { android.provider.Settings.Secure.getInt(context.contentResolver, android.provider.Settings.Secure.TTS_DEFAULT_RATE, 100) }.getOrDefault(100)
+        engine.setSpeechRate(phone.coerceIn(10, 600) / 100f * rate)
+        paced = true
     }
 
     /** K91 (V16): the reading [last] ends must be over by now; if the engine never said so, it is ended here. */

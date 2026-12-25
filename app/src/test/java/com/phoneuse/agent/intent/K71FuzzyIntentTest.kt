@@ -101,7 +101,7 @@ class K71FuzzyIntentTest {
         // K70's reactions, the app's own replies and statements are never commands.
         "поставь 🔥 на три истории в инстаграме" to Exact,
         "включил первое видео по запросу котиков в ютубе" to Model,
-        "выключи будильник" to Model,
+        "выключи будильник" to Exact, // K100: called off through the clock app
         "буду в 5" to Model,
         "ок, буду в 7" to Model,
         "гугли рецепт блинов" to Fuzzy(Kind.WEB_SEARCH, phrase = "загугли рецепт блинов"),

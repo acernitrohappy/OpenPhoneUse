@@ -90,6 +90,7 @@ internal class QuickPath(
         is QuickIntent.RecentCalls -> listOf(PeopleModule.RECENT_CALLS)
         is QuickIntent.Redial -> listOf(PeopleModule.RECENT_CALLS, "call")
         is QuickIntent.PhoneState -> listOf("device_status")
+        is QuickIntent.Extra -> emptyList() // K100: QuickExtras
     }
 
     private fun has(tool: String): Boolean = tool !in executor.unavailable && executor.specs.any { it.name == tool }
@@ -129,6 +130,7 @@ internal class QuickPath(
         is QuickIntent.RecentCalls -> recentCalls(intent.missed)
         is QuickIntent.Redial -> redial(intent.dialled)
         is QuickIntent.PhoneState -> phoneState(intent.network)
+        is QuickIntent.Extra -> QuickExtras.run(intent.what)
         is QuickIntent.Maybe -> {
             com.phoneuse.agent.intent.FuzzyAsk.askPhrase(intent.phrase)
             done(tr("Did you mean «${intent.phrase}»? Yes or no.", "«${intent.phrase}»라는 뜻인가요? 예 또는 아니요."))
@@ -171,15 +173,8 @@ internal class QuickPath(
 
     private suspend fun FlowCollector<AgentEvent>.remind(intent: QuickIntent.Remind): AgentEvent.Finished {
         val from = now()
-        val a = intent.at
-        val at = a.inSeconds?.let { from.plusSeconds(it.toLong()) } ?: from.withHour(a.hour).withMinute(a.minute).withSecond(0).withNano(0).let { t ->
-            when {
-                // «в пятницу»: the next one (today only while the time is still ahead).
-                intent.day != null -> t.with(java.time.temporal.TemporalAdjusters.nextOrSame(intent.day)).let { if (it.isAfter(from)) it else it.plusWeeks(1) }
-                a.tomorrow || !t.isAfter(from) -> t.plusDays(1)
-                else -> t
-            }
-        }
+        // K100: «в четыре» is the nearest sensible four o'clock; the answer below says which.
+        val at = NearHour.at(intent, from) ?: return done(NearHour.PASSED)
         val what = tr("The reminder", "알림")
         val r = tool("remind_at", buildJsonObject { put("time", at.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)); put("text", intent.text) }, tr("Reminder: ${intent.text}", "알림: ${intent.text}"))
         if (r.card != null) return failed(tr("$what: Lucirion Voice has no permission for it yet. Allow it on the card below and ask again.", "$what: 아직 권한이 없어요. 아래 카드에서 허용하고 다시 말해 주세요."))
@@ -455,6 +450,7 @@ internal class QuickPath(
             }
             return AgentEvent.Finished("", stayInApp = opened.reached, status = TaskStatus.PARTIAL, note = note)
         }
+        QuickExtras.withoutModel(message)?.let { return it } // K100
         if (QuickParser.clockPage(message)) return clockPage()
         val intent = QuickIntent.parse(message) as? QuickIntent.OpenApp ?: QuickIntent.compound(message)?.app ?: return null
         val apps = try {
@@ -493,7 +489,12 @@ internal class QuickPath(
         } ?: (intent.hour to intent.minute)
         // An alarm rings at the next such time: «завтра» for a time still ahead today cannot be set that way.
         if (intent.tomorrow && intent.inSeconds == null && (hour * 60 + minute) > current.hour * 60 + current.minute) return null
-        val args = buildJsonObject { put("hour", hour); put("minute", minute) }
+        val args = buildJsonObject {
+            put("hour", hour)
+            put("minute", minute)
+            // K100: the days it repeats on.
+            if (intent.days.isNotEmpty()) put("days", JsonArray(intent.days.map { JsonPrimitive(it.name.take(3).lowercase()) }))
+        }
         val time = "%d:%02d".format(hour, minute)
         val r = tool("set_alarm", args, tr("Alarm at $time", "$time 알람"))
         ending(r.output, tr("The alarm", "알람"))?.let { return it }
@@ -502,6 +503,7 @@ internal class QuickPath(
         ResultCheck.mismatch(evidence)?.let { return partial("", it) }
         // K93: «через час двадцать»: the length understood is said too, so a mishearing is heard at once.
         val summary = tr("Alarm set for $time.", "$time 알람을 맞췄어요.") +
+            (if (intent.days.isEmpty()) "" else " " + tr("It repeats: ${AlarmTool.daysWords(intent.days)}.", "반복: ${AlarmTool.daysWords(intent.days)}.")) +
             intent.inSeconds?.let { " " + tr("That is in ${lengthWords(it)}.", "${lengthWords(it)} 뒤예요.") }.orEmpty()
         return if (r.output.startsWith("OK")) {
             done(summary)

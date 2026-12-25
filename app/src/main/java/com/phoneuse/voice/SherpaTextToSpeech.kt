@@ -115,7 +115,7 @@ class SherpaTextToSpeech(
         try {
             if (!reading.start(id)) return false
             out.play()
-            val config = GenerationConfig(sid = VOICE, speed = 1.0f, extra = mapOf("lang" to locale.language))
+            val config = GenerationConfig(sid = VOICE, speed = SpeechPace.rate, extra = mapOf("lang" to locale.language))
             // GOLOS K78: no callback into Kotlin from inside sherpa-onnx's native generate() any more. With one, the
             // owner's phone still died (SIGABRT, thread «sherpa-tts», CheckJNI NewPrimitiveArray in
             // generateWithConfigImpl; 12:40, 15:08 and 21:45 on 08.12, the last after K74). The reply is cut into

@@ -109,8 +109,9 @@ class K56QuickSettingsTest {
         "Открой телеграм и не пиши себе привет" to "model",
         "Открой ватсап и напиши себе привет" to "model",
         "Какой андроид лучше купить" to "model",
+        "Что такое погода" to "model",
         "Открой в настройках пункт «Несуществующий раздел»" to "model",
-        "Какая погода" to "model",
+        "Какая погода" to "other:Extra", // K100: offered as a search, only when there is no model
     )
 
     @Test fun everyPhraseOfTheTableIsReadAsExpected() {

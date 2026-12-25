@@ -48,7 +48,9 @@ internal object Reworded {
     private fun inner(said: String): String {
         val all = WHAT_LI.replace(said, "").split(' ').filter { it.isNotEmpty() }.map { if (low(it) in KEEPS_TO) it else TO.replace(it, "") }
         val edge = edge(all)
-        val head = all.take(edge).filterIndexed { i, w -> low(w) !in INSIDE && !(low(w) == "уже" && i > 0) }
+        // K100: «это таймер на пять минут» tells what it is; only an order after it makes «это» an empty word.
+        val named = low(all.firstOrNull().orEmpty()) in setOf("это", "вот") && all.none { low(it) in Utterance.ORDER || low(it) in ORDER_OF || low(it) == "говори" || low(it) == "читай" }
+        val head = all.take(edge).filterIndexed { i, w -> (low(w) !in INSIDE || named && i == 0) && !(low(w) == "уже" && i > 0) }
         var tail = all.drop(edge)
         if (edge < all.size && low(all[0]) in SEARCH) tail = tail.dropWhile { low(it) in HESITATION && tail.size > 1 }
         val kept = ArrayList<String>()
