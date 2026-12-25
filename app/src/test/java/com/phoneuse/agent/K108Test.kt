@@ -63,7 +63,7 @@ class K108Test {
     }
 
     @Test fun aSlowOrBrokenComputerIsNoAnswer() = runBlocking {
-        assertNull(Translator(Computer { throw ModelException("нет связи") }).command("нужен календарь открой его"))
+        assertNull(Translator(Computer { throw ModelException(null, "нет связи") }).command("нужен календарь открой его"))
         assertNull(Translator(Computer { null }).command("нужен календарь открой его"))
         assertNull(Translator(Computer { delay(Translator.WAIT_MS * 3); "открой календарь" }).command("нужен календарь открой его"))
         val idle = Computer { "позвони Марине" }
