@@ -70,6 +70,11 @@ class AndroidConfirmVoice(
                 heard.completeExceptionally(e)
             }
         }
+        // K105: a call that begins while it listens: a «да» to the other person is no consent, the card decides.
+        val call = launch {
+            CallNow.begins(context)
+            heard.completeExceptionally(VoiceUnavailableException(VoiceError.BUSY))
+        }
         try {
             AppVoice.awaitReader(context) // K95: TalkBack may still be reading the card
             if (CallNow.on(context)) throw VoiceUnavailableException(VoiceError.BUSY) // K101: it began meanwhile
@@ -77,6 +82,7 @@ class AndroidConfirmVoice(
             withTimeoutOrNull(LISTEN_MS) { heard.await() }
         } finally {
             failed.cancel()
+            call.cancel()
             recognizer.destroy()
         }
     }

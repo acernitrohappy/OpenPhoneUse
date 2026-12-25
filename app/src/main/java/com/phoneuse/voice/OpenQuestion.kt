@@ -87,6 +87,35 @@ object AnswerPick {
         return Pick.Option(shown[scores.indexOf(best)])
     }
 
+    /** Only these may go with an answer to a microphone nobody pressed ([exact]). */
+    private val POLITE = words("пожалуйста давай выбираю выбери номер вариант пункт люцирион луцирион lucirion please number option").toSet()
+    private val PLAIN_YES = listOf("да", "yes", "네", "예").map(::words)
+
+    /**
+     * K105: the same for a microphone the app opened by itself, which hears the room as well (a TV, a talk): the whole
+     * phrase must be the answer: an option word for word, its number, «да» or «нет», a stop; [POLITE] words may go along.
+     * Null for anything else: never a guess and never an answer of one's own words.
+     */
+    fun exact(text: String, options: List<String>, question: String = ""): Pick? {
+        if (text.any { it == '?' || it == '？' }) return null
+        val shown = options.map { it.trim() }.filter { it.isNotEmpty() }
+        val names = shown.map { words(it) }
+        val whole = words(text)
+        val said = whole.filter { it !in POLITE }
+        if (whole.isEmpty()) return null
+        fun only(at: List<Int>): Pick? = at.singleOrNull()?.let { Pick.Option(shown[it]) }
+        val same = names.indices.filter { names[it] == whole || names[it].isNotEmpty() && names[it] == said }
+        if (same.isNotEmpty()) return only(same)
+        if (ConversationWords.stopsNow(text)) return shown.firstOrNull { ConversationWords.stopsNow(it) }?.let { Pick.Option(it) } ?: Pick.Cancel
+        for (plain in listOf(PLAIN_YES, PLAIN_NO)) {
+            // «Да» for «Да, удалить», when only one option begins so.
+            if (said in plain) return only(names.indices.filter { names[it].take(1) in plain })
+        }
+        // «Раз» is a count of the room's, not a number.
+        if (said.size != 1 || said[0] == "раз") return null
+        return place(counted(said), shown, names.map(::counted), question) as? Pick.Option
+    }
+
     private fun place(said: List<String>, shown: List<String>, names: List<List<String>>, question: String): Pick? {
         val orders = said.filter { it in ORDER }
         if (orders.isNotEmpty() && names.none { n -> n.any { it in ORDER } }) {
@@ -174,6 +203,27 @@ object OpenQuestion {
             }
         }
     }
+
+    /** K105: [text] came through a microphone the app opened by itself: only [AnswerPick.exact] counts, all else is [Said.UNCLEAR]. */
+    @Synchronized
+    fun sayUnasked(text: String): Said {
+        val a = asked?.takeIf { it.waits } ?: return Said.NONE
+        return when (val p = AnswerPick.exact(text, a.options, a.question)) {
+            is AnswerPick.Pick.Option -> give(a, p.text)
+            AnswerPick.Pick.Cancel -> Said.CANCEL
+            else -> Said.UNCLEAR
+        }
+    }
+
+    /** K105: the microphone has closed, the question has not: how to answer it. */
+    val WAITS: String
+        get() = tr(
+            "The question is still waiting. Touch the microphone and say the answer, or choose it on the screen.",
+            "질문이 아직 기다리고 있어요. 마이크를 누르고 답을 말하거나 화면에서 골라 주세요.",
+        )
+
+    /** K105: [WAITS] after words that were no answer. */
+    val NOT_AN_ANSWER: String get() = tr("I did not catch an answer.", "답을 알아듣지 못했어요.") + " " + WAITS
 
     private fun give(a: Asked, text: String): Said = if (a.answer.complete(text)) Said.ANSWERED else Said.NONE
 

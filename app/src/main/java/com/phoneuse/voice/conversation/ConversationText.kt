@@ -19,6 +19,7 @@ object ConversationText {
         ConversationLine.INTERRUPTED -> tr("Recording was interrupted. Press the button and say it again.", "녹음이 중단됐어요. 버튼을 누르고 다시 말해 주세요.")
         ConversationLine.NOT_HEARD -> tr("Didn't catch that. Press the button and say it again.", "잘 못 들었어요. 버튼을 누르고 다시 말해 주세요.")
         ConversationLine.WHICH_OPTION -> OpenQuestion.again()
+        ConversationLine.QUESTION_WAITS -> OpenQuestion.NOT_AN_ANSWER
         ConversationLine.BYE -> tr("OK. Call me when you need me.", "네. 필요하면 불러 주세요.")
     }
 

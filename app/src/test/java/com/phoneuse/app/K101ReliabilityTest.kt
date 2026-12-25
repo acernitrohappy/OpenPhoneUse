@@ -73,15 +73,20 @@ class K101ReliabilityTest {
             log += "said:$text"
         }
 
-        override suspend fun converse(text: String, heard: (String?) -> String?) {
-            var next: String? = text
+        override suspend fun converse(text: String, heard: (String?) -> QuestionTurn?) {
+            var next: QuestionTurn? = QuestionTurn(text, listen = true)
             var i = 0
             while (next != null) {
-                log += "said:$next"
+                log += "said:${next.say}"
+                if (!next.listen) return
                 val a = answers.getOrNull(i++)
                 log += "heard:$a"
                 next = heard(a)
             }
+        }
+
+        override fun stopped() {
+            log += "stopped"
         }
 
         override fun end() = Unit
@@ -96,14 +101,11 @@ class K101ReliabilityTest {
         assertFalse(OpenQuestion.open)
     }
 
-    @Test fun anUnclearAnswerIsAskedAgainAndSilenceOnlyOnce() = runBlocking {
-        val unclear = Voice("Иван", "Петров")
-        assertEquals("Иван Петров", withTimeout(5_000) { SpokenQuestionGate(Card(), unclear).ask("Какой Иван?", ivans) })
-        assertTrue(unclear.log[2], unclear.log[2].contains("1 — Иван Петров, 2 — Иван Сидоров"))
-        // Nobody answers: said twice, then the card waits in silence.
+    @Test fun aSecondSilenceClosesTheMicrophoneAndSaysTheQuestionWaits() = runBlocking {
         val silent = Voice()
         assertNull(withTimeoutOrNull(300) { SpokenQuestionGate(Card(), silent).ask("Какой Иван?", ivans) })
-        assertEquals(2, silent.log.count { it.startsWith("said:") })
+        assertEquals(2, silent.log.count { it == "heard:null" })
+        assertEquals("said:" + OpenQuestion.WAITS, silent.log.last())
     }
 
     @Test fun stopInPlaceOfAnAnswerEndsTheTask() = runBlocking {
@@ -124,7 +126,7 @@ class K101ReliabilityTest {
         assertNull(withTimeoutOrNull(200) { SpokenQuestionGate(Card(), voice, locked = { true }).ask("Какой Иван?", ivans) })
         val real = source("app/SpokenQuestionGate.kt").substringAfter("override suspend fun converse")
         // The microphone opens after the words, never before them, and the lock is looked at again in between.
-        assertTrue(real.indexOf("say(next, by)") < real.indexOf("if (locked()) return@during") && real.indexOf("if (locked())") < real.indexOf("ear.hear(lang)"))
+        assertTrue(real.indexOf("say(next.say, by)") < real.indexOf("if (!next.listen || locked()) return@during") && real.indexOf("locked()) return@during") < real.indexOf("ear.hear(lang)"))
         assertTrue(real.contains("ConfirmVoiceBusy.during"))
     }
 
@@ -141,14 +143,14 @@ class K101ReliabilityTest {
         }
         mics.listening("question", true, handle("question", yields = true))
         mics.listening("home", true, handle("home", yields = false))
-        assertEquals(listOf("question:TAKEN"), log)
+        assertEquals(listOf("question:GIVEN_WAY"), log)
         assertTrue(mics.focus.listening)
         // The other way round nothing is taken from the user.
         mics.listening("question", true, handle("question", yields = true))
         assertEquals(1, log.size)
-        assertEquals(QuestionEar.Heard.Closed, QuestionEar.after(MicLoss.TAKEN))
+        assertEquals(QuestionEar.Heard.Closed, QuestionEar.after(MicLoss.GIVEN_WAY))
         assertEquals(QuestionEar.Heard.Words(null), QuestionEar.after(VoiceError.NO_MATCH))
-        assertEquals(QuestionEar.Heard.Closed, QuestionEar.after(VoiceError.AUDIO))
+        assertEquals(QuestionEar.Heard.Broken, QuestionEar.after(VoiceError.AUDIO))
     }
 
     @Test fun theSideButtonsMicrophoneOpensForAQuestion() {

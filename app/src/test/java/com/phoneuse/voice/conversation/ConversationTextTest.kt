@@ -20,7 +20,7 @@ class ConversationTextTest {
             ConversationText.line(ConversationLine.ASK_FINISH_OR_CANCEL),
         )
         assertEquals("Скажите: закончить, отменить или добавить.", ConversationText.line(ConversationLine.ASK_AGAIN))
-        assertEquals("Остановил.", ConversationText.line(ConversationLine.STOPPED))
+        assertEquals("Остановлено.", ConversationText.line(ConversationLine.STOPPED))
     }
 
     @Test fun `every line and status is translated`() {
