@@ -2207,6 +2207,7 @@ internal object LangRuData {
         l.add(arrayOf(", {0}% downloaded", ", скачано {0}%", ""))
         l.add(arrayOf("2nd pass {0} words", "2-й проход {0} слов", ""))
         l.add(arrayOf("3 days to go · {0}", "Осталось 3 дня · {0}", ""))
+        l.add(arrayOf("; and {0} more", "; и ещё {0}", ""))
         l.add(arrayOf("A preview card is showing ({0}). Nothing is saved yet. {1} When the user taps [Save as is] on the card, call calendar_add(confirmed=true) with the same values. Only ask briefly for confirmation.", "Показана карточка предпросмотра ({0}). Пока ничего не сохранено. {1} Когда пользователь нажмёт на карточке [Сохранить как есть], вызовите calendar_add(confirmed=true) с теми же значениями. Подтверждение спрашивайте только коротко.", ""))
         l.add(arrayOf("A step failed: {0}. Stopped.", "Шаг не прошёл: {0}. Остановился.", ""))
         l.add(arrayOf("About {0} min to {1} · estimated from the distance", "Примерно {0} мин до {1} · оценка по расстоянию", ""))
@@ -2311,10 +2312,10 @@ internal object LangRuData {
         l.add(arrayOf("From banks: {0}, I do not read them aloud.", "От банков: {0}, вслух их не читаю.", ""))
         l.add(arrayOf("From ‘{0}’ chat today", "Из сегодняшнего чата «{0}»", ""))
         l.add(arrayOf("Goes from the notification, the app is not opened · {0} characters", "Уйдёт из уведомления, приложение не откроется · знаков: {0}", ""))
-        l.add(arrayOf("Grouped 1 notification. The {0} above need a look.", "Сгруппировано 1 уведомление. Выше требуют внимания: {0}.", ""))
     }
 
     private fun templates1(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("Grouped 1 notification. The {0} above need a look.", "Сгруппировано 1 уведомление. Выше требуют внимания: {0}.", ""))
         l.add(arrayOf("Grouped {0} notifications.", "Сгруппировано уведомлений: {0}.", ""))
         l.add(arrayOf("Grouped {0} notifications. The one above needs a look.", "Сгруппировано уведомлений: {0}. Одно выше требует внимания.", ""))
         l.add(arrayOf("Grouped {0} notifications. The {1} above need a look.", "Сгруппировано уведомлений: {0}. Выше требуют внимания: {1}.", ""))
@@ -2434,10 +2435,10 @@ internal object LangRuData {
         l.add(arrayOf("Paused at {0}%", "Остановлено на {0}%", ""))
         l.add(arrayOf("Permission card: {0} [Allow permission]", "Карточка разрешения: {0} [Разрешить]", ""))
         l.add(arrayOf("Phone: {0} {1} · Android {2} (SDK {3}){4}", "Телефон: {0} {1} · Android {2} (SDK {3}){4}", ""))
-        l.add(arrayOf("Photo {0}", "Фото {0}", ""))
     }
 
     private fun templates2(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("Photo {0}", "Фото {0}", ""))
         l.add(arrayOf("Plan: {0} steps", "План: шагов — {0}", ""))
         l.add(arrayOf("Play «{0}» in «{1}»? Yes or no.", "Включить «{0}» в «{1}»? Да или нет.", ""))
         l.add(arrayOf("Playing the first video for «{0}» in «{1}».", "Включил первое видео по запросу «{0}» в «{1}».", ""))
@@ -2557,10 +2558,10 @@ internal object LangRuData {
         l.add(arrayOf("The archive is checked, unpacked on the phone ({0}) and then deleted.", "Архив проверяется, распаковывается на телефоне ({0}) и затем удаляется.", ""))
         l.add(arrayOf("The call: {0}.", "Звонок: {0}.", ""))
         l.add(arrayOf("The chat that opened is «{0}», not «{1}». Nothing was sent.", "Открылся чат «{0}», а не «{1}». Ничего не отправлено.", ""))
-        l.add(arrayOf("The chat «{0}» did not open", "Чат «{0}» не открылся", ""))
     }
 
     private fun templates3(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("The chat «{0}» did not open", "Чат «{0}» не открылся", ""))
         l.add(arrayOf("The contact «{0}» has no phone number.", "У контакта «{0}» нет номера телефона.", ""))
         l.add(arrayOf("The dialer is open with {0}. Press the green call button yourself: Android does not let an app call an emergency number.", "Открыт набор номера {0}. Нажмите зелёную кнопку вызова сами: на экстренный номер телефон не даёт звонить приложениям.", ""))
         l.add(arrayOf("The first sign-in needs port {0}, and another app may be using it. Close that app and try again", "Для первого входа нужен порт {0}, а его, возможно, занимает другое приложение. Закройте его и попробуйте снова", ""))
@@ -2680,10 +2681,10 @@ internal object LangRuData {
         l.add(arrayOf("conditions.cooldown_min must be 0–{0}", "conditions.cooldown_min должен быть от 0 до {0}", ""))
         l.add(arrayOf("connections since the app started: {0}", "подключений с запуска приложения: {0}", ""))
         l.add(arrayOf("elements: {0}, global search section: {1}, same name but someone else's: {2}", "элементов: {0}, раздел «Глобальный поиск»: {1}, чужих с тем же названием: {2}", ""))
-        l.add(arrayOf("end must be an ISO date and time ({0})", "end должен быть датой и временем в формате ISO ({0})", ""))
     }
 
     private fun templates4(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("end must be an ISO date and time ({0})", "end должен быть датой и временем в формате ISO ({0})", ""))
         l.add(arrayOf("field «{0}»", "поле «{0}»", ""))
         l.add(arrayOf("fuzzy ({0}): «{1}»", "нечётко ({0}): «{1}»", ""))
         l.add(arrayOf("fuzzy, asks first: {0}", "нечётко, сначала вопрос: {0}", ""))
@@ -2803,10 +2804,10 @@ internal object LangRuData {
         l.add(arrayOf("{0} vs last month", "{0} к прошлому месяцу", ""))
         l.add(arrayOf("{0} {1} · usually {2}", "{0} {1} · обычно {2}", ""))
         l.add(arrayOf("{0} · message from {1}", "{0} · сообщение от {1}", ""))
-        l.add(arrayOf("{0} — help me pick a gift", "{0} — помоги выбрать подарок", ""))
     }
 
     private fun templates5(l: ArrayList<Array<String>>) {
+        l.add(arrayOf("{0} — help me pick a gift", "{0} — помоги выбрать подарок", ""))
         l.add(arrayOf("{0} — it's due today. Help me", "{0} — срок сегодня. Помоги", ""))
         l.add(arrayOf("{0} — it's today. Draft a greeting message", "{0} — это сегодня. Составь поздравление", ""))
         l.add(arrayOf("{0} — {1}. Make it a routine?", "{0} — {1}. Сделать рутиной?", ""))

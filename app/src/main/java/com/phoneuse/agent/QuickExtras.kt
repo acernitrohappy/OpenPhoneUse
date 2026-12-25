@@ -410,8 +410,15 @@ internal object QuickExtras {
         return ReminderTime.describe(Instant.ofEpochMilli(r.at).atZone(now.zone), now) + " — " + r.text
     }
 
+    /** K106: the first [SAID] and how many more there are; what is to be deleted is always named whole. */
+    private fun named(all: List<Reminder>): String {
+        val first = all.take(SAID).joinToString("; ", transform = ::shown)
+        val left = all.size - SAID
+        return if (left > 0) first + tr("; and ${left} more", " 외 ${left}개") else first
+    }
+
     private fun listed(all: List<Reminder>): String =
-        if (all.isEmpty()) tr("There are no reminders.", "알림이 없어요.") else tr("Reminders: ${all.take(SAID).joinToString("; ", transform = ::shown)}.", "알림: ${all.take(SAID).joinToString("; ", transform = ::shown)}.")
+        if (all.isEmpty()) tr("There are no reminders.", "알림이 없어요.") else tr("Reminders: ${named(all)}.", "알림: ${named(all)}.")
 
     /** Never at once: what is to be deleted is named, and only a «да» deletes it. */
     private fun forget(ask: QuickExtra.ForgetReminder, d: ExtraDevice): AgentEvent.Finished {
@@ -428,7 +435,7 @@ internal object QuickExtras {
         if (found.isEmpty()) return done(tr("I found no such reminder.", "그런 알림을 찾지 못했어요.") + " " + listed(all))
         if (found.size > 1 && !ask.all) return done(tr("Which one should I delete? Say it with a word of it.", "어느 것을 지울까요? 내용의 단어를 함께 말해 주세요.") + " " + listed(found))
         FuzzyAsk.askPhrase("удали напоминание №" + found.joinToString(",") { it.id.toString() })
-        return done(tr("Delete: ${found.take(SAID).joinToString("; ", transform = ::shown)}? Yes or no.", "지울까요: ${found.take(SAID).joinToString("; ", transform = ::shown)}? 예 또는 아니요."))
+        return done(tr("Delete: ${found.joinToString("; ", transform = ::shown)}? Yes or no.", "지울까요: ${found.joinToString("; ", transform = ::shown)}? 예 또는 아니요."))
     }
 
     private const val SAID = 5

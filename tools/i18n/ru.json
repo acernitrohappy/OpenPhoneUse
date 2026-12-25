@@ -70,6 +70,7 @@
  "5 posts": "5 постов",
  "7 days": "7 дней",
  "90 days": "90 дней",
+ "; and {0} more": "; и ещё {0}",
  "<phrase>": "<фраза>",
  "A call is already going on.": "Вы уже разговариваете.",
  "A cloud provider: ": "Облачный поставщик: ",

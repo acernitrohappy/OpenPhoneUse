@@ -148,6 +148,17 @@ class K103Test {
         assertTrue("заблокирован" in say("какие у меня напоминания", d))
     }
 
+    /** K106: the question names every reminder a «да» would delete, a long list says how many are left out. */
+    @Test fun whatWouldBeDeletedIsNamedWhole() {
+        val later = System.currentTimeMillis() + 3_600_000
+        val d = Phone((1L..8L).map { Reminder(it, later, "дело$it") })
+        assertTrue(say("какие у меня напоминания", d).let { "дело5" in it && "дело6" !in it && "ещё 3" in it })
+        val asked = say("удали все напоминания", d)
+        for (i in 1..8) assertTrue(asked, "дело$i" in asked)
+        assertEquals(8, d.all.size)
+        FuzzyAsk.answer("нет")
+    }
+
     @Test fun aRepeatingReminderIsOfferedAsAnAlarm() {
         assertEquals(QuickExtra.RepeatReminder("поставь будильник на 9:00 каждый день"), extra("напоминай каждый день в девять пить таблетки"))
         assertEquals(QuickExtra.RepeatReminder("поставь будильник на 17:00 по вторникам"), extra("напоминай мне по вторникам в пять ходить на процедуры"))
